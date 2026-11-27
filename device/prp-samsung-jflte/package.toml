@@ -7,6 +7,8 @@
 #
 # Final artifact installed at:
 #   /usr/share/peacock/recovery/prp-samsung-jflte-recovery.img
+# jflte is split: the PRP_ROOTFS overlay is built separately with `make overlay`
+# and is not staged by this port yet.
 
 [package]
 name = "prp-samsung-jflte"

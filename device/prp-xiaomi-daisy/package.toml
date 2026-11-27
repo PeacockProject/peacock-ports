@@ -6,9 +6,10 @@
 # PRP build consumes via KERNEL_IMAGE. busybox (static) likewise installs
 # to /usr/bin/busybox. Neither ships in the phone's OS rootfs.
 #
-# Final artifacts installed at:
+# Final artifact installed at:
 #   /usr/share/peacock/recovery/prp-xiaomi-daisy-recovery.img  (boot.img)
-#   /usr/share/peacock/recovery/prp-xiaomi-daisy-rootfs.img    (PRP_ROOTFS overlay)
+# daisy is monolithic: the PRP rootfs is embedded in the initramfs, so there is
+# no separate PRP_ROOTFS overlay image.
 
 [package]
 name = "prp-xiaomi-daisy"
@@ -24,11 +25,10 @@ source = "https://github.com/PeacockProject/PRP/archive/refs/heads/master.tar.gz
 checksum = ""
 # zig: PRP cross-compiles its static musl initramfs binaries with `zig cc`
 # (ZIG_TARGET, e.g. aarch64-linux-musl).
-# NOTE: curl (build-gui/build-dropbear downloads) and e2fsprogs (mkfs.ext4 for
-# the overlay) are intentionally NOT listed: they're already present in the
-# build chroot (pulled by base + kept current by the pre-build -Syyu), and
-# declaring them broke the build-deps install. The overlay build finds them on
-# PATH regardless.
+# NOTE: curl (build-gui/build-dropbear downloads) is intentionally NOT listed:
+# it is already present in the build chroot (pulled by base + kept current by
+# the pre-build -Syyu), and declaring it broke the build-deps install. The
+# build finds it on PATH regardless.
 build_deps = ["base-devel", "android-tools", "python", "cpio", "gzip", "coreutils", "sed", "file", "zig"]
 # Our own packages, ftr-installed into this build chroot before the build:
 # the PRP kernel (-> /boot/zImage) and static busybox (-> /usr/bin/busybox).
@@ -36,4 +36,4 @@ build_dep_packages = ["linux-xiaomi-daisy-prp", "busybox", "peacock-splash", "dr
 type = "raw"
 # prepare() (default) extracts PRP master (strip 1); ./build.sh runs PRP's make
 # targets verbatim (kernel + busybox from the ftr-installed build deps) and
-# stages the boot.img + the separate PRP_ROOTFS overlay image.
+# stages the monolithic recovery boot.img.

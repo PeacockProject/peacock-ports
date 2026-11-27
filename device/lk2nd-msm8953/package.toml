@@ -14,7 +14,7 @@ description = "lk2nd secondary bootloader for msm8953 devices (DT-probed at runt
 layout = "system"
 
 [build]
-source = "https://github.com/PeacockProject/lk2nd_peacock/archive/refs/heads/master.tar.gz"
+source = "https://github.com/PeacockProject/lk2nd_peacock/archive/refs/heads/main.tar.gz"
 checksum = ""
 type = "bootloader"
 build_deps = ["base-devel", "dtc", "python", "coreutils"]

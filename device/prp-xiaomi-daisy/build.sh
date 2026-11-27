@@ -1,10 +1,10 @@
 # shellcheck shell=sh
-# prp-xiaomi-daisy — build the PRP recovery boot.img + PRP_ROOTFS overlay for
-# daisy. prepare() (default) extracts PRP master (strip 1); build() runs PRP's
-# make targets verbatim (the PRP-trimmed kernel + static busybox come from the
-# ftr-installed build deps at /boot/zImage + /usr/bin/busybox); package() stages
-# both images. daisy is non-monolithic, so the overlay ships as a separate image
-# (flashed to boot_b) alongside the boot.img.
+# prp-xiaomi-daisy — build the PRP recovery boot.img for daisy. prepare()
+# (default) extracts PRP master (strip 1); build() runs PRP's make targets
+# verbatim (the PRP-trimmed kernel + static busybox come from the ftr-installed
+# build deps at /boot/zImage + /usr/bin/busybox); package() stages the boot.img.
+# daisy's config is monolithic, so the PRP rootfs is embedded in the initramfs
+# and there is no separate PRP_ROOTFS image to package.
 
 build() {
   if [ ! -f Makefile ] || [ ! -f configs/xiaomi-daisy.env ]; then
@@ -25,12 +25,6 @@ build() {
     echo "Error: expected PRP boot image not found"
     exit 1
   fi
-
-  make overlay TARGET=xiaomi-daisy OUT_DIR="$OUT_DIR"
-  if [ ! -f "$OUT_DIR/prp-rootfs.img" ]; then
-    echo "Error: expected PRP overlay image not found"
-    exit 1
-  fi
 }
 
 package() {
@@ -38,6 +32,4 @@ package() {
   mkdir -p "$pkgdir/usr/share/peacock/recovery"
   install -m 0644 "$OUT_DIR/prp-xiaomi-daisy-recovery.img" \
     "$pkgdir/usr/share/peacock/recovery/prp-xiaomi-daisy-recovery.img"
-  install -m 0644 "$OUT_DIR/prp-rootfs.img" \
-    "$pkgdir/usr/share/peacock/recovery/prp-xiaomi-daisy-rootfs.img"
 }

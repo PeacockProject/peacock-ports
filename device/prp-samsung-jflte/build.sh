@@ -2,6 +2,8 @@
 # prp-samsung-jflte — build the PRP recovery boot.img for jflte. prepare()
 # (default) extracts the PRP master tarball (strip 1); build() runs PRP's make
 # targets verbatim; package() stages the resulting boot image into $pkgdir.
+# jflte is a split PRP config: the PRP_ROOTFS overlay (prp-rootfs.img) is a
+# separate `make overlay` artifact and is not staged by this port yet.
 
 build() {
   if [ ! -f Makefile ] || [ ! -f configs/jflte.env ]; then
