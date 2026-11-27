@@ -1,11 +1,17 @@
 # Adding a new device to peacock-ports
 
-A walkthrough of bringing up a fresh mobile device under Peacock: how the
-port files in `peacock-ports/device/` relate, what the minimum set is, and
-how to iterate when the first boot inevitably fails. The two worked examples
-at the end of this doc — `oppo-a16` (MediaTek MT6765) and `xiaomi-daisy`
-(Qualcomm msm8953) — are the canonical patterns for MTK and qcom devices
-respectively.
+A walkthrough of bringing up a fresh phone under PeacockOS: which ports under
+`peacock-ports/device/` are required, how they relate, and how to iterate when
+the first boot inevitably fails. The worked examples at the end — `oppo-a16`
+(MediaTek MT6765), `xiaomi-daisy` (Qualcomm MSM8953), and `xiaomi-ginkgo`
+(Qualcomm SM6125, no lk2nd) — are the canonical patterns for those boot
+stacks.
+
+The mental model to keep in mind: **PeacockOS is the base root filesystem**.
+The device port installs the kernel, firmware, and quirks into that base; the
+distro (Arch, Debian, Alpine, …) is a guest flavor under `/flavors/<flavor>`
+entered by `peacock-init`. A device port never owns `/usr` or a distro's init
+system.
 
 This doc only describes what is already in the tree. Where something is
 under-documented in the actual ports, it is flagged inline as a **TODO**
@@ -15,28 +21,35 @@ rather than guessed at.
 
 On the host:
 
-- A Linux host with passwordless `sudo`. The Peacock CLI shells out to
-  `sudo` ~30 times during chroot + loop-device setup; this is tracked as
-  tech-debt in `Peacock/BACKLOG.md` ("Replace `exec.Command(\"sudo\", ...)`
-  everywhere").
-- The full Peacock CLI toolchain — see `Peacock/README.md`. Until
-  `peacock doctor` lands, the explicit list of host prereqs is scattered
-  across `internal/host/`.
-- `fastboot` (Android platform tools) on the host.
+- A Linux host with passwordless `sudo`. The Peacock CLI uses `sudo` for
+  chroot, loop-device, and mount setup.
+- The Peacock CLI toolchain — see `Peacock/README.md`. Run
+  `peacock doctor` to audit the host; it checks the compiler, chroot, qemu,
+  flash, and loop-device prerequisites and exits non-zero when something
+  required is missing:
+
+  ```sh
+  ./peacock doctor
+  ./peacock doctor --device <name>   # adds device-family probes
+  ./peacock doctor --json            # machine-readable
+  ```
+
+- `fastboot` (Android platform tools) for fastboot devices, or `heimdall` for
+  Samsung Download Mode. The builder GUI provisions both in an Alpine flash
+  chroot; manual flashing uses whichever the device needs.
 - `adb` is convenient but optional.
 - A serial / UART cable if the SoC exposes one — invaluable for early-boot
-  failures. TODO: the maintainer noted UART was not packed for oppo-a16 (see
-  the "UART fallback" entry in `Peacock/BACKLOG.md`); on devices with no
-  exposed UART, the PRP recovery rootfs is the primary debug channel.
+  failures. On devices with no exposed UART, PRP recovery is the primary
+  debug channel.
 
 On the device:
 
 - Unlocked bootloader. Method varies wildly by OEM — Xiaomi requires an
   account + waiting period, OnePlus / OPPO require `fastboot oem unlock` or
   vendor-specific tools, Samsung Knox-fused devices may be unrecoverable.
-- Either fastboot mode access (`adb reboot bootloader` or hardware key
-  combo), OR a writable recovery partition you can sideload to. PRP can be
-  flashed via either path; without one of the two there is no way in.
+- Either fastboot mode access (`adb reboot bootloader` or a hardware key
+  combo), OR a writable recovery/boot partition you can flash. Without one of
+  the two there is no way in.
 
 ## 2. Identify the device
 
@@ -45,56 +58,84 @@ Before opening an editor, collect:
 | Question | Where to find it |
 |---|---|
 | SoC | XDA threads, GSMArena, `/proc/cpuinfo` from any working Android shell. |
-| Bootloader stack | Stock = `aboot` / Little Kernel for Qualcomm, MTK preloader for MediaTek. |
-| Partition table | `cat /proc/partitions` on a working Android. For the canonical fastboot offsets, the GPT itself; `parted` will dump it. |
-| Stock boot.img layout | `unpack_bootimg` (from Android platform tools or `mkbootimg`'s helper): gives you `base`, `kernel_offset`, `ramdisk_offset`, etc., that go into `device.toml`. |
-| Kernel version that boots stock | Decompress `kernel` out of the stock boot.img, run `strings | grep "Linux version"`. |
-| Mainline support status | Check the [postmarketOS device wiki](https://wiki.postmarketos.org/), kernel.org, and `msm8953-mainline/linux` (or the SoC's equivalent fork). |
+| Bootloader stack | Qualcomm: stock `aboot` / Little Kernel. MediaTek: preloader + LK. Samsung: Download Mode / heimdall. |
+| Partition table | `cat /proc/partitions` on a working Android; `parted` or `sfdisk` can dump the GPT. Note A/B slots and whether a separate `recovery` partition exists. |
+| Stock boot.img layout | `unpack_bootimg` on the stock `boot.img`: gives the `base`, `kernel_offset`, `ramdisk_offset`, etc. that go into `device.toml`. |
+| Kernel version that boots stock | Decompress the stock kernel and run `strings | grep "Linux version"`. |
+| Mainline support status | The [postmarketOS device wiki](https://wiki.postmarketos.org/), kernel.org, and the SoC's mainline fork (e.g. `msm8953-mainline/linux`). |
 
-Pick a device codename. The convention in this tree is OEM-shortcode joined
-with a model token: `oppo-a16`, `xiaomi-daisy`, `samsung-jflte`. All
-following filenames bake this in.
+Pick a device codename. The convention in this tree is OEM shortcode joined
+with a model token: `oppo-a16`, `xiaomi-daisy`, `samsung-jflte`. The codename
+becomes the directory name, the PRP target name, and the suffix of
+`device-<codename>`, so choose it once and use it everywhere. (The in-tree
+`jflte` target is the current exception; see §3.5.)
 
 ## 3. The minimum port set
 
-Every device needs **at least** these four ports under `peacock-ports/`:
+A device that can boot and be installed from PRP needs these ports:
 
 ```
 device/
-├── <name>/                       device meta + boot params
-│   ├── device.toml                 boot offsets, arch, quirks
-│   └── package.toml                meta package pulling in everything else
+├── <name>/
+│   ├── device.toml               arch, SoC, flash method, boot geometry
+│   ├── package.toml              device-<name>: deps + runtime package set
+│   ├── build.sh                  optional; stage per-device files
+│   └── status.toml               optional; curated public support status
 │
-├── linux-<name>/                 kernel package
-│   └── package.toml                source + build script → stage/zImage
+├── linux-<name>/                 OS kernel
+│   ├── package.toml              source + build type
+│   ├── build.sh                  optional; device knobs / custom build
+│   └── config, config-prp, ...   optional; checked-in kernel configs
 │
-├── <bootloader-port>/            one of:
-│   ├── minkernel-<name>/           MTK: builds mk chainloader boot.img
-│   └── lk2nd-<name>/               qcom: builds lk2nd secondary bootloader
+├── <bootloader>/                 one of:
+│   ├── minkernel-<name>/         MTK: per-device mk chainloader
+│   └── lk2nd-<soc>/              qcom: SoC-wide lk2nd image
 │
-└── (optional but common)
-    ├── firmware-<name>/          vendor blob extractor / installer
-    ├── <name>-display-fix/       OpenRC + Xorg quirks for the panel
-    ├── <name>-debug-netssh/      sshd-over-USB for early-boot debug
-    └── <name>-sddm-quirk/        SDDM workarounds (e.g. `legacy-rootfs-ext4`)
+└── prp-<name>/                   PRP recovery image (installer + rescue)
 ```
+
+Optional but common:
+
+```
+device/
+├── firmware-<name>/              vendor blobs extracted into /lib/firmware
+├── <name>-display-fix/           OpenRC/Xorg/panel quirks
+├── <name>-debug-netssh/          sshd-over-USB for early-boot debug
+├── <name>-sddm-quirk/            SDDM workarounds
+└── linux-<name>-prp/             separate PRP-trimmed kernel port (rare)
+```
+
+A device with no bootloader and no recovery port is still buildable as a
+system image (`peacock build`); the flash-set path simply returns nothing for
+it. PinePhone and x86 targets are in that category.
 
 ### 3.1 `device/<name>/device.toml`
 
-Boot-time parameters. The Peacock CLI parses this to drive `mkbootimg`.
-Required keys, copied from `device/oppo-a16/device.toml`:
+Boot-time parameters. The Peacock CLI parses this to drive `mkbootimg`, the
+flash tool selection, the builder GUI support matrix, and flash-set
+resolution. A complete example, based on `device/oppo-a16/device.toml`:
 
 ```toml
 [device]
 name = "OPPO A16"
-architecture = "aarch64"           # or "armv7h"
-flash_method = "fastboot-bootimg"  # only flow supported today
+architecture = "aarch64"           # aarch64 | armv7 (armv7h in packaging)
+soc = "mt6765"                     # required for lk2nd-<soc> resolution
+status = "testing"                 # stable | testing | experimental | partial | unsupported
+flash_method = "fastboot-bootimg"  # fastboot-bootimg | heimdall-bootimg
+
+# Optional support matrix surfaced by the peacock-builder GUI.
+# Values: ok | partial | none. Add "<key>_note" for user-facing context.
+[support]
+touch = "ok"
+wifi = "partial"
+wifi_note = "Driver loads + associates; throughput is low."
+bluetooth = "none"
 
 [boot]
 cmdline = ""                       # extra kernel cmdline; ok to leave empty
-generate_bootimg = true            # always true today
+generate_bootimg = true            # build the Android boot.img
 
-[boot.android]                     # Android boot.img header offsets
+[boot.android]                     # Android boot.img header geometry
 base           = "0x40078000"
 page_size      = 2048
 kernel_offset  = "0x00008000"
@@ -111,299 +152,512 @@ legacy_rootfs_ext4        = false
 
 Get the `[boot.android]` values from `unpack_bootimg` on the stock boot.img.
 Wrong offsets are the #1 cause of a silent-brick first boot — the device
-will accept the image, fastboot will report success, and nothing comes up.
+accepts the image, fastboot reports success, and nothing comes up.
 
-TODO: `[quirks]` are documented inline only via their consumers in
-`internal/userland/`. A schema page for `device.toml` does not yet exist; new
-quirk additions land in the Go side and propagate by example.
+`flash_method` selects the **first-stage** flash tool only: a value starting
+with `heimdall` uses heimdall (Samsung Download Mode), anything else uses
+fastboot. Once the Peacock bootloader is on the device, later flashing goes
+through fastboot.
+
+`soc` is load-bearing for Qualcomm devices. lk2nd ports are SoC-wide
+(`lk2nd-msm8953`, `lk2nd-msm8960`), and `ResolveFlashSet` reads `soc` to find
+the right one. If it is missing, the resolver falls back to a per-device
+`lk2nd-<name>` directory, which normally does not exist.
+
+The `[quirks]` table is parsed in `Peacock/internal/manifest/manifest.go` and
+consumed by `Peacock/internal/pipeline/` (initramfs, rootfs, and image
+assembly). New quirk additions land in the Go side and propagate by example.
 
 ### 3.2 `device/<name>/package.toml`
 
-A thin meta package that declares the per-device runtime dependency set. See
-`device/oppo-a16/package.toml`: the body is essentially a 30-line
-`dependencies_openrc = [...]` array and a no-op `script`. The point is to
-have a single port that pulls in `linux-<name>`, the display-fix, and the
-base userland in one shot.
+This is `device-<codename>`, the package PRP installs at `/` and the builder
+uses to assemble the image. It uses `layout = "system"` even when it ships no
+files: it is part of the base root filesystem namespace, and its dependencies
+are resolved by ftr.
+
+```toml
+[package]
+name = "device-xiaomi-daisy"
+version = "1.0.0"
+description = "Xiaomi Mi A2 Lite device package"
+# Runtime dependencies ftr installs with the device package (PRP install).
+depends = ["linux-xiaomi-daisy", "firmware-xiaomi-daisy", "lk2nd-msm8953"]
+
+[install]
+layout = "system"
+
+[build]
+# Local ports the builder must build first.
+dependencies = ["linux-firmware", "linux-xiaomi-daisy", "firmware-xiaomi-daisy"]
+
+# Runtime package set for the rootfs. Pick one init flavor or provide both.
+dependencies_openrc = ["filesystem", "glibc", "bash", "openrc", "udev-openrc", ...]
+# dependencies_systemd = ["base"]
+```
+
+The three dependency lists are not interchangeable:
+
+- `depends` — feather runtime dependencies installed with `device-<name>`.
+- `build.dependencies` — local `peacock-ports` packages the builder must build
+  before assembling the image.
+- `build.dependencies_openrc` / `dependencies_systemd` — distro packages added
+  to the rootfs package list for that init flavor.
+
+A fileless device package can leave out `build.sh`; a package that ships
+seat-init, SDDM, or Xorg files provides `build.sh` with a `package()` hook
+(see `device/xiaomi-daisy/build.sh`).
+
+`device/<name>/status.toml` is optional. It powers the public status page and
+the wiki widget; the schema lives in `peacock-ports/device/STATUS.md`. Build/flash
+geometry belongs in `device.toml`, not there.
 
 ### 3.3 Kernel: `device/linux-<name>/package.toml`
 
-Two patterns live in the tree today:
+Two patterns are in the tree:
 
-- **Prebuilt** (oppo-a16 path). `source` points at a local tarball produced
-  out-of-band — see `device/linux-oppo-a16/package.toml`'s
-  `source = "file:///.../linux-oppo-a16-local-kernel-ab.tar.gz"`. The build
-  script just copies `zImage` into `stage/`. This works while the kernel
-  source lives elsewhere (e.g. the `experiments/android_kernel_oppo_mt6765`
-  repo for MT6765 — see your local memory at
-  `reference_kernel_source.md` for the path).
-- **From-source** (xiaomi-daisy path). `source` is an upstream tarball URL;
-  the build script applies a config, patches DTS files in-tree, builds
-  `Image.gz`, and assembles a `zImage` (Image.gz + DTB). See
-  `device/linux-xiaomi-daisy/package.toml`. The script also handles a `prp`
-  kernel profile via `PEACOCK_KERNEL_PROFILE=prp` that disables modules for
-  the recovery-kernel build.
+**Kernel build type.** Set `type = "kernel"` and supply the device knobs in
+`build.sh`:
 
-Whichever pattern you pick, the artifact contract is **`stage/zImage`** at
-the manifest's top level. Optionally also `stage/modules.tar.gz` if you
-shipped modules (most peacockos targets do not — see the "Common pitfalls"
-section below).
+```sh
+# device/linux-oppo-a16/build.sh
+kernel_defconfig="${OPPO_A16_DEFCONFIG:-oppo6765_defconfig}"
+kernel_dtb="mediatek/oppo6765_20379"
+```
+
+The shared `peacock-ports/lib/build/kernel.sh` then runs
+`defconfig → olddefconfig → Image.gz + DTB → stage`. It stages:
+
+```
+stage/boot/zImage              kernel image
+stage/boot/dtbs/<vendor>/<dtb> device tree
+stage/boot/config              resolved .config
+stage/usr/lib/modules/...      modules when CONFIG_MODULES=y
+```
+
+`kernel_config` / `kernel_dtb` / `prp_kernel_config` can also be declared in
+`package.toml`; `build.sh` is the place for per-device config or DTS fixups
+(`kernel_prepare_tree`, `kernel_configure`, `prp_configure`).
+
+**Raw script.** Set `type = "raw"` and provide a `build.sh` (or an inline
+`build.script`) that stages the same layout. `linux-xiaomi-daisy` is the
+canonical example: it builds a mainline msm8953 kernel, patches the daisy DTS
+in-tree, installs modules under `stage/lib/modules`, and writes
+`stage/boot/zImage` + `stage/boot/dtbs/qcom/msm8953-xiaomi-daisy.dtb`.
+`linux-xiaomi-ginkgo` uses a `build.sh` with a checked-in `ginkgo_defconfig`
+for its vendor-style mainline tree.
+
+The hard artifact contract is **`stage/boot/zImage` plus at least one
+`.dtb`** under `stage/boot/dtbs/`. When it reuses a cached kernel package,
+`peacock build` refuses one with no DTB; a fresh build will still emit
+extlinux without an `fdt` directive, which normally fails to boot. Also stage
+`stage/boot/config`; PRP's `check-kernel-config.sh` reads it.
+
+Kernel modules are packaged now. Put them where the base's busybox `modprobe`
+and install-time `depmod` look (the daisy port uses `stage/lib/modules`), and
+do not ship dangling `build`/`source` symlinks. The image build runs `depmod`
+after installing the kernel package.
+
+#### PRP-trimmed kernels
+
+PRP needs a recovery kernel with the storage, display, input, and networking
+drivers built in. There are two supported shapes:
+
+- **Subpackage from the OS kernel port.** Set `prp_kernel_config` (and
+  optionally `prp_configure`) in the main kernel port. The port builds a
+  second kernel into `stage-prp/`, and the harness emits `<name>-prp` as a
+  subpackage. `linux-xiaomi-daisy` does this with `config-prp`; the PRP kernel
+  lands at `stage-prp/boot/zImage`.
+- **Separate port.** Add `linux-<name>-prp` and list it in the recovery
+  port's `build_dep_packages`. `linux-xiaomi-ginkgo-prp` is the in-tree
+  example, though ginkgo has no `prp-<device>` port: its recovery image is
+  built from `PRP/configs/xiaomi-ginkgo.env`, which sets `KERNEL_PACKAGE` to
+  the separate port. That port currently sources a local archive under
+  `$HOME/.local/var/peacock/...`; change `[build].source` to a public URL
+  before copying it. Prefer the subpackage form when both kernels come from
+  one source tree — one download, one toolchain.
 
 ### 3.4 Bootloader
 
-- **MediaTek**: add `device/minkernel-<name>/package.toml`. Pattern in
-  `device/minkernel-oppo-a16/`: pulls `PeacockProject/MinKernel`, runs
-  `make -C mk bootimg-nokernel DEVICE=<name>`, installs
-  `mk-<name>-boot.img` at `stage/usr/share/peacock/bootloaders/`. The mk
-  chainloader is a kernel-less Android boot.img you flash into the
-  recovery slot; on boot it stages the real kernel from fastboot or from
-  a known partition.
+**MediaTek: `device/minkernel-<name>/`.** The port pulls
+`PeacockProject/MinKernel` and uses `type = "bootloader"`. `build.sh` only
+names the make target and output:
 
-- **Qualcomm**: add `device/lk2nd-<name>/package.toml`. Pattern in
-  `device/lk2nd-xiaomi-daisy/`: pulls `PeacockProject/lk2nd_peacock`,
-  builds `make TOOLCHAIN_PREFIX=arm-none-eabi- lk2nd-<soc>` (e.g.
-  `lk2nd-msm8953`), installs `lk2nd-<name>.img` at the same staging path.
-  lk2nd auto-detects the device at runtime via DT probing — no per-device
-  `LK2ND_DEVICE` knob for msm8953. Other SoCs may need it; check the
-  lk2nd-msm8960 / msm8660 case for `samsung-jflte` (status: in progress —
-  see `Peacock/task.md`).
+```sh
+make_target="bootimg-nokernel DEVICE=oppo-a16"
+image="out/bootimg/mk-oppo-a16-boot.img"
+artifact="mk-oppo-a16-boot.img"
+```
 
-TODO: there is no shared "bootloader" abstraction yet. The Peacock CLI hardcodes
-the artifact path `/usr/share/peacock/bootloaders/`; both ports follow that
-convention by hand.
+The shared `lib/build/bootloader.sh` extracts, runs `make`, and installs the
+image at `stage/usr/share/peacock/bootloaders/`. mk is a kernel-less Android
+boot image flashed into the recovery/boot slot; it stages the real kernel
+from fastboot or a known partition.
 
-### 3.5 Optional fix-up ports
+**Qualcomm: `device/lk2nd-<soc>/`.** lk2nd images are SoC-wide: one image
+auto-detects the device at runtime via DT probing. A new device on an
+already-supported SoC usually needs no new bootloader port, only `soc` in
+`device.toml` and (if the device is not in lk2nd's DT bundle yet) a DTS entry
+in the lk2nd fork. The port pattern is:
 
-These are not strictly required but the worked examples in the tree all
-ship them:
+```sh
+# device/lk2nd-msm8953/build.sh
+make_args="TOOLCHAIN_PREFIX=arm-none-eabi-"
+make_target="lk2nd-msm8953"
+image="build-lk2nd-msm8953/lk2nd.img"
+artifact="lk2nd-msm8953.img"
+```
+
+The Peacock lk2nd fork adds more than a boot logo: a Peacock boot menu,
+GPT/partition probing so lk2nd can find the nested Peacock layout, extlinux
+changes that allow booting without a separately supplied DTB (ATAGS fallback),
+A/B handling that uses `boot_a` when there is no recovery partition, and
+device trees such as Samsung jflte. See `lk2nd_peacock/README.md`.
+
+Bootloader packages can ship a `hooks/post-install.sh`. lk2nd/minkernel hooks
+flash their staged image only when PRP exports `PEACOCK_BOOT_DEV`; an
+off-device `ftr install` is a no-op that just stages the file.
+
+### 3.5 PRP recovery: `device/prp-<name>/`
+
+The recovery port wraps the PRP build and stages the result under
+`/usr/share/peacock/recovery/`:
+
+- `prp-<name>-recovery.img` — the Android boot image PRP boots from.
+- `prp-<name>-rootfs.img` — the `PRP_ROOTFS` overlay, only for split
+  (non-monolithic) configs.
+
+The port needs a matching `PRP/configs/<name>.env`. Typical fields, using
+`xiaomi-daisy.env` as the example:
+
+```sh
+TARGET_NAME="xiaomi-daisy"
+TARGET_ARCH="aarch64"
+KERNEL_PACKAGE="linux-xiaomi-daisy-prp"
+FLASH_METHOD="fastboot-bootimg"
+ROOTFS_IMAGE="$HOME/.local/var/peacock/xiaomi-daisy.img"
+```
+
+`KERNEL_PACKAGE` is the PRP-trimmed kernel (`<os-kernel>-prp`, or the OS
+kernel when the port has no separate PRP variant). `RECOVERY_BLOCK` is only
+needed by `adb-dd` configs such as `oppo-a16` and `jflte`; fastboot configs
+address partitions by name.
+
+`TARGET_NAME` is also the codename baked into PRP's `device.conf`. PRP's
+`prp-install` installs `device-<codename>`, so **`TARGET_NAME` must match the
+device port directory name**. The jflte target currently uses
+`TARGET_NAME="jflte"` while its device port is `samsung-jflte`; on-device
+install for that target needs the mapping aligned first.
+
+The port's `build.sh` runs PRP's make targets verbatim:
+
+```sh
+make initramfs TARGET=<name> OUT_DIR="$OUT_DIR"
+make bootimg    TARGET=<name> OUT_DIR="$OUT_DIR"
+# split configs only:
+make overlay    TARGET=<name> OUT_DIR="$OUT_DIR"
+```
+
+List the PRP kernel and static busybox in `build_dep_packages` so they are
+ftr-installed into the build chroot before PRP builds; the PRP build reads
+them from `/boot/zImage` and `/usr/bin/busybox`. Set `PRP_MONOLITHIC_INITRAMFS=1`
+for configs that embed the PRP rootfs into the initramfs and skip the overlay
+image (oppo-a16, xiaomi-daisy, xiaomi-ginkgo, qemu-x86_64). jflte is split;
+build its separate `prp-rootfs.img` with `make overlay` and package it next to
+the recovery image. **TODO:** the in-tree `prp-samsung-jflte` port currently
+stages only the recovery image, so the overlay is a manual step for that
+target.
+
+### 3.6 Optional fix-up ports
 
 - **`firmware-<name>/`** — extracts vendor blobs from a stock dump and
   installs them at `/lib/firmware/...`. Required if mainline lacks the
-  WiFi/BT/GPU firmware; some devices boot far enough without it to be
-  worth deferring.
+  WiFi/BT/GPU firmware; some devices boot far enough without it to be worth
+  deferring.
 - **`<name>-display-fix/`** — OpenRC service + Xorg config that runs at boot
   to coax the display pipeline into a working state.
-  `device/oppo-a16-display-fix/package.toml` is the canonical example: ~500
-  lines of OpenRC init script + Xorg config + xfwm4 wrapper. Most of it
-  is MTK-specific (`FBIOPAN_DISPLAY` to coax MTKFB out of DECOUPLE mode,
-  Mali render-only DRM device removal, VT-switch wrapper). Qualcomm
-  msm8953 + DRM/KMS does not need this much fuss; daisy's
-  `samsung-jflte-display-fix` and `samsung-jflte-fbdev-compat` are shorter.
-- **`<name>-debug-netssh/`** — sshd-over-USB for early-boot debug. Pattern
-  in `xiaomi-daisy-debug-netssh`.
+  `device/oppo-a16-display-fix/` is the canonical MTK example: MTKFB
+  DECOUPLE workarounds, Mali render-only DRM removal, VT-switch wrapper.
+  Qualcomm DRM/KMS devices need much less; see
+  `samsung-jflte-display-fix` and `samsung-jflte-fbdev-compat`.
+- **`<name>-debug-netssh/`** — sshd-over-USB for early-boot debug. Pattern in
+  `xiaomi-daisy-debug-netssh`.
+- **`<name>-sddm-quirk/`** — SDDM/display-manager workarounds (for example
+  forcing a legacy rootfs mode).
 
 ## 4. Worked examples
 
-### 4.1 oppo-a16 (MTK MT6765, prebuilt kernel path)
+### 4.1 oppo-a16 (MTK MT6765, from-source vendor kernel)
 
 ```
 device/
 ├── oppo-a16/
-│   ├── device.toml         aarch64 + Android boot.img offsets
-│   └── package.toml        meta: depends on linux-oppo-a16 + display-fix +
-│                           base userland
+│   ├── device.toml         aarch64, soc=mt6765, Android boot.img geometry
+│   └── package.toml        device-oppo-a16: kernel + openrc runtime set
 ├── linux-oppo-a16/
-│   └── package.toml        source=file:///.../linux-oppo-a16-local-…tar.gz;
-│                           script copies zImage to stage/
+│   ├── package.toml        type="kernel", pinned MTK 4.19 vendor source
+│   └── build.sh            kernel_defconfig + kernel_dtb knobs
 ├── minkernel-oppo-a16/
-│   └── package.toml        builds mk-oppo-a16-boot.img from
-│                           PeacockProject/MinKernel
+│   ├── package.toml        type="bootloader", MinKernel source
+│   └── build.sh            bootimg-nokernel DEVICE=oppo-a16
+├── prp-oppo-a16/
+│   ├── package.toml        PRP source + build deps
+│   └── build.sh            make initramfs/bootimg TARGET=oppo-a16
 └── oppo-a16-display-fix/
-    └── package.toml        ~500-line OpenRC init script:
-                            cgroup-v1 mode, fb0 seat tag, MTKFB DECOUPLE
-                            workaround, Xorg-vt1 wrapper, xfwm4 compositor=off
+    └── package.toml        MTKFB / Xorg / compositor workarounds
 ```
 
-The MTK boot story: flash `mk-oppo-a16-boot.img` once into the recovery
-slot. On every subsequent reboot, mk runs first, then either jumps to the
-peacock-staged kernel partition or waits for a fastboot kernel-stage.
+The kernel is **built from source** from
+`PeacockProject/android_kernel_oppo_mt6765` at a pinned commit. The port is
+marked unverified: the MTK 4.19 vendor build may need iteration on defconfig
+or DTS. The MTK boot story is: flash `mk-oppo-a16-boot.img` once into the
+recovery/boot slot; on every reboot mk runs first and stages the Peacock
+kernel from fastboot or a known partition.
 
-### 4.2 xiaomi-daisy (qcom msm8953, mainline kernel)
+### 4.2 xiaomi-daisy (qcom MSM8953, mainline kernel)
 
 ```
 device/
 ├── xiaomi-daisy/
-│   ├── device.toml         aarch64; xorg_force_vt1=true quirk
-│   └── package.toml        meta package
+│   ├── device.toml         aarch64, soc=msm8953, xorg_force_vt1=true
+│   ├── package.toml        device-xiaomi-daisy: kernel + firmware + lk2nd
+│   ├── build.sh            daisy seat-init / SDDM / Xorg files
+│   └── status.toml         curated public status
 ├── linux-xiaomi-daisy/
-│   ├── config              kernel .config baked into the port
-│   └── package.toml        from-source: msm8953-mainline/linux v6.16.3-r0,
-│                           in-script DTS patches for the daisy panel,
-│                           PEACOCK_KERNEL_PROFILE=prp branch disables
-│                           modules for the recovery kernel
-├── linux-xiaomi-daisy-prp/
-│   └── package.toml        sibling port using $PRP_TMP scratch dir
-├── lk2nd-xiaomi-daisy/
-│   └── package.toml        builds lk2nd-msm8953 with
-│                           arm-none-eabi- toolchain; auto-detects daisy at
-│                           runtime via DT probe
-└── firmware-xiaomi-daisy/
-    └── package.toml        vendor blob installer
+│   ├── package.toml        type="raw", mainline v6.16.3-r0
+│   ├── config              OS kernel config
+│   ├── config-prp          PRP-trimmed kernel config
+│   └── build.sh            DTS fixups, Image.gz + DTB, modules, pass 2
+├── lk2nd-msm8953/
+│   ├── package.toml        type="bootloader", lk2nd fork source
+│   └── build.sh            make lk2nd-msm8953
+├── prp-xiaomi-daisy/
+│   ├── package.toml        PRP source; build_dep_packages includes
+│   │                       linux-xiaomi-daisy-prp + busybox
+│   └── build.sh            make initramfs/bootimg (monolithic config)
+├── firmware-xiaomi-daisy/
+│   └── package.toml        vendor blob installer
+└── firmware-qcom-adreno-a530/
+    └── package.toml        GPU firmware
 ```
 
-The qcom boot story: flash `lk2nd-xiaomi-daisy.img` to the `aboot` /
-`boot` partition (depending on slot layout). lk2nd takes over from the
-stock primary bootloader and either chainloads the peacock kernel.img or
-drops to its built-in fastboot.
+The qcom boot story: flash `lk2nd-msm8953.img` to the boot partition (or the
+`lk2nd` partition on A/B split-boot layouts). lk2nd takes over from the stock
+primary bootloader, auto-detects daisy via DT, and chainloads the kernel from
+the nested Peacock `BOOT` partition or drops to its built-in fastboot.
+
+`linux-xiaomi-daisy` is one port that produces two kernels: the full OS
+kernel (`config`, staged as `zImage`) and the PRP-trimmed recovery kernel
+(`config-prp`, staged under `stage-prp/boot/zImage` and packaged as the
+`linux-xiaomi-daisy-prp` subpackage). There is no separate
+`linux-xiaomi-daisy-prp` port directory.
+
+### 4.3 xiaomi-ginkgo (qcom SM6125, separate PRP kernel port)
+
+`xiaomi-ginkgo` is the example of the other PRP-kernel shape: its OS kernel
+(`linux-xiaomi-ginkgo`) and its PRP kernel (`linux-xiaomi-ginkgo-prp`) are
+separate ports. There is no `prp-xiaomi-ginkgo` port; the recovery image is
+built from `PRP/configs/xiaomi-ginkgo.env`, whose `KERNEL_PACKAGE` names the
+PRP kernel. SM6125 has no lk2nd port and its stock ABL does not patch a
+separately passed DTB, so the PRP kernel port concatenates the DTB onto
+`zImage`; the OS kernel port stages `Image.gz` plus the DTB. This is the
+pattern to copy when a device cannot use lk2nd.
 
 ## 5. Building
 
-End-to-end, once the four ports above exist:
+The slow inner loop is the kernel. Build just the ports you are editing:
 
 ```sh
 cd Peacock
 ./peacock build-packages --device <name> -p linux-<name>
 ```
 
-That runs **just** the kernel port build, which is the slow loop. It also
-caches the chroot, so the second run is fast. To build everything that
-goes on the device:
+Add `--with-deps` to walk local manifest dependencies, or `--rebuild` to
+ignore cached artifacts. Artifacts land in:
 
-```sh
-./peacock build --device <name> --init openrc
+```
+<workdir>/packages/<arch>/<name>-<version>-<rel>-<arch>.feather
 ```
 
-Outputs land in `Peacock/out/`:
+`<workdir>` is the directory chosen by `peacock init` (default
+`~/.local/var/peacock`).
 
-- `boot.img` — kernel + initramfs in Android boot.img format.
-- `mk-<name>-boot.img` or `lk2nd-<name>.img` — the bootloader artifact,
-  copied out of the bootloader port's stage.
-- `rootfs.tar.gz` — base userland.
+Build the complete system image:
 
-Flag this in your head: the **first** time you build a device, expect at
-least one of the four ports to fail. The build chroot caches successful
-ports, so iterating one port at a time is fast.
+```sh
+./peacock build --device <name> --init openrc --flavor arch
+```
+
+Outputs:
+
+- `<workdir>/<name>.img` — a GPT disk image with a `BOOT` ext2 partition
+  (kernel, initramfs, DTB, extlinux) and a `ROOT` ext4 partition (Peacock
+  base + `/flavors/<flavor>`).
+- `<workdir>/boot.img` — the Android boot image, when the device profile sets
+  `generate_bootimg = true`.
+
+`peacock build` does **not** build the bootloader or PRP recovery. The
+flash-set path used by the builder GUI builds those separately through
+`pipeline.BuildFlashSet` and finds the staged images under
+`stage/usr/share/peacock/{bootloaders,recovery}/*.img`. The same ports can be
+built directly with `build-packages`:
+
+```sh
+./peacock build-packages --device <name> -p lk2nd-<soc> -p prp-<name>
+# or, for MTK:
+./peacock build-packages --device <name> -p minkernel-<name> -p prp-<name>
+```
+
+The first build of a new device will usually fail in at least one port.
+Successful ports are cached, so iterate one port at a time.
 
 ## 6. First boot
 
-Flow on hardware:
+The supported end-user flow is PRP's on-device installer:
 
-1. Boot the device into fastboot mode.
-2. Flash the bootloader artifact once (`fastboot flash boot ...` for MTK
-   mk; `fastboot flash aboot ...` or `boot` for qcom lk2nd — partition
-   layout varies).
-3. Stage the kernel boot.img and the rootfs. The exact handoff between
-   peacock + mk/lk2nd is device-specific; see your local memory at
-   `project_mk_stage_kernel.md` for the oppo-a16 workflow, and
-   `feedback_flash_kernel.md` for the "flash directly to `peacock_boot` to
-   avoid repeated staging" trick.
-4. Reboot. Look at the screen.
+1. Build or obtain the bootloader and PRP recovery images.
+2. Put the device in its flash mode. For Qualcomm, flash `lk2nd-<soc>.img`
+   with `fastboot flash boot ...` (or `heimdall flash --BOOT ...` on
+   Samsung). For MTK, flash `mk-<name>-boot.img` into the recovery/boot slot.
+3. Flash the PRP recovery image into the recovery partition (or the slot PRP
+   is configured to use).
+4. Boot PRP. Connect the device to a network, open the install wizard, pick
+   the target disk and distro flavor, and run the install.
+5. `prp-install` writes a nested GPT inside the selected container, installs
+   `peacock-base` + `device-<codename>` at `/`, fetches the flavor's signed
+   `install.toml` blueprint into `/flavors/<flavor>`, writes
+   `/peacock/etc/active-flavor`, flashes the bootloader through its package
+   post-install hook, and stages kernel + initramfs + DTB + `extlinux.conf`
+   into `peacock_boot`.
+6. Reboot. `peacock-init` becomes PID 1, enters the flavor, and the first-boot
+   OOBE asks for account, hostname, desktop, display manager, and timezone.
 
-What to expect:
+For kernel iteration you can skip the installer and fastboot-stage a fresh
+`boot.img` directly. Once the kernel settles, flash it to `peacock_boot` from
+PRP to avoid re-staging on every boot.
 
-- Splash from `peacock-splash` within ~5 seconds.
-- Console scrollback (if you have UART) showing kernel boot → initramfs →
-  pivot_root → OpenRC.
-- SDDM login within ~30 seconds.
+What to expect on a successful boot:
+
+- `peacock-splash` within a few seconds.
+- Kernel log → initramfs → `peacock-init` → flavor init.
+- The flavor's display manager (SDDM, etc.) once the OOBE is complete.
 
 If none of that happens:
 
-- **PRP** — the Peacock Recovery Partition. Flash a PRP boot.img into a
-  separate slot and boot it instead. PRP gives you a serial console and a
-  network-over-USB sshd; from there `dmesg`, `journalctl`, and disk
-  inspection are all available.
-- **ramoops** — kernel pstore. If the kernel panicked before pivot_root,
-  the trace lands at `/sys/fs/pstore/console-ramoops-0` on the next boot.
-  PRP mounts pstore by default.
-- **fastboot recovery** — for MTK mk, you can re-enter fastboot from the
-  mk stage menu (the maintainer's "post-touch-fix workflow" — TODO,
-  documented in MinKernel's README but not echoed here).
+- **PRP** — boot recovery and use its framebuffer GUI, USB/RNDIS networking,
+  adb, SSH, and partition tools. `peacock-init` also falls back into PRP when
+  the active flavor crashes or misses `/peacock/.flavor-ready`.
+- **ramoops** — kernel pstore. A panic before `switch_root` lands at
+  `/sys/fs/pstore/console-ramoops-0`; PRP mounts pstore.
+- **UART** — if the SoC exposes it, this is the only view of pre-kernel or
+  early-bootloader failures.
+- **lk2nd log** — from fastboot: `fastboot oem log && fastboot get_staged
+  output.txt`.
+- **MTK fastboot** — re-enter fastboot from the mk stage menu.
 
 ## 7. Iteration loop
 
 The fast inner loop:
 
-1. Edit `package.toml` (or the kernel `config` for daisy-style ports).
+1. Edit `package.toml`, `build.sh`, or a checked-in kernel config.
 2. `./peacock build-packages --device <name> -p <port>`.
-3. Flash + reboot. For MTK: re-stage via `fastboot boot <new-boot.img>`
-   instead of re-flashing. For qcom: `fastboot boot kernel.img` similarly.
+3. Flash or stage the result:
+   - MTK: `fastboot boot <new-boot.img>` to re-stage without re-flashing.
+   - Qualcomm: `fastboot boot <kernel.img>` or flash to `peacock_boot`.
 4. Read PRP / UART / `dmesg` over USB.
 5. Repeat.
 
-TODO: per your local memory at `feedback_chroot_test.md`: chroot-test
-services from PRP before booting peacockos live. The walkthrough should
-echo this but the canonical workflow has not been written up in-tree.
+For PRP changes, rebuild only the recovery port:
+
+```sh
+./peacock build-packages --device <name> -p prp-<name> --rebuild
+```
 
 ## 8. Common pitfalls
 
-- **Kernel config still has `CONFIG_MODULES=y`.** Peacockos does not
-  package kernel modules yet (the OpenRC `modules` service hangs because
-  the modules tree is not staged into the rootfs — see `Peacock/BACKLOG.md`
-  "modules service hangs" and your local memory at
-  `project_modules_service.md`). Disable modules in the kernel config and
-  build all required drivers in-tree until module packaging lands. The
-  xiaomi-daisy port already disables modules via its `prp` profile branch;
-  use it as a reference.
+- **Missing `soc` in `device.toml`.** The flash-set resolver looks for
+  `lk2nd-<soc>`. Without `soc` it falls back to `lk2nd-<name>`, which usually
+  does not exist, so the bootloader silently drops out of the flash set.
+  Qualcomm ports must set `soc`.
 
-- **Missing DTB selection.** The Peacock CLI auto-discovers the DTB out of
-  the kernel build tree via `discoverKernelDTB` in
-  `Peacock/cmd/peacock/build.go`, which scores candidate `.dtb` files
-  against tokens extracted from the device name (so `oppo-a16` matches
-  `*oppo*a16*.dtb`). If your device name does not tokenize into the DTB
-  filename, the wrong DTB gets picked. Workaround: rename DTBs in the build
-  script to include the device codename tokens. TODO: there is no explicit
-  `dtb = "..."` knob in `device.toml` today; adding one would remove the
-  guesswork.
+- **PRP target name does not match the device codename.** `prp-install`
+  installs `device-<DEVICE_CODENAME>`, where `DEVICE_CODENAME` comes from
+  PRP's `TARGET_NAME`. A target named `jflte` cannot install a device port
+  named `samsung-jflte`. Keep the names aligned (the jflte target is the
+  known exception in-tree).
 
-- **Touchscreen drivers being kernel modules.** Same symptom as above:
-  driver builds, modules.tar.gz contains it, peacock never installs it,
-  touch never works. Build the touch driver in-tree in the kernel config
-  (xiaomi-daisy enables `TOUCHSCREEN_GOODIX`, `TOUCHSCREEN_EDT_FT5X06`,
-  `TOUCHSCREEN_FT6236` as built-ins for this reason).
+- **Wrong Android boot.img offsets.** The device fastboot-flashes the image,
+  returns success, and never reaches kernel decompression. Re-verify
+  `[boot.android]` against `unpack_bootimg` of the stock boot.img; pay
+  particular attention to `base` and `page_size` (2048 on older SoCs, 4096 on
+  newer ones).
 
-- **SCP timeout on MTK.** MK's stage0 takes long enough that SCP (the
-  sensor coprocessor) hits its boot timeout and crashes — leading to a
-  NULL `sensorHub` deref ~18s in. MinKernel has SCP-reinit work that
-  papers over this in the handoff; see your local memory at
-  `project_scp_reinit.md`. TODO: SCP reinit was added but is not yet
-  end-to-end verified working (see `Peacock/BACKLOG.md` "Boot stack" →
-  "mk SCP reinit").
+- **No DTB staged.** extlinux gets no `fdt` directive. lk2nd can fall back to
+  ATAGS when the device provides them, but most kernels still need the right
+  DTB; otherwise it aborts with "No DTB configured". Stage a canonical DTB under
+  `stage/boot/dtbs/` and, for raw ports, name it after the device codename so
+  `discoverKernelDTB` can find it. The helper lives in
+  `Peacock/internal/pipeline/helpers.go` (not `cmd/peacock/build.go`); it
+  scores candidate DTBs against tokens from the device name. A device name
+  that does not tokenize into the DTB filename gets the wrong DTB — rename
+  the staged DTB to include the codename tokens.
 
-- **Wrong Android boot.img offsets.** The device fastboot-flashes the
-  image, returns success, and then never gets to kernel decompression.
-  Re-verify `[boot.android]` against `unpack_bootimg` of the stock boot.img;
-  pay particular attention to `base` (the address everything else is
-  relative to) and `page_size` (2048 for older SoCs, 4096 for newer).
+- **Kernel modules missing from the rootfs.** Modules are packaged now, but
+  only if the port stages them. If `CONFIG_MODULES=y` and the touch or WiFi
+  driver is a module, verify the `.ko` files are in the kernel package and
+  that `depmod` ran. The daisy port hard-fails the build if `wcn36xx.ko` is
+  missing, which catches the classic "0 .ko" regression.
 
-- **PRP USB transfer speed slow.** TODO: open question per your local memory
-  at `project_prp_usb_speed.md`. If you need to push a large rootfs over
-  USB and it crawls, you're not imagining it — known issue.
+- **A/B devices with no recovery partition.** Stock ABL may expose only
+  `boot_a`/`boot_b`. The lk2nd fork reserves `boot_a` as the recovery payload
+  slot; PRP's `prp-boot-target` reads the active slot from `misc` and targets
+  `boot_<slot>`. Set the config's split-boot flags consistently
+  (`FASTBOOT_AB_LK2ND_SPLIT_BOOT`, `FASTBOOT_BOOT_PARTITION`,
+  `FASTBOOT_LK2ND_PARTITION`).
 
-- **`fastboot stage` re-runs every boot.** Once kernel iteration settles,
-  flash to the `peacock_boot` partition directly from PRP to avoid the
-  re-staging cycle (your local memory at `feedback_flash_kernel.md`).
+- **Bootloader hooks appear to do nothing.** They only flash when
+  `PEACOCK_BOOT_DEV` is set. Off-device `ftr install` stages the image and
+  exits without touching a block device; that is intentional.
+
+- **MTK SCP timeout.** mk's stage0 can take long enough that the sensor
+  coprocessor hits its boot timeout and crashes. MinKernel has SCP-reinit
+  work for this handoff; see `Peacock/BACKLOG.md` ("Boot stack" → "mk SCP
+  reinit") for status.
+
+- **PRP USB transfer speed is slow.** Pushing a large rootfs over USB can
+  crawl. Use PRP's SSH/SCP path or install from the network instead of
+  copying a tarball by hand.
 
 ## 9. References
 
-- **`peacock-ports/SCHEMA.md`** — full manifest schema reference, including
-  the `[install]` table and the worked examples for each layout.
-- **`peacock-ports/device/oppo-a16/device.toml`** — canonical MTK
-  `device.toml`. The Android boot.img `[boot.android]` table is the
-  load-bearing block; copy and adjust offsets for your device.
-- **`peacock-ports/device/xiaomi-daisy/device.toml`** — canonical qcom
-  `device.toml`. Note `xorg_force_vt1 = true` — daisy needs Xorg held on
-  VT1 because of MSM DRM behaviour, an example of how a quirk flips on or
-  off per device.
-- **`peacock-ports/device/linux-oppo-a16/package.toml`** — prebuilt kernel
-  pattern. Three lines of script.
-- **`peacock-ports/device/linux-xiaomi-daisy/package.toml`** — from-source
-  kernel pattern. ~180 lines of script: config patching, DTS sed-fixups,
-  DTB discovery, `Image.gz + DTB → zImage` assembly, optional modules
-  stage. Useful as a copy-paste base for any mainline-based port.
-- **`peacock-ports/device/minkernel-oppo-a16/package.toml`** — MTK
-  bootloader port. Pattern is "tarball-from-master + `make
-  bootimg-nokernel DEVICE=<name>` + install to /usr/share/peacock/
-  bootloaders/".
-- **`peacock-ports/device/lk2nd-xiaomi-daisy/package.toml`** — qcom
-  bootloader port. Same shape, different `make` line.
-- **`peacock-ports/device/oppo-a16-display-fix/package.toml`** — MTK display
-  bring-up. Read this if you have any panel or compositor weirdness; many
-  of the workarounds (cgroup-v1, fb0 seat tagging, MTKFB pan-display
-  forcing) translate to other MTK devices verbatim.
-- **`Peacock/cmd/peacock/build.go`** — the consuming code. Search for
-  `discoverKernelDTB` (DTB selection), `stageExtlinuxBootAssets` (extlinux
-  config emission), and `Boot.Android` to see how `device.toml` flows
-  through.
-- **`Peacock/task.md`** — per-device porting checklist. Update it as you
-  go; new device entries go at the top.
-- **`Peacock/BACKLOG.md`** — cross-repo backlog. The "Boot stack" and
-  "Recovery (PRP)" sections list known papercuts you may hit.
+- **`peacock-ports/SCHEMA.md`** — full manifest schema, including the
+  `[install]` table and worked examples for each layout.
+- **`peacock-ports/device/oppo-a16/device.toml`** — MTK `device.toml` with a
+  full support matrix and Android boot.img geometry.
+- **`peacock-ports/device/xiaomi-daisy/device.toml`** — qcom `device.toml`.
+  Note `soc = "msm8953"` and `xorg_force_vt1 = true` (daisy needs Xorg held on
+  VT1 because of MSM DRM behaviour).
+- **`peacock-ports/device/linux-oppo-a16/`** — from-source vendor kernel using
+  the `kernel` build type.
+- **`peacock-ports/device/linux-xiaomi-daisy/`** — mainline kernel with DTS
+  fixups, modules, and a PRP-trimmed subpackage. Good copy-paste base for a
+  mainline port.
+- **`peacock-ports/device/linux-xiaomi-ginkgo-prp/`** — separate PRP kernel
+  port (the no-lk2nd, appended-DTB pattern).
+- **`peacock-ports/device/minkernel-oppo-a16/`** — MTK bootloader port.
+- **`peacock-ports/device/lk2nd-msm8953/`** — qcom SoC-wide bootloader port,
+  including the PRP-gated post-install flash hook.
+- **`peacock-ports/device/prp-xiaomi-daisy/`** — PRP recovery port for the
+  monolithic daisy config. **`prp-oppo-a16/`** is the same shape;
+  **`prp-samsung-jflte/`** targets the split jflte config but stages only the
+  recovery image (build its overlay separately).
+- **`PRP/README.md`** — PRP install model, targets, build targets, GUI,
+  debug boot, and SSH/SCP.
+- **`PRP/initramfs/rootfs/usr/bin/prp-install`** — authoritative six-step
+  on-device install flow.
+- **`Peacock/internal/pipeline/helpers.go`** — `discoverKernelDTB` (DTB
+  selection) and `stageExtlinuxBootAssets` (extlinux emission).
+- **`Peacock/internal/ports/flashset.go`** — flash-set resolution
+  (`minkernel-<dev>`, `lk2nd-<soc>`, `prp-<dev>`, PRP kernel variant).
+- **`Peacock/task.md`** — per-device porting checklist. Update it as you go.
+- **`Peacock/BACKLOG.md`** — cross-repo backlog, including boot-stack and PRP
+  papercuts.

@@ -1,42 +1,49 @@
 # peacock-ports
 
-Source manifests for the Peacock meta-distro. Every base package, every
-device port (kernel + bootloader + display fix-ups), and every `/compat/`
-runtime shim lives here as a `package.toml` under `base/`, `device/`, or
-`compat/`. The Peacock CLI builds these into binary packages today; the
-feather package manager (`ftr`) will consume the same manifests from a
-signed binary repo in Phase 6.
+Source manifests and on-device blueprints for PeacockOS. Every base-layer
+package, device port (kernel + bootloader + firmware/fix-ups), compat shim, and
+flavor marker lives here as a `package.toml` under `base/`, `device/`, or
+`compat/`. The per-flavor install and first-boot OOBE stages live under
+`blueprints/`. The Peacock CLI builds the manifests into `.feather` archives;
+the feather package manager (`ftr`) installs them on-device; PRP's
+`prp-install` drives the same flow to install the base and the selected
+flavor.
 
-This repo is **just manifests** — no Go, no C. The build logic lives in
-`PeacockProject/Peacock`; the on-device install logic lives in
-`PeacockProject/feather`. Changing schema here without touching those is
-fine as long as it stays back-compat.
+This repo is **manifests + declarative blueprints** — no Go, no C. Build logic
+lives in `PeacockProject/Peacock`; on-device install logic in
+`PeacockProject/feather`; the recovery/installer front-end in
+`PeacockProject/PRP`. Changing schema here without touching those is fine as
+long as it stays back-compat.
 
 ## How it fits in
 
 ```
   peacock-ports/   ◄── you are here
     │
-    ├── base/<name>/package.toml      legacy + cross-device system ports
+    ├── base/<name>/package.toml      base-layer packages + flavor markers
     ├── device/<name>/package.toml    per-device kernels, firmware, fixups
     ├── device/<name>/device.toml     boot params (Android header offsets)
     ├── compat/<runtime>/package.toml /compat/<runtime>/ rootfs shims
-    └── flavors/<flavor>/aliases.toml per-flavor build_deps name translation
+    ├── flavors/<flavor>/aliases.toml per-build-flavor build_deps translation
+    └── blueprints/<flavor>/          install.toml + configure.toml + scripts
         │
         ▼
-   Peacock (the CLI) reads manifests, builds them in a chroot, produces
-   either a stage dir (rootfs install) or a signed .feather archive
-   (Phase 6, repo distribution).
+   Peacock (the CLI) reads manifests, builds them in a chroot, and produces
+   .feather archives (build-packages) or a bootable image (build). PRP fetches
+   the signed .feathers + blueprints from genmirror and installs on-device.
 ```
 
 Sibling repos:
 
-- **[Peacock](../Peacock/)** — Go CLI that builds these ports into a bootable
-  device image.
-- **[feather](../feather/)** — `ftr`, the on-device package manager that will
-  install these manifests' outputs at runtime.
+- **[Peacock](../Peacock/)** — Go CLI that builds these ports into `.feather`
+  archives and bootable device images, and bootstraps flavor rootfs trees.
+- **[feather](../feather/)** — `ftr`, the on-device package manager that
+  installs these manifests' outputs.
 - **[peacock-mkinitfs](../peacock-mkinitfs/)** — initramfs builder. Built as
   the `base/peacock-mkinitfs` port from this tree.
+- **[PRP](../PRP/)** — recovery image and on-device installer. `prp-install`
+  reads the `blueprints/<flavor>/install.toml` flow and installs the base +
+  flavor from genmirror.
 
 ## Quick start
 
@@ -46,54 +53,83 @@ This repo on its own does nothing — you build it with the Peacock CLI:
 # Lint every manifest with stdlib tomllib + check [install].layout is valid.
 python3 tools/phase1-verify.py
 
-# Build one port via the Peacock CLI (run from Peacock/, which symlinks
-# peacock-ports/ next to its own source).
+# Build one port via the Peacock CLI. Peacock resolves this tree through
+# $PEACOCK_PORTS_DIR, a ./peacock-ports checkout next to the binary, or an
+# auto-clone into ~/.local/var/peacock/peacock-ports.
 cd ../Peacock
 ./peacock build-packages --device oppo-a16 -p linux-oppo-a16
+
+# Produce a distro flavor rootfs for the on-device flavor layer.
+./peacock bootstrap-flavor --flavor arch --arch aarch64 --out /tmp/arch-rootfs
+
+# Pack it as flavor-<name>-base for ftr/assemble flows.
+../peacock-ports/tools/pack-flavor-base.sh \
+  --flavor arch --arch aarch64 --out /tmp/peacock-packages
 ```
 
 There's no host prereq beyond Python 3.11+ for the verifier. The real
 prereqs are on the Peacock CLI side (see `Peacock/README.md`).
-
-A `peacock doctor` subcommand to sweep prereqs is in flight.
+`peacock doctor` audits those host prerequisites.
 
 ## Project layout
 
 ```
 peacock-ports/
-├── base/                       cross-device packages installed at /usr
-│   ├── bash/package.toml         GNU bash (the canonical layout=system example)
-│   ├── busybox/                  busybox-static for initramfs
-│   ├── peacock-mkinitfs/         the initramfs builder, as a port
-│   ├── peacock-splash/           boot splash
-│   ├── peacock-sddm-theme-…/     SDDM theme for phone form-factor
-│   ├── openrc/, sddm/, dbus-…/   init + login stack
-│   ├── util-linux/, lvm2/        initramfs-time userland
-│   └── …                         (~28 ports today)
+├── base/                       45 manifests: base-layer packages + flavor markers
+│   ├── peacock-base/             metapackage (layout=meta): base dependency set
+│   ├── peacock-init/             PID 1 supervisor that enters the active flavor
+│   ├── peacock-init-wrapper/     prebuilt initramfs /init wrapper
+│   ├── peacock-oobe/             first-boot OOBE + headless blueprint applier
+│   ├── peacock-net/              base Wi-Fi bring-up before flavor entry
+│   ├── feather/                  ftr, the on-device package manager
+│   ├── flavor-arch/, flavor-alpine/, flavor-debian/   flavor markers (meta)
+│   ├── init-openrc/, init-systemd/                    init metapackages (meta)
+│   ├── bash/, busybox/, openrc/, sddm/, udev-openrc/, ...   base userland
+│   └── …                         toolchain and platform helpers
 │
-├── device/                     per-device kernels, bootloaders, fix-ups
-│   ├── oppo-a16/                 device.toml + meta package (MTK MT6765)
+├── device/                     30 manifests: per-device kernels, bootloaders, fix-ups
+│   ├── oppo-a16/                 device.toml + device package (MTK MT6765)
 │   ├── linux-oppo-a16/           prebuilt kernel for OPPO A16
 │   ├── minkernel-oppo-a16/       mk chainloader boot.img
-│   ├── oppo-a16-display-fix/     OpenRC + Xorg quirks for MTKFB
-│   ├── xiaomi-daisy/             device.toml + meta package (qcom msm8953)
+│   ├── xiaomi-daisy/             device.toml + device package (qcom msm8953)
 │   ├── linux-xiaomi-daisy/       mainline kernel for daisy
-│   ├── lk2nd-xiaomi-daisy/       lk2nd secondary bootloader image
-│   ├── samsung-jflte/, …         additional MTK/qcom devices
-│   └── …
+│   ├── lk2nd-msm8953/            lk2nd secondary bootloader image
+│   ├── xiaomi-ginkgo/, samsung-jflte/, qemu-x86_64/   more device families
+│   ├── prp-*/                    PRP recovery images
+│   ├── firmware-*/               device firmware packages
+│   └── …                         display/audio/boot fix-ups
 │
-├── compat/                     /compat/<runtime>/ rootfs shims (Phase 7)
+├── compat/                     /compat/<runtime>/ rootfs shims
 │   └── glibc/                    glibc 2.40 shim for musl-base flavors
 │
-├── flavors/                    per-flavor build_deps alias tables
+├── blueprints/                 on-device install + first-boot OOBE
+│   ├── index.toml                served flavor list (7 flavors)
+│   ├── arch/, debian/, alpine/, fedora/, kali/, opensuse/, void/
+│   │   ├── install.toml          PRP: fetch + extract the flavor rootfs
+│   │   ├── configure.toml        OOBE/build: account, desktop, DM, locale
+│   │   └── *.sh                  signed action scripts
+│   └── SCHEMA.md                 blueprint schema reference
+│
+├── flavors/                    per-build-flavor build_deps alias tables
 │   ├── arch/aliases.toml         canonical identity map (Arch package names)
 │   ├── debian/aliases.toml       arch → debian package name translation
 │   └── alpine/aliases.toml       arch → alpine package name translation
 │
-├── tools/                      one-shot migration + CI verification scripts
-│   ├── phase1-migrate.py         idempotent pass adding [install] to ports
-│   └── phase1-verify.py          parse + validate every manifest
+├── lib/build/                  shared build harness
+│   ├── default.sh                prepare/build/check/package contract
+│   └── autotools.sh, make.sh, kernel.sh, bootloader.sh, raw.sh
 │
+├── tools/                      one-shot migration + CI + publish scripts
+│   ├── phase1-migrate.py         idempotent pass adding [install] to ports
+│   ├── phase1-verify.py          parse + validate every manifest
+│   ├── pack-flavor-base.sh       bootstrap + pack a flavor-<name>-base feather
+│   ├── mirror-flavor-rootfs.sh   mirror a distro rootfs + print its digest
+│   ├── publish-blueprints.sh     sign + publish blueprints to genmirror
+│   └── apk-tools/                Alpine apk build-env port
+│
+├── docs/adding-a-device.md     porting walkthrough
+├── tests/buildlib_test.sh      build-harness tests
+├── toolchains.toml             cross-toolchain matrix
 ├── SCHEMA.md                   canonical package.toml schema reference
 └── README.md                   you are here
 ```
@@ -105,28 +141,35 @@ declares an install layout in `[install].layout`:
 
 | Layout | Lands at | Owner |
 |---|---|---|
-| `system` | `/usr` | base distro (pacman / apt / apk) |
+| `system` | `/usr` under the install root (`/`, or `<root>/` with `ftr --root`) | feather — Peacock base layer |
 | `peacock` | `/peacock` | feather — Peacock platform layer |
 | `app` | `/apps/<name>` | feather — per-app overlay |
 | `compat` | `/compat/<runtime>` | feather — alternate-runtime rootfs |
+| `meta` | no files; dependencies/hooks only | feather — metapackage |
 
-All 51 ports landed before Phase 7 use `layout = "system"`. `compat/glibc`
-is the first port to use `layout = "compat"`. No `layout = "peacock"` or
-`layout = "app"` ports have landed yet — schema is reserved, real ports
-arrive in Phase 4 / Phase 5 respectively. See `SCHEMA.md`'s "Worked
-examples" section.
+The tree currently holds 76 manifests under `base/`, `device/`, and `compat/`
+(45 base, 30 device, 1 compat), plus the `tools/apk-tools` build-env port.
+69 use `layout = "system"`, 6 use `layout = "meta"` (the `peacock-base`,
+`init-*`, and `flavor-*` metapackages), and `compat/glibc` is the only
+`layout = "compat"` port. No `layout = "peacock"` or `layout = "app"` ports
+have landed yet — the schema is reserved for Phase 4 / Phase 5. See
+`SCHEMA.md`'s "Worked examples" section.
 
 ## Flavors
 
-The `flavors/` directory maps a port's canonical `build_deps` entry (an Arch
-package name today) to the right package name in each base flavor. When the
-Peacock CLI runs `peacock build --flavor debian`, it translates each port's
-`build_deps` through `flavors/debian/aliases.toml` before invoking
-`apt-get install`.
+Two different "flavor" axes live in this repo:
 
-- `flavors/arch/aliases.toml` — canonical identity map. Always present.
-- `flavors/debian/aliases.toml` — populated as Debian-flavor builds land.
-- `flavors/alpine/aliases.toml` — populated as Alpine-flavor builds land.
+1. **Build flavors** (`flavors/<flavor>/aliases.toml`) map a port's canonical
+   `build_deps` entry (an Arch package name today) to the right package name
+   in each distro build chroot. When the Peacock CLI runs
+   `peacock build --flavor debian`, it translates each port's `build_deps`
+   through `flavors/debian/aliases.toml` before invoking `apt-get install`.
+   `flavors/arch/aliases.toml` is the canonical identity map.
+2. **Guest flavors** (`blueprints/<flavor>/`) are the distros installed under
+   `/flavors/<flavor>` and entered by `peacock-init`. Blueprints exist for
+   Arch, Debian, Alpine, Fedora, Kali, openSUSE, and Void; `blueprints/index.toml`
+   is the served flavor list. `peacock bootstrap-flavor` currently produces
+   rootfs trees for Arch, Debian, and Alpine.
 
 ## Where to go next
 
@@ -134,6 +177,7 @@ Peacock CLI runs `peacock build --flavor debian`, it translates each port's
   [`docs/adding-a-device.md`](./docs/adding-a-device.md).
 - **Manifest schema** — [`SCHEMA.md`](./SCHEMA.md). Includes worked examples
   for every `[install].layout` value.
+- **Install/OOBE blueprints** — [`blueprints/SCHEMA.md`](./blueprints/SCHEMA.md).
 - **Cross-repo backlog** — `Peacock/BACKLOG.md` (sibling repo).
 - **CLI that consumes these manifests** —
   [`Peacock/README.md`](../Peacock/README.md).
@@ -147,6 +191,12 @@ asserts a valid `[install].layout`. Useful as a CI check; the
 `BACKLOG.md` "CI / automation" section calls it out as the minimum lint job
 for this repo.
 
+`tools/pack-flavor-base.sh` wraps `peacock bootstrap-flavor` into a
+`flavor-<name>-base` feather; `tools/mirror-flavor-rootfs.sh` mirrors a distro
+rootfs tarball onto genmirror and prints the URL + digest for a flavor's
+`install.toml`; `tools/publish-blueprints.sh` signs and publishes the
+blueprint tree.
+
 ## License
 
 TODO. No `LICENSE` file ships here. The Peacock CLI is unlicensed today;
@@ -159,7 +209,7 @@ but a project-wide license decision is owed.
 TODO. No `CONTRIBUTING.md` yet. Until one lands:
 
 - One commit per port; subject line `<area>: <subject>` (`device:`, `base:`,
-  `compat:`, `flavors:`, `schema:`, `docs:`, `tools:`).
+  `compat:`, `flavors:`, `blueprints:`, `schema:`, `docs:`, `tools:`).
 - `python3 tools/phase1-verify.py` must pass.
 - New schema keys must be optional and parsers must accept unknown keys
   (forward-compat — see `SCHEMA.md`'s "Parser expectations" section).

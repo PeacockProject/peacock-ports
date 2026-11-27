@@ -1,10 +1,11 @@
 # peacock-ports `package.toml` schema
 
 **Back-compat:** every existing port in this tree keeps working without changes.
-All keys added by the Phase 1 meta-distro migration are optional, and a
-mechanical pass has already filled in the one new key (`[install].layout`) that
-the builder will eventually require — defaulted to `"system"` so today's Arch
-pipeline behaves exactly as before.
+All keys added by the Phase 1 meta-distro migration are optional, and every
+manifest now carries `[install].layout` — `"system"` for file-bearing ports,
+`"meta"` for metapackages, and `"compat"` for the glibc shim. Parsers must keep
+accepting manifests without an `[install]` table (the resolver defaults to
+`"system"`).
 
 This document is the canonical reference for what a `peacock-ports/<area>/<name>/package.toml`
 file may contain. Parsers should accept unknown keys without erroring (forward-compat).
@@ -13,9 +14,9 @@ file may contain. Parsers should accept unknown keys without erroring (forward-c
 
 ## Top-level tables
 
-A manifest is a TOML document with the following tables. Only `[package]` and
-`[build]` are present today across the 51-port baseline; `[install]`,
-`[provides]`, and `[conflicts]` are introduced by this migration.
+A manifest is a TOML document with the following tables. `[package]`,
+`[install]`, and `[build]` are present across the current tree; `[provides]`
+and `[conflicts]` are optional.
 
 | Table | Required | Purpose |
 |---|---|---|
@@ -38,8 +39,8 @@ Identity and metadata.
 | `description` | string | existing | One-line human description. |
 | `provides` | array of string | existing | **Legacy** shorthand. Equivalent to declaring each entry in a top-level `[provides]` table with version `"*"`. Kept for back-compat (`base/bash` uses `provides = ["sh"]`). New ports should prefer the table form. |
 | `depends` | array of string | existing | Runtime dependencies on other ports. Resolved by the Peacock CLI / feather at install time. |
-| `flavor` | array of string | **new (optional)** | Base-distro flavors this port supports. Valid values: `"arch"`, `"debian"`, `"alpine"`. Absent ⇒ all flavors. |
-| `runtime` | string | **new (optional)** | Where the package _runs_ at runtime: `"peacock"`, `"compat-glibc"`, `"compat-debian"`, `"compat-android-atl"`. Absent ⇒ runs against the base distro. This is independent of `[build]`, which describes where it is _built_. |
+| `flavor` | array of string | **new (optional)** | Build flavors this port supports. Valid values: `"arch"`, `"debian"`, `"alpine"`. Absent ⇒ all build flavors. This is the build-chroot axis, not the guest flavor installed under `/flavors/<flavor>` (that is a blueprint concern). |
+| `runtime` | string | **new (optional)** | Where the package _runs_ at runtime: `"peacock"`, `"compat-glibc"`, `"compat-debian"`, `"compat-android-atl"`. Absent ⇒ runs against the Peacock base layer with no compat shim. This is independent of `[build]`, which describes where it is _built_. |
 
 ### `flavor` examples
 
@@ -62,12 +63,12 @@ runtime = "compat-android-atl"  # binary runs through the Android Translation La
 ## `[install]` — NEW
 
 Describes where the staged tree lands on the installed system. The builder
-already produces a `stage/` directory; `[install]` is how feather knows _which
-overlay namespace_ that stage tree belongs to.
+already produces a `stage/` directory; `[install]` is how feather knows which
+install root that stage tree belongs to in the Peacock base layer.
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `layout` | string | yes (for new ports; legacy ports defaulted to `"system"` by the Phase 1 pass) | One of `"system"`, `"peacock"`, `"app"`, `"compat"`. |
+| `layout` | string | yes (for new ports; legacy ports defaulted to `"system"` by the Phase 1 pass) | One of `"system"`, `"peacock"`, `"app"`, `"compat"`, `"meta"`. |
 | `prefix` | string | no | Install root. Default depends on `layout` (see below). |
 | `files` | array of string | no | Explicit list of installed paths, relative to `prefix`. If absent, the full stage tree is installed. |
 
@@ -75,14 +76,15 @@ overlay namespace_ that stage tree belongs to.
 
 | `layout` | Default `prefix` | Owner | Notes |
 |---|---|---|---|
-| `"system"` | `/usr` | base distro (pacman / apt / apk) | The classic path. All 51 existing ports use this after the migration. Builder still produces `stage/usr/...` exactly as today. |
+| `"system"` | `/usr` | feather — Peacock base layer | Files land in the base rootfs at `/usr` (or `<root>/usr` with `ftr --root`). Most base/device ports use this. Builder still produces `stage/usr/...`. |
 | `"peacock"` | `/peacock` | feather | Peacock OS platform layer: shell, daemons, theme, vendor blobs. Same across flavors. |
 | `"app"` | `/apps/<name>` | feather | Per-app overlay prefix. `<name>` is `[package].name`. App carries its own `bin/`, `lib/`, `share/`, `manifest.toml`. |
 | `"compat"` | `/compat/<runtime>` | feather | Compat-runtime rootfs contents (glibc, debian, atl, ...). `<runtime>` is the value of `[package].runtime` minus the `compat-` prefix. |
+| `"meta"` | none | feather | Metapackage: no `files/` tree; only `depends` and hooks. Used by `peacock-base`, `init-*`, and `flavor-*`. |
 
 ### Worked examples
 
-**`layout = "system"`** — every existing port after the Phase 1 migration:
+**`layout = "system"`** — most file-bearing ports after the Phase 1 migration:
 
 ```toml
 [package]
@@ -148,6 +150,26 @@ layout = "compat"
 # prefix defaults to "/compat/glibc"
 ```
 
+**`layout = "meta"`** — the Peacock base metapackage:
+
+```toml
+[package]
+name = "peacock-base"
+version = "0.1.2"
+description = "PeacockOS base metapackage — PID 1 supervisor + base userland."
+depends = ["peacock-init", "busybox", "util-linux", "feather", "peacock-net", "peacock-oobe"]
+
+[install]
+layout = "meta"          # no files/ tree; depends + hooks only
+
+[build]
+type = "raw"
+```
+
+`flavor-arch` / `flavor-alpine` / `flavor-debian` and `init-openrc` /
+`init-systemd` use the same shape: they exist to pull a dependency set, not to
+ship files.
+
 ---
 
 ## `[build]`
@@ -159,9 +181,9 @@ this migration.
 |---|---|---|---|
 | `source` | string | existing | Upstream tarball / git URL. |
 | `checksum` | string | existing | Expected checksum of the source (may be empty during dev). |
-| `build_deps` | array of string | existing | Build-time package names, resolved against the **base flavor**'s alias table at `flavors/<flavor>/aliases.toml`. |
+| `build_deps` | array of string | existing | Build-time package names, resolved against the **build flavor**'s alias table at `flavors/<flavor>/aliases.toml`. |
 | `build_dep_packages` | array of string | existing | Additional flavor-resolved build-time packages. Kept distinct from `build_deps` for historical reasons; treat both as build-deps. |
-| `dependencies` | array of string | existing | Runtime dependencies in the **base distro** namespace (Arch package names today). Used by the legacy installer path. |
+| `dependencies` | array of string | existing | Distro package names (Arch names today) for the legacy full-image path; resolved through `flavors/<flavor>/aliases.toml` and installed into the build chroot. |
 | `dependencies_openrc` | array of string | existing | Runtime dependencies that only apply when the target init system is OpenRC. |
 | `dependencies_systemd` | array of string | existing | Runtime dependencies that only apply when the target init system is systemd. |
 | `type` | string | current | Build-phase set sourced from `lib/build/<type>.sh`: `autotools` \| `make` \| `kernel` \| `bootloader` \| `raw` (default). Drives prepare→build→check→package; a sibling `build.sh` overrides any phase. The canonical replacement for `script`. |
@@ -218,8 +240,10 @@ sddm-theme-other = ">=2.0"
 
 ## Parser expectations
 
-- TOML parser: Python `tomllib` (3.11+) on the CLI side. All 51 baseline
-  manifests parse cleanly both before and after the Phase 1 migration; see
+- Repo lint: Python `tomllib` (3.11+) via `tools/phase1-verify.py`. The Go CLI
+  parses with a Go TOML library and feather vendors its own C TOML parser, so
+  this script is a schema check, not the only parser. All 76 manifests under
+  `base/`, `device/`, and `compat/` parse cleanly; see
   `tools/phase1-verify.py`.
 - Unknown keys in any table must not cause a hard error — Phase 2+ may
   introduce additional optional keys.
@@ -236,9 +260,13 @@ not by language or upstream provenance:
 
 | Top-level dir | Purpose | Typical `[install].layout` |
 |---|---|---|
-| `base/` | Base-distro packages that land at `/usr` via the legacy installer path. | `system` |
+| `base/` | Peacock base-layer packages plus metapackages (init/flavor markers). | `system`, `meta` |
 | `device/` | Device-specific ports (bootloaders, vendor fixups, kernel forks). | `system` (mostly) |
-| `compat/` | **New.** Per-runtime compat shim trees that land under `/compat/<runtime>/`. Sibling of `base/` and `device/`. | `compat` |
+| `compat/` | Per-runtime compat shim trees that land under `/compat/<runtime>/`. Sibling of `base/` and `device/`. | `compat` |
+
+`blueprints/` holds the per-flavor install/OOBE TOML + scripts (see
+`blueprints/SCHEMA.md`); `flavors/` holds the build-flavor `build_deps` alias
+tables. Neither contains `package.toml` manifests.
 
 ### `compat/<runtime>/` convention
 
@@ -250,9 +278,10 @@ not by language or upstream provenance:
   - `[package].runtime = "<name>"` matching the directory name.
 - `[install].prefix` defaults to `/compat/<runtime>` and should be set
   explicitly for clarity (see the first example below).
-- `[package].flavor` lists the base flavors this shim is needed on. A glibc
-  shim, for instance, only makes sense for musl-base flavors (`alpine`); on
-  glibc-native flavors (`arch`, `debian`) the shim is a redundant no-op.
+- `[package].flavor` lists the build flavors this shim is needed on. A glibc
+  shim, for instance, only makes sense for musl-based guest flavors
+  (`alpine`); on glibc-native ones (`arch`, `debian`) the shim is a redundant
+  no-op.
 
 ### First example
 
@@ -270,14 +299,13 @@ on-device musl hosts do not have to cross-compile glibc.
 ## Worked examples
 
 The short `[install]`-table snippets earlier in this document show the
-syntax in isolation. The three subsections below point at full real (or, for
+syntax in isolation. The subsections below point at full real (or, for
 `layout = "app"`, hypothetical) `package.toml` files so the `[install]` +
 `[package]` + `[build]` triple is visible together.
 
 ### Worked example: `layout = "system"`
 
-The 51-port baseline all uses `layout = "system"` after the Phase 1
-mechanical pass. The canonical short example is
+Most base/device ports use `layout = "system"`. The canonical short example is
 [`base/bash/package.toml`](./base/bash/package.toml):
 
 ```toml
@@ -294,26 +322,18 @@ layout = "system"
 [build]
 source = "https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz"
 checksum = ""
+type = "autotools"
 build_deps = ["gcc", "make", "bison", "ncurses", "awk", "grep", "sed"]
-script = """
-tarball="$(ls -1 bash-*.tar.gz 2>/dev/null | head -n1)"
-if [ -n "$tarball" ]; then
-  tar -xzf "$tarball" --strip-components=1
-fi
-./configure --prefix=/usr
-make -j4
-make install DESTDIR="$(pwd)/stage"
-ln -sf bash stage/usr/bin/sh
-cp -a stage/usr ./
-"""
+# ./build.sh overrides package() to add the /usr/bin/sh symlink.
 ```
 
 Things to notice:
 
 - `[install].prefix` is omitted; it defaults to `/usr` for
   `layout = "system"`.
-- The build script stages everything under `stage/usr/...`, matching the
-  default prefix.
+- `type = "autotools"` drives `configure → make → make install` into
+  `$pkgdir/usr/...`, matching the default prefix. The port's `build.sh`
+  overrides only `package()` to add `/usr/bin/sh`.
 - The legacy `[package].provides = ["sh"]` array shorthand is preserved —
   equivalent to a top-level `[provides]\n sh = "*"`.
 
@@ -350,14 +370,9 @@ files = [
 [build]
 source = "https://example.com/notes-1.2.3.tar.gz"
 checksum = ""
+type = "raw"
 build_deps = ["base-devel", "qt6-base"]
-script = """
-tar -xzf notes-*.tar.gz --strip-components=1
-cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/apps/com.example.notes
-cmake --build build -j"$(nproc)"
-cmake --install build --prefix /apps/com.example.notes \
-      --destdir "$(pwd)/stage"
-"""
+# ./build.sh runs the cmake configure/build/install into $pkgdir.
 
 [provides]
 com.example.notes = "1.2"
@@ -371,8 +386,8 @@ Things to notice:
 - The package name uses reverse-DNS — convention for `layout = "app"` so
   `/apps/<name>/` is globally unique.
 - `[install].prefix` defaults to `/apps/<name>` where `<name>` is
-  `[package].name`. The cmake invocation above bakes that prefix into the
-  install layout via `DESTDIR + --prefix`.
+  `[package].name`. The cmake invocation in `build.sh` bakes that prefix into
+  the install layout via `DESTDIR + --prefix`.
 - `runtime = "compat-glibc"` lets the app declare its libc requirement
   once; `ftr` handles namespace pivoting at launch time on musl flavors
   (this part of `ftr` does not exist yet — Phase 5 work).
@@ -401,10 +416,9 @@ prefix = "/compat/glibc"
 [build]
 source = "https://ftp.gnu.org/gnu/glibc/glibc-2.40.tar.gz"
 checksum = ""
+type = "raw"
 build_deps = ["base-devel", "bison", "gawk", "python"]
-script = """
-# ... configures --prefix=/compat/glibc, builds, installs to stage/.
-"""
+# ./build.sh configures --prefix=/compat/glibc, builds, and stages into $pkgdir.
 
 [provides]
 glibc = "2.40"
