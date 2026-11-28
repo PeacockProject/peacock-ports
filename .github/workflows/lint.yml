@@ -46,5 +46,32 @@ jobs:
       - name: Manifest layout and install paths
         run: python3 tools/phase1-verify.py
 
+      - name: Native L2 specs
+        run: |
+          bash -n tools/build-native-arch.sh
+          python3 - <<'PY'
+          import glob, os, sys, tomllib
+          bad = 0
+          for p in sorted(glob.glob('native/**/*.toml', recursive=True)):
+              try:
+                  spec = tomllib.load(open(p, 'rb'))
+                  pkg = spec['package']
+                  port = pkg['port']
+                  name = pkg['name']
+                  if not name.startswith('peacock-'):
+                      raise ValueError(f'name must start with peacock-: {name}')
+                  if not os.path.isfile(os.path.join(port, 'package.toml')):
+                      raise ValueError(f'port has no package.toml: {port}')
+                  if not os.path.isfile(os.path.join(port, 'build.sh')):
+                      raise ValueError(f'port has no build.sh: {port}')
+                  if not pkg.get('arch'):
+                      raise ValueError('arch must be a non-empty list')
+              except Exception as e:
+                  print(f'::error file={p}::{e}')
+                  bad = 1
+          print('OK: all native specs valid' if not bad else 'native spec errors found')
+          sys.exit(bad)
+          PY
+
       - name: lib/build phase-model tests
         run: ./tests/buildlib_test.sh

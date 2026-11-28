@@ -7,7 +7,8 @@ flavor marker lives here as a `package.toml` under `base/`, `device/`, or
 `blueprints/`. The Peacock CLI builds the manifests into `.feather` archives;
 the feather package manager (`ftr`) installs them on-device; PRP's
 `prp-install` drives the same flow to install the base and the selected
-flavor.
+flavor. Flavor-native L2 packages live under `native/` and are built for the
+flavor's own package manager (Arch first) by `tools/build-native-arch.sh`.
 
 This repo is **manifests + declarative blueprints** — no Go, no C. Build logic
 lives in `PeacockProject/Peacock`; on-device install logic in
@@ -25,6 +26,7 @@ long as it stays back-compat.
     ├── device/<name>/device.toml     boot params (Android header offsets)
     ├── compat/<runtime>/package.toml /compat/<runtime>/ rootfs shims
     ├── flavors/<flavor>/aliases.toml per-build-flavor build_deps translation
+    ├── native/<flavor>/<pkg>.toml    native L2 package specs (flavor PM repos)
     └── blueprints/<flavor>/          install.toml + configure.toml + scripts
         │
         ▼
@@ -115,6 +117,10 @@ peacock-ports/
 │   ├── debian/aliases.toml       arch → debian package name translation
 │   └── alpine/aliases.toml       arch → alpine package name translation
 │
+├── native/                     native L2 package specs (flavor PM repos)
+│   ├── README.md                 layout + conventions
+│   └── arch/<pkg>.toml           Arch metadata; payload stays in the port
+│
 ├── lib/build/                  shared build harness
 │   ├── default.sh                prepare/build/check/package contract
 │   └── autotools.sh, make.sh, kernel.sh, bootloader.sh, raw.sh
@@ -122,6 +128,7 @@ peacock-ports/
 ├── tools/                      one-shot migration + CI + publish scripts
 │   ├── phase1-migrate.py         idempotent pass adding [install] to ports
 │   ├── phase1-verify.py          parse + validate every manifest
+│   ├── build-native-arch.sh      build + sign an Arch L2 package from a port
 │   ├── pack-flavor-base.sh       bootstrap + pack a flavor-<name>-base feather
 │   ├── mirror-flavor-rootfs.sh   mirror a distro rootfs + print its digest
 │   ├── publish-blueprints.sh     sign + publish blueprints to genmirror
