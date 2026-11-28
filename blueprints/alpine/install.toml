@@ -35,9 +35,9 @@ sha256 = "f55a90f69052c5bd6f92cb09a8f47065970830b194c917a006fb94028e721259"
 repo_base = "https://genmirror.peacockos.org/native/alpine"
 channel   = "stable"
 key_name  = "peacock-native.rsa.pub"
-# SHA-256 of the published repo public key. CI must set this for a production channel; empty
-# means the key is fetched over HTTPS but not pinned.
-key_sha256 = ""
+# SHA-256 of the published repo public key. Pinned to the current genmirror key; distro CI
+# replaces this when it rotates the signing key. Empty means HTTPS-only trust.
+key_sha256 = "362827a1879edd3a5ffcaa5514021aa9ccba7c4d9d6f85f411108e9d8247fb92"
 
 [[stage]]
 id          = "fetch-base"

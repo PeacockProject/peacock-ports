@@ -120,7 +120,7 @@ The repo + key are declared in the blueprint's signed `[native]` table:
 repo_base  = "https://genmirror.peacockos.org/native/alpine"
 channel    = "stable"
 key_name   = "peacock-native.rsa.pub"
-key_sha256 = ""   # empty = HTTPS-only trust; CI should pin the published key
+key_sha256 = "…"  # SHA-256 of the published key; empty = HTTPS-only trust
 ```
 
 The runner exports these as `BP_NATIVE_REPO_BASE`, `BP_NATIVE_CHANNEL`,
@@ -283,8 +283,8 @@ should not retain rollback artifacts.
       `native-desktop` runs after `desktop` and fails hard. Package lists are
       hardcoded in the stage script and kept in sync by
       `tests/native_blueprint_test.py`; `tests/native_stage_test.sh` covers
-      the install/OOBE/console paths. `key_sha256` is empty until CI pins the
-      published key (HTTPS-only trust for now).
+      the install/OOBE/console paths. `key_sha256` is pinned to the deployed
+      genmirror key; distro CI rotates the pin with the signing key.
 - [x] Per-flavor dependency-name maps: `[native]` in
       `flavors/<flavor>/aliases.toml`, resolved by both native producers and
       the Go builder's `ResolveNativeDeps`. The builder's non-Arch
