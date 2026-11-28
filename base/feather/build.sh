@@ -16,7 +16,9 @@ build() {
   export ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache ZIG_LOCAL_CACHE_DIR=/tmp/zig-cache
   echo "Building feather (ftr) static for ${ZIG_TARGET} (ARCH=${ARCH:-?})..."
   make clean >/dev/null 2>&1 || true
-  make build CC="zig cc -target ${ZIG_TARGET}"
+  # -s strips symbols. Without it the three static binaries carry ~5 MiB of
+  # debug info; stripped they total ~350 KiB on aarch64 musl.
+  make build CC="zig cc -target ${ZIG_TARGET}" LDFLAGS="-static -s"
 }
 
 package() {
