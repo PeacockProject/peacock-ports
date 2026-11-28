@@ -9,7 +9,8 @@
 # Usage:
 #   ./tools/build-native-arch.sh --spec native/arch/<pkg>.toml \
 #       --chroot "$HOME/.local/var/peacock/build-chroot/aarch64" \
-#       --out out/native/arch/aarch64 [--sign-key <gpg-key>] [--repo <dir>]
+#       --out out/native/arch [--sign-key <gpg-key>] \
+#       --repo out/native/arch/stable/aarch64
 #
 # The chroot must already have base-devel + fakeroot and an unprivileged
 # "build" user. /dev /proc /sys /run are bind-mounted for the build and
@@ -28,7 +29,7 @@ while [ $# -gt 0 ]; do
 		--out)      OUT="$2"; shift 2 ;;
 		--sign-key) SIGN_KEY="$2"; shift 2 ;;
 		--repo)     REPO_DIR="$2"; shift 2 ;;
-		-h|--help)  sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
+		-h|--help)  sed -n '2,17p' "${BASH_SOURCE[0]}"; exit 0 ;;
 		*)          die "unknown arg: $1" ;;
 	esac
 done

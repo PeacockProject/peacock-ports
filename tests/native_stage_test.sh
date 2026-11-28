@@ -34,7 +34,7 @@ export PATH APK_LOG
 KEY="$TMP/peacock-native.rsa.pub"
 printf 'test key\n' > "$KEY"
 KEY_SHA256="$(sha256sum "$KEY" | cut -d' ' -f1)"
-REPO="https://example.invalid/native/alpine/aarch64/stable"
+REPO="https://example.invalid/native/alpine/stable"
 
 bp_log() { printf 'LOG %s\n' "$*"; }
 bp_progress() { :; }
@@ -75,14 +75,15 @@ fi
 test ! -e "$ROOT/etc/apk/keys/peacock-native.rsa.pub" \
 	|| fail "OOBE installed a key with the wrong digest"
 
-# --- OOBE: console only ----------------------------------------------------
+# --- OOBE: console only, and the default <repo_base>/<channel> URL ---------
 : > "$APK_LOG"
 ROOT="$TMP/console-root"
 mkdir -p "$ROOT/etc/apk"
 (
 	ROOT="$ROOT"
 	ANS_desktop=none
-	PEACOCK_NATIVE_REPO="$REPO"
+	PEACOCK_NATIVE_REPO_BASE="${REPO%/stable}"
+	PEACOCK_NATIVE_CHANNEL=stable
 	PEACOCK_NATIVE_KEY="$KEY"
 	. "$SCRIPT"
 )
@@ -91,7 +92,7 @@ grep -qxF "$REPO" "$ROOT/etc/apk/repositories" \
 test -s "$APK_LOG" \
 	&& fail "console OOBE installed a package"
 
-# --- install phase: provision, then defer if chroot/apk is unavailable -----
+# --- install phase: provision; the empty base group installs nothing -------
 : > "$APK_LOG"
 TARGET="$TMP/target"
 ROOT="$TARGET/flavors/alpine"

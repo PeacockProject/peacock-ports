@@ -29,6 +29,8 @@ sha256 = "f55a90f69052c5bd6f92cb09a8f47065970830b194c917a006fb94028e721259"
 # Native L2 repo (optional). The TOML is signed, so the repo location and key digest are
 # trusted; native-packages.sh adds this repo + key to /flavors/alpine. The package selection
 # lives in flavors/alpine/native-packages.toml and is mirrored by the stage script.
+# repo_base is the flavor root; the stage appends /<channel>, and apk appends /<arch>/ when
+# it fetches the index (native/<flavor>/<channel>/<arch>/APKINDEX.tar.gz).
 [native]
 repo_base = "https://genmirror.peacockos.org/native/alpine"
 channel   = "stable"

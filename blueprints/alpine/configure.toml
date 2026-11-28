@@ -15,6 +15,8 @@ title  = "Alpine (PeacockOS)"
 # Native L2 repo (optional). The TOML is signed, so the repo location and key digest are
 # trusted; native-packages.sh adds this repo + key to /flavors/alpine and installs the
 # base/desktop selection after the desktop stage. Keep this block in sync with install.toml.
+# repo_base is the flavor root; the stage appends /<channel>, and apk appends /<arch>/ when
+# it fetches the index (native/<flavor>/<channel>/<arch>/APKINDEX.tar.gz).
 [native]
 repo_base = "https://genmirror.peacockos.org/native/alpine"
 channel   = "stable"

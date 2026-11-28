@@ -9,10 +9,11 @@
 # Usage:
 #   ./tools/build-native-alpine.sh --spec native/alpine/<pkg>.toml \
 #       --chroot "$HOME/.local/var/peacock/build-chroot/alpine/aarch64" \
-#       --out out/native/alpine/aarch64 [--sign-key <rsa-key>] [--repo <dir>]
+#       --out out/native/alpine [--sign-key <rsa-key>] \
+#       --repo out/native/alpine/stable/aarch64
 #
 # Pass the channel's <arch>/ payload directory (for example
-# out/native/alpine/aarch64/stable/aarch64) as --repo to produce a tree that
+# out/native/alpine/stable/aarch64) as --repo to produce a tree that
 # can be uploaded as-is; apk appends /<arch>/ to the channel URL.
 #
 # The chroot must be an Alpine rootfs with alpine-sdk (abuild 3.x, which has
@@ -33,7 +34,7 @@ while [ $# -gt 0 ]; do
 		--out)      OUT="$2"; shift 2 ;;
 		--sign-key) SIGN_KEY="$2"; shift 2 ;;
 		--repo)     REPO_DIR="$2"; shift 2 ;;
-		-h|--help)  sed -n '2,21p' "${BASH_SOURCE[0]}"; exit 0 ;;
+		-h|--help)  sed -n '2,22p' "${BASH_SOURCE[0]}"; exit 0 ;;
 		*)          die "unknown arg: $1" ;;
 	esac
 done

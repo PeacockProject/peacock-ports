@@ -72,8 +72,11 @@ Declares the distro-native package repository for the flavor. The TOML is signed
 location and key digest are trusted; the runner exports them as `$BP_NATIVE_REPO_BASE`,
 `$BP_NATIVE_CHANNEL`, `$BP_NATIVE_KEY_NAME`, and `$BP_NATIVE_KEY_SHA256` to the stage scripts. A
 stage script adds the repo + public key to the flavor and installs the selected packages with the
-flavor's package manager. Alpine implements this today (`native-base` in `install.toml`,
-`native-desktop` in `configure.toml`); other flavors ignore the table until their stage exists.
+flavor's package manager. `repo_base` is the flavor root; the published layout is
+`native/<flavor>/<channel>/<arch>/`, so a stage appends `/<channel>` and the flavor's package
+manager finds the arch payload (Alpine's apk appends `/<arch>/` itself). Alpine implements this
+today (`native-base` in `install.toml`, `native-desktop` in `configure.toml`); other flavors
+ignore the table until their stage exists.
 
 The runner only fetches the TOML and the scripts it names, so package lists live in the stage
 script, not in a separate file. Keep the table in sync between a flavor's `install.toml` and

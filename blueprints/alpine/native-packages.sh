@@ -58,7 +58,7 @@ if [ -z "$arch" ]; then
 	bp_fail "cannot determine the flavor architecture"
 fi
 
-repo="${PEACOCK_NATIVE_REPO:-$repo_base/$arch/$channel}"
+repo="${PEACOCK_NATIVE_REPO:-$repo_base/$channel}"
 key_dst="$root/etc/apk/keys/$key_name"
 
 install_key() {

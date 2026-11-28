@@ -14,19 +14,19 @@ PoC and verification.
 ## Published layout
 
 ```
-https://genmirror.peacockos.org/native/<flavor>/<arch>/<channel>/
+https://genmirror.peacockos.org/native/<flavor>/<channel>/<arch>/
 ```
 
 Examples:
 
 ```
-native/arch/aarch64/stable/       pacman repo: peacock.db.tar.zst + *.pkg.tar.zst
-native/arch/x86_64/stable/
-native/alpine/aarch64/stable/           apk channel root (client URL)
-native/alpine/aarch64/stable/aarch64/   apk payload: APKINDEX.tar.gz + *.apk
-native/debian/arm64/stable/       apt repo:    Packages.gz + *.deb
-native/fedora/aarch64/stable/     dnf repo:    repodata/ + *.rpm
-native/void/aarch64/stable/       xbps repo:   index + *.xbps
+native/arch/stable/aarch64/          pacman repo: peacock.db.tar.zst + *.pkg.tar.zst
+native/arch/stable/x86_64/
+native/alpine/stable/                apk channel root (client URL)
+native/alpine/stable/aarch64/        apk payload: APKINDEX.tar.gz + *.apk
+native/debian/stable/arm64/          apt repo:    Packages.gz + *.deb
+native/fedora/stable/aarch64/        dnf repo:    repodata/ + *.rpm
+native/void/stable/aarch64/          xbps repo:   index + *.xbps
 ```
 
 `flavors/` is **not** reused for this. It already holds the distro rootfs
@@ -35,12 +35,14 @@ flavor blueprints. Keeping native repos under `native/` avoids a
 `flavors/<flavor>` vs `flavors/<channel>` ambiguity and leaves the published
 rootfs URLs unchanged.
 
-apk always appends `/<arch>/` to a repository URL, so an Alpine channel root
-needs an `<arch>/` payload directory (or an equivalent server redirect). The
-client URL is the channel root; for example,
-`https://genmirror.peacockos.org/native/alpine/aarch64/stable` resolves its
-index at `.../stable/aarch64/APKINDEX.tar.gz`. The other formats keep their
-metadata under the channel root.
+Every channel is split by architecture, so the directory layout is the same
+for every format and matches the `flavors/<channel>/<arch>/` ordering. apk is
+the one client that appends `/<arch>/` itself: the Alpine client URL is the
+channel root, for example
+`https://genmirror.peacockos.org/native/alpine/stable`, and apk resolves its
+index at `.../stable/aarch64/APKINDEX.tar.gz`. The other formats point at the
+arch directory directly (`.../<channel>/<arch>/`) or use their own `$arch`
+substitution.
 
 ## Package naming
 
@@ -104,7 +106,7 @@ flavor's package manager owns everything inside `/flavors/<flavor>`. The
 on-device flow is:
 
 1. The distro CI publishes a signed repo at
-   `native/<flavor>/<arch>/<channel>/`.
+   `native/<flavor>/<channel>/<arch>/`.
 2. Flavor installation (`install.toml`) or first boot (`configure.toml`)
    writes the repo definition and public key into the flavor and installs the
    selected packages.
@@ -204,7 +206,8 @@ Arch:
 ./tools/build-native-arch.sh \
   --spec native/arch/peacock-sddm-theme-peacock-phone.toml \
   --chroot "$HOME/.local/var/peacock/build-chroot/aarch64" \
-  --out out/native/arch/aarch64
+  --out out/native/arch \
+  --repo out/native/arch/stable/aarch64
 ```
 
 Alpine:
@@ -213,9 +216,9 @@ Alpine:
 ./tools/build-native-alpine.sh \
   --spec native/alpine/peacock-sddm-theme-peacock-phone.toml \
   --chroot "$HOME/.local/var/peacock/build-chroot/alpine/aarch64" \
-  --out out/native/alpine/aarch64 \
+  --out out/native/alpine \
   --sign-key /path/to/ci-signing-key.rsa \
-  --repo out/native/alpine/aarch64/stable/aarch64
+  --repo out/native/alpine/stable/aarch64
 ```
 
 Each producer generates a native build file that sources the port's
@@ -248,7 +251,7 @@ the build runs. `out/` is gitignored.
 ## Publish
 
 Each distro's CI uploads the signed repo directory to
-`genmirror.peacockos.org/native/<flavor>/<arch>/<channel>/`; genmirror only
+`genmirror.peacockos.org/native/<flavor>/<channel>/<arch>/`; genmirror only
 stores and serves it. For Alpine, the repo directory is the channel's
 `<arch>/` payload directory, not the channel root. Keep the index
 (`peacock.db.tar.zst` or `APKINDEX.tar.gz`), its signature, and the packages

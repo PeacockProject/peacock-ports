@@ -13,7 +13,7 @@
 # Usage:
 #   ./tools/install-native-packages.sh \
 #       --flavor alpine --root /path/to/flavor-root --arch aarch64 \
-#       --repo https://genmirror.peacockos.org/native/alpine/aarch64/stable \
+#       --repo https://genmirror.peacockos.org/native/alpine/stable \
 #       --key /path/to/peacock-native.rsa.pub \
 #       [--group base|desktop|all] [--dry-run] [--keep-repo]
 #
