@@ -66,7 +66,7 @@ python3 tools/phase1-verify.py
 cd ../Peacock
 ./peacock build-packages --device oppo-a16 -p linux-oppo-a16
 
-# Produce a distro flavor rootfs for the on-device flavor layer.
+# Produce a distro flavor rootfs for builder/assemble flows.
 ./peacock bootstrap-flavor --flavor arch --arch aarch64 --out /tmp/arch-rootfs
 
 # Pack it as flavor-<name>-base for ftr/assemble flows.
