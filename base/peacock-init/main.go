@@ -537,8 +537,10 @@ type flavorProfile struct {
 
 // flavorInitProfile selects the entry profile for the init system the flavor
 // ships:
-//   - systemd: mounts its own API filesystems (/proc /sys /dev /run + cgroup2)
-//     and needs a cgroup namespace it owns; pre-mount nothing.
+//   - systemd: mounts its own API filesystems (/proc /sys /dev + cgroup2) and
+//     needs a cgroup namespace it owns; pre-mount nothing. It skips /run
+//     because stageFlavorRoot already bind-mounted it, so /run/peacock (the
+//     broker socket and flavor-ready marker) stays visible.
 //   - openrc / sysvinit: its boot scripts expect /proc + /sys already mounted,
 //     and it doesn't need a cgroup namespace.
 //
