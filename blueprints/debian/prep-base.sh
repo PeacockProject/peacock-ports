@@ -26,7 +26,7 @@ fi
 # The image's /etc/machine-id holds the literal string "uninitialized", which is systemd's marker
 # for a never-booted system: ConditionFirstBoot fires and systemd-firstboot.service PROMPTS on the
 # console for locale/keymap/timezone/root password. Our OOBE already asks all of that, and a prompt
-# nobody answers keeps the guest from ever touching /peacock/.flavor-ready — the base then calls the
+# nobody answers keeps the guest from ever touching /run/peacock/flavor-ready — the base then calls the
 # boot hung after 90 s and drops to recovery. Give the install its own id (it also has to be unique
 # per device, this rootfs is a clone) and mask the unit as belt-and-braces.
 uuid="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || true)"

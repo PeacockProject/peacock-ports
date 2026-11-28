@@ -319,3 +319,105 @@ func TestSuperviseRestartsAgent(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func writeTestFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrateLegacyPeacockTree(t *testing.T) {
+	base := t.TempDir()
+	legacy := filepath.Join(base, "peacock")
+	cfg := filepath.Join(base, "etc", "peacock")
+	state := filepath.Join(base, "var", "lib", "peacock")
+	logs := filepath.Join(base, "var", "log", "peacock")
+
+	old := map[string]string{
+		filepath.Join(legacy, "etc", "active-flavor"):           "arch\n",
+		filepath.Join(legacy, "etc", "blueprints-base"):         "https://example.invalid/blueprints\n",
+		filepath.Join(legacy, "etc", "network", "wpa.conf"):     "ssid=test\n",
+		filepath.Join(legacy, "etc", "network", "wifi-country"): "US\n",
+		filepath.Join(legacy, "etc", "oobe", ".done"):           "done\n",
+		filepath.Join(legacy, "etc", "oobe", "answers.toml"):    "[answers]\n",
+		filepath.Join(legacy, "etc", "oobe", "touch-debug.log"): "ev0\n",
+		filepath.Join(legacy, ".flavor-ready"):                  "stale\n",
+	}
+	for p, body := range old {
+		writeTestFile(t, p, body)
+	}
+
+	migrateLegacyPeacockTree(legacy, cfg, state, logs)
+
+	for p := range old {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("legacy path %s still exists (err=%v)", p, err)
+		}
+	}
+	want := map[string]string{
+		filepath.Join(cfg, "active-flavor"):           "arch\n",
+		filepath.Join(cfg, "blueprints-base"):         "https://example.invalid/blueprints\n",
+		filepath.Join(cfg, "network", "wpa.conf"):     "ssid=test\n",
+		filepath.Join(cfg, "network", "wifi-country"): "US\n",
+		filepath.Join(state, "oobe", ".done"):         "done\n",
+		filepath.Join(state, "oobe", "answers.toml"):  "[answers]\n",
+		filepath.Join(logs, "oobe-touch-debug.log"):   "ev0\n",
+	}
+	for p, body := range want {
+		got, err := os.ReadFile(p)
+		if err != nil {
+			t.Errorf("read migrated %s: %v", p, err)
+			continue
+		}
+		if string(got) != body {
+			t.Errorf("migrated %s = %q, want %q", p, got, body)
+		}
+	}
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Errorf("legacy root still exists after a clean migration (err=%v)", err)
+	}
+}
+
+func TestMigrateLegacyPeacockTreeKeepsUnknown(t *testing.T) {
+	base := t.TempDir()
+	legacy := filepath.Join(base, "peacock")
+	cfg := filepath.Join(base, "etc", "peacock")
+	state := filepath.Join(base, "var", "lib", "peacock")
+	logs := filepath.Join(base, "var", "log", "peacock")
+
+	writeTestFile(t, filepath.Join(legacy, "etc", "active-flavor"), "void\n")
+	writeTestFile(t, filepath.Join(legacy, "bin", "custom-tool"), "keep me\n")
+
+	migrateLegacyPeacockTree(legacy, cfg, state, logs)
+
+	if got, err := os.ReadFile(filepath.Join(cfg, "active-flavor")); err != nil || string(got) != "void\n" {
+		t.Errorf("active-flavor migration: got %q, err %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(legacy, "bin", "custom-tool")); err != nil {
+		t.Errorf("unknown legacy file was removed: %v", err)
+	}
+	if _, err := os.Stat(legacy); err != nil {
+		t.Errorf("legacy root should survive unknown content: %v", err)
+	}
+}
+
+func TestMigrateLegacyPeacockTreeNewPathWins(t *testing.T) {
+	base := t.TempDir()
+	legacy := filepath.Join(base, "peacock")
+	cfg := filepath.Join(base, "etc", "peacock")
+	state := filepath.Join(base, "var", "lib", "peacock")
+	logs := filepath.Join(base, "var", "log", "peacock")
+
+	writeTestFile(t, filepath.Join(legacy, "etc", "active-flavor"), "old\n")
+	writeTestFile(t, filepath.Join(cfg, "active-flavor"), "new\n")
+
+	migrateLegacyPeacockTree(legacy, cfg, state, logs)
+
+	if got, err := os.ReadFile(filepath.Join(cfg, "active-flavor")); err != nil || string(got) != "new\n" {
+		t.Errorf("new active-flavor was overwritten: got %q, err %v", got, err)
+	}
+}

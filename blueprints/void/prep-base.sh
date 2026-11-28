@@ -3,7 +3,7 @@
 #
 # THE IMPORTANT PART: Void boots with runit, and runit is the init system the guest contract has
 # the most trouble with. prp-install's apply_flavor_glue is what normally bakes in the
-# /peacock/.flavor-ready signal that peacock-init (PID 1 on the base) waits 90 s for — and older
+# /run/peacock/flavor-ready signal that peacock-init (PID 1 on the base) waits 90 s for — and older
 # glue only probed for systemd and OpenRC. A runit guest matched neither, got no signal, and the
 # base declared the boot hung and dropped to PRP recovery every single time. Current prp-install
 # does have a runit branch, but the glue that actually runs is whatever is baked into the PRP image
@@ -29,8 +29,8 @@ root="$ANS_target/flavors/$ANS_flavor"
 cp /etc/resolv.conf "$root/etc/resolv.conf" 2>/dev/null \
 	|| bp_log "WARN: no host /etc/resolv.conf to copy; the OOBE refreshes it from the base later"
 
-# --- guest contract: touch /peacock/.flavor-ready within 90 s -------------------------------
-# /peacock is bind-mounted into the guest by peacock-init, so this path is live at guest boot.
+# --- guest contract: touch /run/peacock/flavor-ready within 90 s -----------------------------
+# /run is bind-mounted into the guest by peacock-init, so this path is live at guest boot.
 # runit restarts any supervised service whose run script exits, so signal once and then idle
 # rather than churning a respawn loop for the life of the session. (`sleep infinity` isn't
 # portable to a busybox sleep — loop instead.)
@@ -38,7 +38,8 @@ mkdir -p "$root/etc/sv/peacock-flavor-ready" "$root/etc/runit/runsvdir/default"
 cat > "$root/etc/sv/peacock-flavor-ready/run" <<'EOF'
 #!/bin/sh
 exec 2>&1
-: > /peacock/.flavor-ready 2>/dev/null || true
+mkdir -p /run/peacock
+: > /run/peacock/flavor-ready 2>/dev/null || true
 while :; do sleep 3600; done
 EOF
 chmod 755 "$root/etc/sv/peacock-flavor-ready/run"

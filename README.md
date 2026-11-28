@@ -142,18 +142,18 @@ declares an install layout in `[install].layout`:
 | Layout | Lands at | Owner |
 |---|---|---|
 | `system` | `/usr` under the install root (`/`, or `<root>/` with `ftr --root`) | feather — Peacock base layer |
-| `peacock` | `/peacock` | feather — Peacock platform layer |
 | `app` | `/apps/<name>` | feather — per-app overlay |
 | `compat` | `/compat/<runtime>` | feather — alternate-runtime rootfs |
 | `meta` | no files; dependencies/hooks only | feather — metapackage |
 
-The tree currently holds 76 manifests under `base/`, `device/`, and `compat/`
-(45 base, 30 device, 1 compat), plus the `tools/apk-tools` build-env port.
-69 use `layout = "system"`, 6 use `layout = "meta"` (the `peacock-base`,
+The tree currently holds 77 manifests under `base/`, `device/`, and `compat/`
+(46 base, 30 device, 1 compat), plus the `tools/apk-tools` build-env port.
+70 use `layout = "system"`, 6 use `layout = "meta"` (the `peacock-base`,
 `init-*`, and `flavor-*` metapackages), and `compat/glibc` is the only
-`layout = "compat"` port. No `layout = "peacock"` or `layout = "app"` ports
-have landed yet — the schema is reserved for Phase 4 / Phase 5. See
-`SCHEMA.md`'s "Worked examples" section.
+`layout = "compat"` port. No `layout = "app"` ports have landed yet — the
+schema is reserved for Phase 5. `layout = "peacock"` was retired when the
+base became the root filesystem; platform packages now use `layout = "system"`
+and install at their final path. See `SCHEMA.md`'s "Worked examples" section.
 
 ## Flavors
 

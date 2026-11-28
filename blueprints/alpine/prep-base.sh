@@ -6,8 +6,8 @@
 #   1. NO OPENRC. The seed's /etc/inittab already calls /sbin/openrc, but /sbin/openrc does not
 #      exist. That matters beyond "no services": prp-install runs apply_flavor_glue on this root
 #      AFTER us, and it probes for systemd, then openrc (/sbin/openrc-run, /sbin/openrc), then
-#      runit. A bare minirootfs matches none of them, so NO /peacock/.flavor-ready signal gets
-#      installed — and peacock-init (PID 1 on the base) declares the guest hung after 90 s and
+#      runit. A bare minirootfs matches none of them, so NO flavor-ready signal gets installed —
+#      and peacock-init (PID 1 on the base) declares the guest hung after 90 s and
 #      drops to PRP recovery. We therefore install the signal ourselves, by two independent
 #      routes, and apk-add openrc so the glue's own probe succeeds as well.
 #   2. NO USERLAND. No zoneinfo, no shadow, no doas/sudo — nothing the OOBE stages need.
@@ -27,8 +27,8 @@ root="$ANS_target/flavors/$ANS_flavor"
 cp /etc/resolv.conf "$root/etc/resolv.conf" 2>/dev/null \
 	|| bp_log "WARN: no host /etc/resolv.conf to copy; the OOBE refreshes it from the base later"
 
-# --- guest contract: touch /peacock/.flavor-ready within 90 s -------------------------------
-# /peacock is bind-mounted into the guest by peacock-init, so this path is live at guest boot.
+# --- guest contract: touch /run/peacock/flavor-ready within 90 s -----------------------------
+# /run is bind-mounted into the guest by peacock-init, so this path is live at guest boot.
 #
 # (a) The OpenRC service. Same shape as apply_flavor_glue's openrc branch, written unconditionally
 #     so it is already in place the moment openrc lands below (and harmlessly inert if it doesn't).
@@ -37,7 +37,7 @@ cat > "$root/etc/init.d/peacock-flavor-ready" <<'EOF'
 #!/sbin/openrc-run
 description="Signal the Peacock base that this flavor finished booting"
 depend() { after *; }
-start() { : > /peacock/.flavor-ready 2>/dev/null || true; }
+start() { mkdir -p /run/peacock; : > /run/peacock/flavor-ready 2>/dev/null || true; }
 EOF
 chmod 755 "$root/etc/init.d/peacock-flavor-ready"
 ln -sf /etc/init.d/peacock-flavor-ready "$root/etc/runlevels/default/peacock-flavor-ready"
@@ -49,7 +49,8 @@ ln -sf /etc/init.d/peacock-flavor-ready "$root/etc/runlevels/default/peacock-fla
 #     busybox init only shells out for commands containing metacharacters.
 cat > "$root/sbin/peacock-flavor-ready" <<'EOF'
 #!/bin/sh
-: > /peacock/.flavor-ready 2>/dev/null || true
+mkdir -p /run/peacock
+: > /run/peacock/flavor-ready 2>/dev/null || true
 EOF
 chmod 755 "$root/sbin/peacock-flavor-ready"
 if ! grep -q 'peacock-flavor-ready' "$root/etc/inittab" 2>/dev/null; then

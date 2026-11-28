@@ -68,7 +68,7 @@ install root that stage tree belongs to in the Peacock base layer.
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `layout` | string | yes (for new ports; legacy ports defaulted to `"system"` by the Phase 1 pass) | One of `"system"`, `"peacock"`, `"app"`, `"compat"`, `"meta"`. |
+| `layout` | string | yes (for new ports; legacy ports defaulted to `"system"` by the Phase 1 pass) | One of `"system"`, `"app"`, `"compat"`, `"meta"`. |
 | `prefix` | string | no | Install root. Default depends on `layout` (see below). |
 | `files` | array of string | no | Explicit list of installed paths, relative to `prefix`. If absent, the full stage tree is installed. |
 
@@ -76,8 +76,7 @@ install root that stage tree belongs to in the Peacock base layer.
 
 | `layout` | Default `prefix` | Owner | Notes |
 |---|---|---|---|
-| `"system"` | `/usr` | feather — Peacock base layer | Files land in the base rootfs at `/usr` (or `<root>/usr` with `ftr --root`). Most base/device ports use this. Builder still produces `stage/usr/...`. |
-| `"peacock"` | `/peacock` | feather | Peacock OS platform layer: shell, daemons, theme, vendor blobs. Same across flavors. |
+| `"system"` | `/usr` | feather — Peacock base layer | Files land in the base rootfs at `/usr` (or `<root>/usr` with `ftr --root`). Most base/device ports use this, including platform packages that used to live under `/peacock`. Builder still produces `stage/usr/...`. |
 | `"app"` | `/apps/<name>` | feather | Per-app overlay prefix. `<name>` is `[package].name`. App carries its own `bin/`, `lib/`, `share/`, `manifest.toml`. |
 | `"compat"` | `/compat/<runtime>` | feather | Compat-runtime rootfs contents (glibc, debian, atl, ...). `<runtime>` is the value of `[package].runtime` minus the `compat-` prefix. |
 | `"meta"` | none | feather | Metapackage: no `files/` tree; only `depends` and hooks. Used by `peacock-base`, `init-*`, and `flavor-*`. |
@@ -99,25 +98,6 @@ layout = "system"
 
 [build]
 # ... unchanged
-```
-
-**`layout = "peacock"`** — Peacock OS shell:
-
-```toml
-[package]
-name = "peacock-shell"
-version = "0.1.0"
-description = "Peacock OS mobile shell"
-runtime = "peacock"
-
-[install]
-layout = "peacock"
-# prefix defaults to "/peacock"
-files = [
-  "bin/peacock-shell",
-  "lib/libpeacock-shell.so",
-  "share/peacock-shell/",
-]
 ```
 
 **`layout = "app"`** — a third-party app:

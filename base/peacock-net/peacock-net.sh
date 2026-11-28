@@ -3,7 +3,7 @@
 #   peacock-net                       connect on boot from saved creds (run by peacock-init)
 #   peacock-net scan                  SSIDs -> /tmp/peacock-net-scan (one per line) + stdout
 #   peacock-net connect <ssid> [psk]  "ok <ip>" / "fail <reason>" -> /tmp/peacock-net-status, and
-#                                     persists creds to /peacock/etc/network/wpa.conf (save_config)
+#                                     persists creds to /etc/peacock/network/wpa.conf (save_config)
 #   peacock-net status                "<ssid> <ip>" or "disconnected"
 #   peacock-net set-country <CC>      persist ISO-3166 alpha-2 regulatory country (5GHz/DFS)
 #
@@ -11,7 +11,7 @@
 # polls the /tmp result files (so its UI stays responsive), mirroring PRP's prp-net. The wcnss/wcn36xx
 # module chain + firmware live on the installed base (device kernel + firmware-<codename>).
 set -u
-NETDIR=/peacock/etc/network
+NETDIR=/etc/peacock/network
 CONF="$NETDIR/wpa.conf"
 WPA_CTRL=/var/run/wpa_supplicant
 SCAN_OUT=/tmp/peacock-net-scan

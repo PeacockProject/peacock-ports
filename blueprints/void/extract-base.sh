@@ -13,7 +13,7 @@ W="${BP_WORK:-/tmp}"
 bp_progress 70
 dest="$ANS_target/flavors/$ANS_flavor"
 src="$W/flavor-base.tar.xz"
-mkdir -p "$dest" "$ANS_target/peacock/etc"
+mkdir -p "$dest" "$ANS_target/etc/peacock"
 
 if tar -xpf "$src" -C "$dest" 2>/dev/null; then
 	:
@@ -27,6 +27,6 @@ else
 	bp_fail "extract failed — no XZ support in this environment's tar/busybox (need seamless xz, or an xz/xzcat/unxz applet)"
 fi
 
-printf '%s\n' "$ANS_flavor" > "$ANS_target/peacock/etc/active-flavor"
+printf '%s\n' "$ANS_flavor" > "$ANS_target/etc/peacock/active-flavor"
 rm -f "$src"
 bp_log "base extracted to /flavors/$ANS_flavor"

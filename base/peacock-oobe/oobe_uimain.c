@@ -41,7 +41,7 @@ static void evdev_read_scaled(lv_indev_drv_t *drv, lv_indev_data_t *data) {
     // all in the base (vs PRP). If nothing logs while tapping, the device isn't producing events.
     static int dbg_n = 0, pstate = -1, px = -999999, py = -999999;
     if(dbg_n < 40 && ((int)data->state != pstate || raw_x != px || raw_y != py)) {
-        FILE *f = fopen("/peacock/etc/oobe/touch-debug.log", "a");
+        FILE *f = fopen("/var/log/peacock/oobe-touch-debug.log", "a");
         if(f) { fprintf(f, "ev%d state=%d raw=(%d,%d) point=(%d,%d) div=%d\n",
                         dbg_n, (int)data->state, raw_x, raw_y, (int)data->point.x, (int)data->point.y, g_touch_div);
                 fflush(f); fsync(fileno(f)); fclose(f); }
@@ -71,13 +71,13 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev) {
 
     // Active flavor (for the title + the blueprint dir): the active-flavor file, else basename(root).
     static char flavor[64] = "";
-    char *af = read_trim("/peacock/etc/active-flavor");
+    char *af = read_trim("/etc/peacock/active-flavor");
     if(af) snprintf(flavor, sizeof flavor, "%s", af);
     else if(root) { const char *b = strrchr(root, '/'); snprintf(flavor, sizeof flavor, "%s", b ? b + 1 : root); }
 
-    // Blueprint source: <genmirror blueprints base>/<flavor>, from /peacock/etc/blueprints-base.
+    // Blueprint source: <genmirror blueprints base>/<flavor>, from /etc/peacock/blueprints-base.
     static char bp_base[512] = "";
-    char *gb = read_trim("/peacock/etc/blueprints-base");
+    char *gb = read_trim("/etc/peacock/blueprints-base");
     if(gb && flavor[0]) snprintf(bp_base, sizeof bp_base, "%s/%s", gb, flavor);
 
     lv_init();
@@ -143,7 +143,7 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev) {
     }
 
     // DEBUG: snapshot the input topology + the pick so we can diagnose touch after a boot.
-    FILE *d = fopen("/peacock/etc/oobe/touch-debug.log", "w");
+    FILE *d = fopen("/var/log/peacock/oobe-touch-debug.log", "w");
     if(d) {
         fprintf(d, "panel %ux%u factor %d logical %dx%d touch_div %d\npicked: %s\n",
                 fb.width, fb.height, factor, sw, sh, g_touch_div, ok ? ev : "NONE");

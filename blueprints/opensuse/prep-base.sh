@@ -24,7 +24,7 @@ if [ -f "$root/etc/sysconfig/network/config" ]; then
 	sed -i 's/^NETCONFIG_DNS_POLICY=.*/NETCONFIG_DNS_POLICY=""/' "$root/etc/sysconfig/network/config" || true
 fi
 
-# Mountpoint for the base's /peacock (that is where the .flavor-ready readiness signal lands).
-mkdir -p "$root/peacock"
+# No flavor-side mountpoint is needed for readiness: peacock-init bind-mounts the base's
+# /run into the guest, and the flavor-ready service writes /run/peacock/flavor-ready there.
 
 bp_log "base prepared at /flavors/$ANS_flavor"

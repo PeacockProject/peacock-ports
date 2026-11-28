@@ -6,9 +6,9 @@
 //
 //  1. mounts the base's own pseudo-filesystems (/proc /sys /dev /run) and makes
 //     the base mount tree private,
-//  2. reads the active flavor (/peacock/etc/active-flavor),
-//  3. bind-mounts the base-owned trees (/peacock /apps /compat /data) and /dev
-//     /run into the flavor root under /flavors/<active>,
+//  2. reads the active flavor (/etc/peacock/active-flavor),
+//  3. bind-mounts the base-owned trees (/apps /compat /data) and /dev /run
+//     into the flavor root under /flavors/<active>,
 //  4. enters the flavor in its OWN PID + mount namespace (the flavor's init
 //     becomes PID 1 of that namespace), and
 //  5. stays resident as PID 1: reaps orphans, watches for the flavor's
@@ -41,20 +41,35 @@ const (
 	cloneNewCgroup = 0x02000000
 )
 
+// Base-owned paths. /etc/peacock holds L1 configuration and boot state;
+// /var/lib/peacock holds persistent state; /var/log/peacock holds logs.
+const (
+	peacockConfigDir = "/etc/peacock"
+	peacockStateDir  = "/var/lib/peacock"
+	peacockLogDir    = "/var/log/peacock"
+
+	// legacyPeacockRoot is the retired overlay tree. It is only read once by
+	// migrateLegacyPeacockTree so images built before its removal keep their
+	// flavor, network, and OOBE state.
+	legacyPeacockRoot = "/peacock"
+)
+
 // These are vars (not consts) so tests can point them at a sandbox or
 // shorten a delay; production values are the real on-base paths.
 var (
-	// readyFile lives under the base-owned /peacock bind (NOT /run) so the
-	// flavor mounting its own /run tmpfs can't shadow it — the flavor writes
-	// here when it reaches its default runlevel and the base watches for it.
-	readyFile        = "/peacock/.flavor-ready"
-	activeFlavorFile = "/peacock/etc/active-flavor"
+	// readyFile lives under /run/peacock, which is bind-mounted into the
+	// flavor before entry. systemd, OpenRC, and Void's runit all skip an
+	// existing /run mountpoint, so the bind survives flavor boot. The flavor
+	// writes here when it reaches its default runlevel and the base watches
+	// for it.
+	readyFile        = "/run/peacock/flavor-ready"
+	activeFlavorFile = peacockConfigDir + "/active-flavor"
 	flavorsRoot      = "/flavors"
 
 	// ftr-agent is the privileged L1 package broker. It listens on a tmpfs
 	// socket under /run (already bind-mounted into the flavor) so it does not
-	// depend on /peacock surviving. systemd, OpenRC, and Void's runit all
-	// skip an existing /run mountpoint, so the bind survives flavor entry.
+	// depend on a base-owned overlay tree. systemd, OpenRC, and Void's runit
+	// all skip an existing /run mountpoint, so the bind survives flavor entry.
 	// peacock-install is the unprivileged client copied into each flavor root
 	// before entry.
 	agentBin        = "/usr/bin/ftr-agent"
@@ -67,8 +82,9 @@ var (
 )
 
 // baseOwnedTrees persist across distro swaps and are bind-mounted into the
-// active flavor — the meta-distro payoff.
-var baseOwnedTrees = []string{"/peacock", "/apps", "/compat", "/data"}
+// active flavor — the meta-distro payoff. /etc/peacock and /var/lib/peacock
+// stay L1-only; the flavor-ready marker and broker socket use /run/peacock.
+var baseOwnedTrees = []string{"/apps", "/compat", "/data"}
 
 // pseudoMounts are the kernel pseudo-filesystems the base itself needs.
 var pseudoMounts = []struct{ source, target, fstype, data string }{
@@ -146,6 +162,11 @@ func main() {
 	earlyMounts()
 	openKmsg() // retry once /dev (devtmpfs) is mounted
 
+	// Images built before /peacock was retired still carry their flavor,
+	// network, and OOBE state there. Move it before anything reads the new
+	// locations.
+	migrateLegacyPeacockTree(legacyPeacockRoot, peacockConfigDir, peacockStateDir, peacockLogDir)
+
 	runDebugNet()    // optional USB RNDIS + ssh debug bring-up (only if peacock-netdbg is installed)
 	bringUpNetwork() // connect saved Wi-Fi before flavor entry (shared net namespace)
 
@@ -195,7 +216,7 @@ func main() {
 
 // oobeBin / oobeMarker: the first-boot setup binary and the "already configured" marker.
 const oobeBin = "/sbin/peacock-oobe"
-const oobeMarker = "/peacock/etc/oobe/.done"
+const oobeMarker = peacockStateDir + "/oobe/.done"
 
 // maybeRunOOBE runs the first-boot OOBE once, BEFORE the flavor's own init starts — it configures
 // the freshly-installed flavor (account, hostname, desktop, timezone, …) by applying the flavor's
@@ -210,6 +231,11 @@ func maybeRunOOBE(root string) {
 	if _, err := os.Stat(oobeBin); err != nil {
 		return // no OOBE installed (older base) — boot straight in
 	}
+	// The wizard persists answers and its marker under /var/lib/peacock/oobe;
+	// the touch debug log lives under /var/log/peacock. Create both before
+	// exec so a first boot with no prior state can write them.
+	_ = os.MkdirAll(filepath.Dir(oobeMarker), 0o755)
+	_ = os.MkdirAll(peacockLogDir, 0o755)
 	logf("first boot — running OOBE (%s)", oobeBin)
 	cmd := exec.Command(oobeBin, "--root", root)
 	cmd.Env = childEnv
@@ -222,6 +248,58 @@ func maybeRunOOBE(root string) {
 	_ = os.MkdirAll(filepath.Dir(oobeMarker), 0o755)
 	_ = os.WriteFile(oobeMarker, []byte("done\n"), 0o644)
 	logf("OOBE complete")
+}
+
+// migrateLegacyPeacockTree moves state left by images built before the
+// /peacock overlay was retired. Known files are relocated; unknown leftovers
+// are preserved and the legacy root is removed only when it is empty.
+func migrateLegacyPeacockTree(legacyRoot, configDir, stateDir, logDir string) {
+	if !isDir(legacyRoot) {
+		return
+	}
+	moves := []struct{ old, new string }{
+		{filepath.Join(legacyRoot, "etc/active-flavor"), filepath.Join(configDir, "active-flavor")},
+		{filepath.Join(legacyRoot, "etc/blueprints-base"), filepath.Join(configDir, "blueprints-base")},
+		{filepath.Join(legacyRoot, "etc/network/wpa.conf"), filepath.Join(configDir, "network/wpa.conf")},
+		{filepath.Join(legacyRoot, "etc/network/wifi-country"), filepath.Join(configDir, "network/wifi-country")},
+		{filepath.Join(legacyRoot, "etc/oobe/.done"), filepath.Join(stateDir, "oobe/.done")},
+		{filepath.Join(legacyRoot, "etc/oobe/answers.toml"), filepath.Join(stateDir, "oobe/answers.toml")},
+		{filepath.Join(legacyRoot, "etc/oobe/touch-debug.log"), filepath.Join(logDir, "oobe-touch-debug.log")},
+	}
+	for _, m := range moves {
+		moveLegacyFile(m.old, m.new)
+	}
+	// The old ready marker is per-boot state; never carry it into /run.
+	_ = os.Remove(filepath.Join(legacyRoot, ".flavor-ready"))
+	// Remove the known directories if the moves emptied them. os.Remove
+	// refuses non-empty dirs, so unknown content keeps the legacy root alive.
+	for _, d := range []string{"etc/network", "etc/oobe", "etc"} {
+		_ = os.Remove(filepath.Join(legacyRoot, d))
+	}
+	if err := os.Remove(legacyRoot); err != nil && !os.IsNotExist(err) {
+		logf("legacy /peacock has unexpected content; leaving it in place")
+	}
+}
+
+// moveLegacyFile renames old to new, creating new's parent. If new already
+// exists (a partially migrated image), the old copy is dropped.
+func moveLegacyFile(old, new string) {
+	if _, err := os.Lstat(old); err != nil {
+		return
+	}
+	if _, err := os.Lstat(new); err == nil {
+		_ = os.Remove(old)
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(new), 0o755); err != nil {
+		logf("migrate %s: mkdir %s: %v", old, filepath.Dir(new), err)
+		return
+	}
+	if err := os.Rename(old, new); err != nil {
+		logf("migrate %s -> %s: %v", old, new, err)
+		return
+	}
+	logf("migrated %s -> %s", old, new)
 }
 
 // startAgent launches ftr-agent in the L1 mount namespace and returns its PID
@@ -285,7 +363,7 @@ func installFlavorClient(root string) {
 // and its first-boot OOBE inherit the connection. No saved creds -> peacock-net is a no-op. Network
 // failure is non-fatal: boot continues offline and the OOBE can retry.
 func bringUpNetwork() {
-	const netConf = "/peacock/etc/network/wpa.conf"
+	const netConf = peacockConfigDir + "/network/wpa.conf"
 	if _, err := os.Stat(netConf); err != nil {
 		return // nothing was saved at install
 	}
@@ -504,10 +582,10 @@ func startFlavor(root, initPath string, useNS bool) (*exec.Cmd, error) {
 			clone |= cloneNewCgroup
 		}
 		// --rbind (recursive) so the base-owned sub-binds stageFlavorRoot set up
-		// (/peacock /apps /compat /data /dev /run) come along into the pivoted
-		// root — a plain --bind would shadow them with the flavor's empty dirs,
-		// and the flavor-ready signal (/peacock/.flavor-ready) would never reach
-		// the base, timing the flavor out.
+		// (/apps /compat /data /dev /run) come along into the pivoted root — a
+		// plain --bind would shadow them with the flavor's empty dirs, and the
+		// flavor-ready signal (/run/peacock/flavor-ready) would never reach the
+		// base, timing the flavor out.
 		script := "busybox mount --make-rslave / 2>/dev/null; " +
 			"busybox mount --rbind " + root + " " + root + " 2>/dev/null; " +
 			"cd " + root + " && busybox mkdir -p oldroot && busybox pivot_root . oldroot || exit 71; " +

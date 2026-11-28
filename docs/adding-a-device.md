@@ -525,7 +525,7 @@ The supported end-user flow is PRP's on-device installer:
 5. `prp-install` writes a nested GPT inside the selected container, installs
    `peacock-base` + `device-<codename>` at `/`, fetches the flavor's signed
    `install.toml` blueprint into `/flavors/<flavor>`, writes
-   `/peacock/etc/active-flavor`, flashes the bootloader through its package
+   `/etc/peacock/active-flavor`, flashes the bootloader through its package
    post-install hook, and stages kernel + initramfs + DTB + `extlinux.conf`
    into `peacock_boot`.
 6. Reboot. `peacock-init` becomes PID 1, enters the flavor, and the first-boot
@@ -545,7 +545,7 @@ If none of that happens:
 
 - **PRP** — boot recovery and use its framebuffer GUI, USB/RNDIS networking,
   adb, SSH, and partition tools. `peacock-init` also falls back into PRP when
-  the active flavor crashes or misses `/peacock/.flavor-ready`.
+  the active flavor crashes or misses `/run/peacock/flavor-ready`.
 - **ramoops** — kernel pstore. A panic before `switch_root` lands at
   `/sys/fs/pstore/console-ramoops-0`; PRP mounts pstore.
 - **UART** — if the SoC exposes it, this is the only view of pre-kernel or

@@ -28,6 +28,10 @@ LV_FONT_DECLARE(pk_serif_44);
 LV_FONT_DECLARE(pk_mono_16);
 LV_FONT_DECLARE(pk_mono_20);
 
+/* Persistent OOBE state, created by peacock-init before the wizard runs. */
+#define OOBE_STATE_DIR "/var/lib/peacock/oobe"
+#define OOBE_ANSWERS   OOBE_STATE_DIR "/answers.toml"
+
 static struct {
     oobe_cfg_t cfg;
     int page, n_stages;       // pages: 0=welcome, 1=network, 2..n+1=stage, n+2=confirm, n+3=progress, n+4=done
@@ -460,7 +464,7 @@ static void apply_poll(lv_timer_t *t) {
 }
 
 static void start_real_apply(void) {
-    bp_answers_save(W.ans, "/tmp/oobe-answers.toml");
+    bp_answers_save(W.ans, OOBE_ANSWERS);
     int fds[2];
     if(pipe(fds) != 0) { wlog("FAILED: pipe()"); return; }
     pid_t pid = fork();
@@ -478,7 +482,7 @@ static void start_real_apply(void) {
             argv[ac++] = "--base"; argv[ac++] = (char *)W.cfg.blueprint_base_url;
             argv[ac++] = "--pubkey"; argv[ac++] = (char *)W.cfg.blueprint_pubkey;
         }
-        argv[ac++] = "--answers"; argv[ac++] = "/tmp/oobe-answers.toml";
+        argv[ac++] = "--answers"; argv[ac++] = OOBE_ANSWERS;
         static char sbuf[8][200];
         for(int i = 0; i < W.n_sec && ac < 44; i++) {
             snprintf(sbuf[i], sizeof sbuf[i], "%s=%s", W.sec_k[i], W.sec_v[i]);
@@ -686,7 +690,8 @@ void prp_oobe_show(const oobe_cfg_t *cfg) {
         snprintf(localbuf, sizeof localbuf, "%s/configure.toml", cfg->blueprint_local);
         W.bp = bp_load(localbuf, err, sizeof err);
     }
-    W.ans = bp_answers_load("");
+    /* Reload persisted answers so a resumed OOBE keeps its stage status. */
+    W.ans = bp_answers_load(OOBE_ANSWERS);
     W.n_stages = W.bp ? (int)bp_phase_order(W.bp, BP_PHASE_OOBE, W.ord) : 0;
     W.bp_ready = (W.bp != NULL); /* local copy is ready now; remote is set by fetch_poll_cb */
 

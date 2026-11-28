@@ -135,8 +135,9 @@ printf '%s:%s' "$ANS_user" "$ANS_pass" | run_in_target chpasswd
 
 ## Answers store
 
-Persisted at **`/peacock/etc/oobe/answers.toml`** — base-owned, survives reboots and flavor
-swaps, bind-mounted live into the flavor so the OOBE reads exactly what PRP wrote.
+Persisted at **`/var/lib/peacock/oobe/answers.toml`** — base-owned L1 state, survives
+reboots and flavor swaps. The OOBE runs on the base before flavor entry, so it reads
+exactly what PRP wrote without any L2 bind mount.
 
 ```toml
 [meta]

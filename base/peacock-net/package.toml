@@ -5,7 +5,7 @@
 
 [package]
 name = "peacock-net"
-version = "0.1.0"
+version = "0.1.1"
 description = "PeacockOS base Wi-Fi bring-up: connect on boot from the credentials PRP saved at install, so the flavor (shared net namespace) and the first-boot OOBE have network."
 depends = ["wpa_supplicant"]
 
