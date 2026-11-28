@@ -8,7 +8,8 @@ flavor marker lives here as a `package.toml` under `base/`, `device/`, or
 the feather package manager (`ftr`) installs them on-device; PRP's
 `prp-install` drives the same flow to install the base and the selected
 flavor. Flavor-native L2 packages live under `native/` and are built for the
-flavor's own package manager (Arch first) by `tools/build-native-arch.sh`.
+flavor's own package manager (pacman-based flavors first) by
+`tools/build-native-arch.sh`.
 
 This repo is **manifests + declarative blueprints** — no Go, no C. Build logic
 lives in `PeacockProject/Peacock`; on-device install logic in
@@ -119,7 +120,8 @@ peacock-ports/
 │
 ├── native/                     native L2 package specs (flavor PM repos)
 │   ├── README.md                 layout + conventions
-│   └── arch/<pkg>.toml           Arch metadata; payload stays in the port
+│   ├── arch/<pkg>.toml           Arch metadata; payload stays in the port
+│   └── artix/<pkg>.toml          Artix/OpenRC metadata (x86_64)
 │
 ├── lib/build/                  shared build harness
 │   ├── default.sh                prepare/build/check/package contract
