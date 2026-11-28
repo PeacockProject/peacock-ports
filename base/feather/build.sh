@@ -2,7 +2,8 @@
 # feather (ftr) — the Peacock package manager + trust keyring. Built fully static
 # against musl via zig cc so it runs on-device (PRP / installer) with no glibc.
 # prepare() (default) extracts the upstream tarball (strip 1); build() cross-
-# compiles ftr; package() installs /usr/bin/ftr.
+# compiles ftr, ftr-agent, and peacock-install; package() installs all three
+# under /usr/bin.
 
 build() {
   # Map the kernel-style $ARCH the build injects to a zig musl target.
@@ -21,4 +22,9 @@ build() {
 package() {
   mkdir -p "$pkgdir/usr/bin"
   install -m 0755 ftr "$pkgdir/usr/bin/ftr"
+  # L1 broker, started by peacock-init before flavor entry.
+  install -m 0755 ftr-agent "$pkgdir/usr/bin/ftr-agent"
+  # Static L2 client; peacock-init copies it into the flavor at
+  # /usr/local/bin/peacock-install.
+  install -m 0755 peacock-install "$pkgdir/usr/bin/peacock-install"
 }

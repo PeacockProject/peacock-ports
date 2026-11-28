@@ -45,11 +45,19 @@ const (
 	cloneNewCgroup = 0x02000000
 )
 
-// activeFlavorFile / flavorsRoot are vars (not consts) only so tests can point
-// them at a sandbox; production values are the real on-base paths.
+// These are vars (not consts) only so tests can point them at a sandbox;
+// production values are the real on-base paths.
 var (
 	activeFlavorFile = "/peacock/etc/active-flavor"
 	flavorsRoot      = "/flavors"
+
+	// ftr-agent is the privileged L1 package broker. It listens on a tmpfs
+	// socket under /run (already bind-mounted into the flavor) so it does not
+	// depend on /peacock surviving. peacock-install is the unprivileged client
+	// copied into each flavor root before entry.
+	agentBin        = "/usr/bin/ftr-agent"
+	agentSocketDir  = "/run/peacock"
+	flavorClientSrc = "/usr/bin/peacock-install"
 )
 
 // baseOwnedTrees persist across distro swaps and are bind-mounted into the
@@ -149,6 +157,11 @@ func main() {
 
 	maybeRunOOBE(root) // first boot: configure the freshly-installed flavor before entering it
 
+	// The broker and its client are installed before flavor entry. The agent
+	// stays in the L1 mount namespace; the client is copied into the guest.
+	agentPID := startAgent()
+	installFlavorClient(root)
+
 	initPath := flavorInitPath(root)
 	_ = os.Remove(readyFile) // clear any stale ready marker
 	logf("entering flavor (init=%s) via %s", initPath, entryMode(useNS))
@@ -157,7 +170,7 @@ func main() {
 		fatalf("starting flavor init: %v", err)
 	}
 
-	res, killPID := supervise(child.Process.Pid)
+	res, killPID := supervise(child.Process.Pid, agentPID)
 	switch res {
 	case outcomeReboot:
 		logf("flavor requested reboot")
@@ -203,6 +216,62 @@ func maybeRunOOBE(root string) {
 	_ = os.MkdirAll(filepath.Dir(oobeMarker), 0o755)
 	_ = os.WriteFile(oobeMarker, []byte("done\n"), 0o644)
 	logf("OOBE complete")
+}
+
+// startAgent launches ftr-agent in the L1 mount namespace and returns its PID
+// (0 when the binary is absent or disabled). supervise() restarts it if it
+// exits while the flavor is running. The agent is intentionally not run in the
+// flavor's namespace: it needs to mutate the base rootfs, not the guest.
+func startAgent() int {
+	if os.Getenv("PEACOCK_DISABLE_AGENT") == "1" {
+		return 0
+	}
+	if _, err := os.Stat(agentBin); err != nil {
+		logf("ftr-agent not installed; skipping L1 package broker")
+		return 0
+	}
+	if err := os.MkdirAll(agentSocketDir, 0o755); err != nil {
+		logf("ftr-agent: mkdir %s: %v", agentSocketDir, err)
+		return 0
+	}
+	cmd := exec.Command(agentBin)
+	cmd.Env = childEnv
+	if kmsgW != nil {
+		cmd.Stdout = kmsgW
+		cmd.Stderr = kmsgW
+	} else {
+		cmd.Stdout = os.Stderr
+		cmd.Stderr = os.Stderr
+	}
+	if err := cmd.Start(); err != nil {
+		logf("ftr-agent start: %v", err)
+		return 0
+	}
+	logf("ftr-agent started (pid %d, socket %s/ftr.sock)",
+		cmd.Process.Pid, agentSocketDir)
+	return cmd.Process.Pid
+}
+
+// installFlavorClient copies the static peacock-install client into the
+// flavor root so users inside L2 can reach the broker by name. It is
+// refreshed on every boot, which also keeps it in sync after a base upgrade.
+func installFlavorClient(root string) {
+	data, err := os.ReadFile(flavorClientSrc)
+	if err != nil {
+		return // older base without the client
+	}
+	dir := filepath.Join(root, "usr", "local", "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		logf("peacock-install: mkdir %s: %v", dir, err)
+		return
+	}
+	dst := filepath.Join(dir, "peacock-install")
+	if err := os.WriteFile(dst, data, 0o755); err != nil {
+		logf("peacock-install: write %s: %v", dst, err)
+		return
+	}
+	_ = os.Chmod(dst, 0o755)
+	logf("peacock-install installed in flavor at %s", dst)
 }
 
 // bringUpNetwork runs /sbin/peacock-net (the peacock-net package) to connect Wi-Fi from the creds
@@ -388,6 +457,7 @@ type flavorProfile struct {
 //     and needs a cgroup namespace it owns; pre-mount nothing.
 //   - openrc / sysvinit: its boot scripts expect /proc + /sys already mounted,
 //     and it doesn't need a cgroup namespace.
+//
 // New init systems get a new case here, not changes to the entry mechanics.
 func flavorInitProfile(root string) flavorProfile {
 	if isExec(filepath.Join(root, "usr/lib/systemd/systemd")) ||
@@ -469,9 +539,10 @@ func startFlavor(root, initPath string, useNS bool) (*exec.Cmd, error) {
 
 // supervise is the PID 1 loop. It reaps every child (WNOHANG), watches for the
 // flavor's boot-ready signal vs a timeout, and returns when the flavor fails:
-// outcomeExit when its init exits, outcomeTimeout when it never signals ready.
-// The second return is the pid to kill on timeout (0 when already dead).
-func supervise(flavorPID int) (outcome, int) {
+// outcomeCrash when its init exits abnormally, outcomeReboot/outcomePoweroff
+// for a clean shutdown, outcomeTimeout when it never signals ready. The second
+// return is the pid to kill on timeout (0 when already dead).
+func supervise(flavorPID, agentPID int) (outcome, int) {
 	logf("flavor init running as pid %d; supervising (boot timeout %s)", flavorPID, bootTimeout)
 	deadline := time.Now().Add(bootTimeout)
 	booted := false
@@ -501,6 +572,14 @@ func supervise(flavorPID int) (outcome, int) {
 		if pid == 0 {
 			// Nothing changed state; idle briefly so we re-check ready/timeout.
 			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		if pid == agentPID {
+			logf("ftr-agent (pid %d) exited; restarting", pid)
+			// If the agent cannot start (e.g. bind failure), avoid a hot
+			// restart loop while still recovering from transient exits.
+			time.Sleep(time.Second)
+			agentPID = startAgent()
 			continue
 		}
 		if pid == flavorPID {

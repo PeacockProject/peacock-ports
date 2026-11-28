@@ -32,7 +32,12 @@ bp_progress 10
 # `useradd -G wheel` would fail outright. Create it first (-f = fine if it already exists).
 in_flavor groupadd -f wheel || bp_fail "groupadd wheel failed"
 
-in_flavor useradd -m -G wheel -s /bin/bash "$ANS_user" || bp_fail "useradd failed"
+# peacock-admin gates the L1 ftr-agent socket (root:peacock-admin, 0660). The
+# gid must match the base's /etc/group, so pin it rather than letting the
+# distro pick one.
+in_flavor groupadd -f -g 5000 peacock-admin || bp_fail "groupadd peacock-admin failed"
+
+in_flavor useradd -m -G wheel,peacock-admin -s /bin/bash "$ANS_user" || bp_fail "useradd failed"
 printf '%s:%s' "$ANS_user" "$ANS_pass" \
 	| run_in_target /bin/sh -c 'PATH=/usr/sbin:/usr/bin:/sbin:/bin; exec chpasswd' \
 	|| bp_fail "chpasswd failed"

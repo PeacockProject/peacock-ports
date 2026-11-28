@@ -31,6 +31,12 @@ bp_progress 50
 grep -q '^wheel:' "$ROOT/etc/group" 2>/dev/null || run_in_target addgroup wheel \
 	|| bp_fail "could not create the wheel group"
 
+# peacock-admin gates the L1 ftr-agent socket (root:peacock-admin, 0660). The
+# gid must match the base's /etc/group, so pin it rather than letting the
+# distro pick one.
+grep -q '^peacock-admin:' "$ROOT/etc/group" 2>/dev/null || run_in_target addgroup -g 5000 peacock-admin \
+	|| bp_fail "could not create the peacock-admin group"
+
 # shadow's useradd is installed above; fall back to busybox adduser if it somehow isn't, so a
 # failed package step can't leave the device with no account at all.
 if run_in_target test -x /usr/sbin/useradd; then
@@ -38,9 +44,9 @@ if run_in_target test -x /usr/sbin/useradd; then
 else
 	run_in_target adduser -D -s /bin/sh "$ANS_user" || bp_fail "adduser failed"
 fi
-# Secondary group in a separate call so either shadow's usermod or busybox's addgroup can do it.
-run_in_target sh -c "usermod -aG wheel '$ANS_user' 2>/dev/null || addgroup '$ANS_user' wheel" \
-	|| bp_fail "could not add $ANS_user to wheel"
+# Secondary groups in a separate call so either shadow's usermod or busybox's addgroup can do it.
+run_in_target sh -c "usermod -aG wheel,peacock-admin '$ANS_user' 2>/dev/null || { addgroup '$ANS_user' wheel; addgroup '$ANS_user' peacock-admin; }" \
+	|| bp_fail "could not add $ANS_user to wheel/peacock-admin"
 
 printf '%s:%s' "$ANS_user" "$ANS_pass" | run_in_target chpasswd || bp_fail "chpasswd failed"
 bp_progress 80

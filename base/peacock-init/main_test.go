@@ -28,11 +28,17 @@ func TestEntryMode(t *testing.T) {
 }
 
 func TestOutcomeString(t *testing.T) {
-	if got := outcomeExit.String(); got != "init exited" {
-		t.Errorf("outcomeExit.String() = %q", got)
+	if got := outcomeCrash.String(); got != "init crashed" {
+		t.Errorf("outcomeCrash.String() = %q", got)
 	}
 	if got := outcomeTimeout.String(); got != "boot timeout" {
 		t.Errorf("outcomeTimeout.String() = %q", got)
+	}
+	if got := outcomeReboot.String(); got != "reboot requested" {
+		t.Errorf("outcomeReboot.String() = %q", got)
+	}
+	if got := outcomePoweroff.String(); got != "powered off" {
+		t.Errorf("outcomePoweroff.String() = %q", got)
 	}
 }
 
@@ -168,6 +174,88 @@ func TestActiveFlavor(t *testing.T) {
 		}
 		if got := activeFlavor(); got != "alpine" {
 			t.Errorf("activeFlavor() = %q, want alpine", got)
+		}
+	})
+}
+
+func TestInstallFlavorClient(t *testing.T) {
+	save := flavorClientSrc
+	defer func() { flavorClientSrc = save }()
+
+	srcDir := t.TempDir()
+	src := filepath.Join(srcDir, "peacock-install")
+	const body = "#!/bin/sh\necho client\n"
+	if err := os.WriteFile(src, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	flavorClientSrc = src
+
+	root := t.TempDir()
+	installFlavorClient(root)
+	dst := filepath.Join(root, "usr", "local", "bin", "peacock-install")
+	got, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatalf("read installed client: %v", err)
+	}
+	if string(got) != body {
+		t.Errorf("client contents = %q, want %q", got, body)
+	}
+	st, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o755 {
+		t.Errorf("client mode = %o, want 755", st.Mode().Perm())
+	}
+
+	// A missing source is a silent no-op (older base without the client).
+	flavorClientSrc = filepath.Join(srcDir, "missing")
+	root2 := t.TempDir()
+	installFlavorClient(root2)
+	if _, err := os.Stat(filepath.Join(root2, "usr")); !os.IsNotExist(err) {
+		t.Errorf("missing source created %s/usr (err=%v)", root2, err)
+	}
+}
+
+func TestStartAgent(t *testing.T) {
+	saveBin, saveDir := agentBin, agentSocketDir
+	defer func() { agentBin, agentSocketDir = saveBin, saveDir }()
+
+	t.Run("disabled", func(t *testing.T) {
+		t.Setenv("PEACOCK_DISABLE_AGENT", "1")
+		agentBin = filepath.Join(t.TempDir(), "does-not-exist")
+		if got := startAgent(); got != 0 {
+			t.Errorf("startAgent(disabled) = %d, want 0", got)
+		}
+	})
+
+	t.Run("missing binary", func(t *testing.T) {
+		t.Setenv("PEACOCK_DISABLE_AGENT", "0")
+		agentBin = filepath.Join(t.TempDir(), "does-not-exist")
+		if got := startAgent(); got != 0 {
+			t.Errorf("startAgent(missing) = %d, want 0", got)
+		}
+	})
+
+	t.Run("launches and returns pid", func(t *testing.T) {
+		t.Setenv("PEACOCK_DISABLE_AGENT", "0")
+		dir := t.TempDir()
+		agentBin = filepath.Join(dir, "ftr-agent")
+		if err := os.WriteFile(agentBin, []byte("#!/bin/sh\nsleep 30\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		agentSocketDir = filepath.Join(dir, "run", "peacock")
+		pid := startAgent()
+		if pid <= 0 {
+			t.Fatalf("startAgent() = %d, want > 0", pid)
+		}
+		if st, err := os.Stat(agentSocketDir); err != nil || !st.IsDir() {
+			t.Errorf("socket dir not created: %v", err)
+		}
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		var ws syscall.WaitStatus
+		if _, err := syscall.Wait4(pid, &ws, 0, nil); err != nil {
+			t.Errorf("reaping fake agent: %v", err)
 		}
 	})
 }

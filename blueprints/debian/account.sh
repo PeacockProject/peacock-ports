@@ -18,9 +18,15 @@ apt_guard_off() { run_in_target rm -f /usr/sbin/policy-rc.d 2>/dev/null || true;
 run_in_target getent group sudo >/dev/null 2>&1 || run_in_target groupadd sudo \
 	|| bp_fail "could not create the sudo group"
 
+# peacock-admin gates the L1 ftr-agent socket (root:peacock-admin, 0660). The
+# gid must match the base's /etc/group, so pin it rather than letting the
+# distro pick one.
+run_in_target getent group peacock-admin >/dev/null 2>&1 || run_in_target groupadd -g 5000 peacock-admin \
+	|| bp_fail "could not create the peacock-admin group"
+
 # Desktop hardware access lives in supplementary groups on Debian; add only the ones this image
 # actually defines so a missing group can't fail the whole useradd.
-groups="sudo"
+groups="sudo,peacock-admin"
 for g in audio video input render plugdev netdev bluetooth; do
 	run_in_target getent group "$g" >/dev/null 2>&1 && groups="$groups,$g"
 done

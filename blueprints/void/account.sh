@@ -28,8 +28,14 @@ bp_progress 40
 run_in_target getent group wheel >/dev/null 2>&1 || run_in_target groupadd wheel \
 	|| bp_fail "could not create the wheel group"
 
+# peacock-admin gates the L1 ftr-agent socket (root:peacock-admin, 0660). The
+# gid must match the base's /etc/group, so pin it rather than letting the
+# distro pick one.
+run_in_target getent group peacock-admin >/dev/null 2>&1 || run_in_target groupadd -g 5000 peacock-admin \
+	|| bp_fail "could not create the peacock-admin group"
+
 # bash is the rootfs's interactive shell of choice and is already installed.
-run_in_target useradd -m -G wheel -s /bin/bash "$ANS_user" || bp_fail "useradd failed"
+run_in_target useradd -m -G wheel,peacock-admin -s /bin/bash "$ANS_user" || bp_fail "useradd failed"
 printf '%s:%s' "$ANS_user" "$ANS_pass" | run_in_target chpasswd || bp_fail "chpasswd failed"
 bp_progress 75
 

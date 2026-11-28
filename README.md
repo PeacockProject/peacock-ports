@@ -77,11 +77,11 @@ prereqs are on the Peacock CLI side (see `Peacock/README.md`).
 peacock-ports/
 ├── base/                       45 manifests: base-layer packages + flavor markers
 │   ├── peacock-base/             metapackage (layout=meta): base dependency set
-│   ├── peacock-init/             PID 1 supervisor that enters the active flavor
+│   ├── peacock-init/             PID 1 supervisor; enters the flavor, supervises ftr-agent
 │   ├── peacock-init-wrapper/     prebuilt initramfs /init wrapper
 │   ├── peacock-oobe/             first-boot OOBE + headless blueprint applier
 │   ├── peacock-net/              base Wi-Fi bring-up before flavor entry
-│   ├── feather/                  ftr, the on-device package manager
+│   ├── feather/                  ftr + ftr-agent + peacock-install
 │   ├── flavor-arch/, flavor-alpine/, flavor-debian/   flavor markers (meta)
 │   ├── init-openrc/, init-systemd/                    init metapackages (meta)
 │   ├── bash/, busybox/, openrc/, sddm/, udev-openrc/, ...   base userland
@@ -170,6 +170,12 @@ Two different "flavor" axes live in this repo:
    Arch, Debian, Alpine, Fedora, Kali, openSUSE, and Void; `blueprints/index.toml`
    is the served flavor list. `peacock bootstrap-flavor` currently produces
    rootfs trees for Arch, Debian, and Alpine.
+
+   Guest flavors share the base's `peacock-admin` GID (5000). `peacock-init`
+   starts `ftr-agent` on L1 and copies `peacock-install` into the flavor, so a
+   member of that group can manage base-layer packages without leaving the
+   guest. Every flavor account blueprint creates the same group/GID; keep it
+   in sync with `AGENT_ADMIN_GID` in `feather/src/agent.c`.
 
 ## Where to go next
 

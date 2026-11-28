@@ -50,7 +50,11 @@ package() {
   # /flavors/<name>; this is just the base's own thin account DB.
   printf 'root:x:0:0:root:/root:/bin/sh\n' > "$pkgdir/etc/passwd"
   printf 'root:!:19000:0:99999:7:::\n'     > "$pkgdir/etc/shadow"
-  printf 'root:x:0:\n'                      > "$pkgdir/etc/group"
+  # peacock-admin (gid 5000) gates the ftr-agent socket (root:peacock-admin,
+  # 0660). The flavor account blueprints create the same group/gid, so an L2
+  # user in peacock-admin can connect to the broker. Keep this in sync with
+  # AGENT_ADMIN_GID in feather/src/agent.c.
+  printf 'root:x:0:\npeacock-admin:x:5000:\n' > "$pkgdir/etc/group"
   # NOTE: leave these world-readable (0644). A 0600 shadow can't be read by the feather packager
   # (a different uid -> "permission denied"), same trap as /root above. Safe here: the base shadow
   # holds only a locked root with no password hash, so there's nothing sensitive to leak.
