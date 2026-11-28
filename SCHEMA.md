@@ -250,9 +250,11 @@ The selection is separate from `flavors/<flavor>/aliases.toml`'s `[native]`
 table. The selection names **which** Peacock packages to install; `[native]`
 translates **their dependencies** from canonical Arch-shaped names to the
 flavor's package names. `tools/install-native-packages.sh` consumes the
-selection and installs it with the flavor's package manager (Alpine first).
-`tools/pack-flavor-base.sh --native-repo` can run that installer on the
-staged root before packing; without it, packing is unchanged.
+selection and installs it with the flavor's package manager for host-side
+builds and tests. On device, the signed blueprint's `[native]` table supplies
+the repo + public key and the flavor's install/OOBE stage installs the
+selection with the flavor's own package manager; native packages are never
+delivered through feather.
 
 ---
 

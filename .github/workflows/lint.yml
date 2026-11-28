@@ -52,6 +52,7 @@ jobs:
           bash -n tools/build-native-alpine.sh
           bash -n tools/install-native-packages.sh
           bash -n tools/pack-flavor-base.sh
+          sh -n blueprints/alpine/native-packages.sh
           python3 tools/native_packages.py --check
           python3 - <<'PY'
           import glob, os, sys, tomllib
@@ -86,6 +87,8 @@ jobs:
         run: |
           python3 tests/native_deps_test.py
           python3 tests/native_packages_test.py
+          python3 tests/native_blueprint_test.py
+          ./tests/native_stage_test.sh
 
       - name: lib/build phase-model tests
         run: ./tests/buildlib_test.sh

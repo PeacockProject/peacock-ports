@@ -191,12 +191,13 @@ Two different "flavor" axes live in this repo:
    rootfs trees for Arch, Debian, and Alpine.
 
    Each flavor also declares which native L2 packages its rootfs should get in
-   `flavors/<flavor>/native-packages.toml` (groups `base` and `desktop`).
-   `tools/install-native-packages.sh` installs that selection with the
-   flavor's package manager; `tools/pack-flavor-base.sh --native-repo` can run
-   it on the staged root before packing. This is separate from the `[native]`
-   dependency map above: the selection names Peacock packages, while the map
-   translates their native dependencies.
+   `flavors/<flavor>/native-packages.toml` (groups `base` and `desktop`). The
+   signed install/OOBE blueprints carry the native repo + key in their
+   `[native]` table, and the flavor's package manager installs that selection
+   on device. `tools/install-native-packages.sh` is the host-side build/test
+   equivalent. This is separate from the `[native]` dependency map above: the
+   selection names Peacock packages, while the map translates their native
+   dependencies. Native packages are never delivered through feather.
 
    Guest flavors share the base's `peacock-admin` GID (5000). `peacock-init`
    starts `ftr-agent` on L1 and copies `peacock-install` into the flavor, so a
@@ -226,13 +227,16 @@ asserts a valid `[install].layout`. Useful as a CI check; the
 for this repo.
 
 `tools/pack-flavor-base.sh` wraps `peacock bootstrap-flavor` into a
-`flavor-<name>-base` feather; `tools/mirror-flavor-rootfs.sh` mirrors a distro
-rootfs tarball onto genmirror and prints the URL + digest for a flavor's
-`install.toml`; `tools/publish-blueprints.sh` signs and publishes the
-blueprint tree. `tools/install-native-packages.sh` installs the packages
+`flavor-<name>-base` feather for builder/assemble flows (PRP uses the signed
+`install.toml` rootfs tarball instead); `tools/mirror-flavor-rootfs.sh`
+mirrors a distro rootfs tarball onto genmirror and prints the URL + digest for
+a flavor's `install.toml`; `tools/publish-blueprints.sh` signs and publishes
+the blueprint tree. `tools/install-native-packages.sh` installs the packages
 selected in `flavors/<flavor>/native-packages.toml` with the flavor's own
-package manager (Alpine first); `tools/native_packages.py --check` validates
-every selection against its `native/<flavor>/` spec.
+package manager for host-side builds and tests; on device, the signed
+blueprint's `[native]` table + stage do the same inside the flavor.
+`tools/native_packages.py --check` validates every selection against its
+`native/<flavor>/` spec.
 
 ## License
 

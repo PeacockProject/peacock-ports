@@ -82,12 +82,13 @@ base = []
 desktop = ["peacock-sddm-theme-peacock-phone"]
 ```
 
-- `base` is installed whenever the flavor rootfs is assembled. Keep it safe
-  for a console-only system: it must not pull a display manager or desktop
-  stack.
-- `desktop` is installed only when a desktop/login manager is selected. The
-  SDDM theme lives here because it depends on `sddm`, which pulls Qt/X. The
-  Alpine `base` group is deliberately empty today.
+- `base` is installed by the install blueprint after the flavor rootfs is
+  extracted. Keep it safe for a console-only system: it must not pull a
+  display manager or desktop stack.
+- `desktop` is installed by the first-boot configure blueprint only when a
+  desktop/login manager is selected. The SDDM theme lives here because it
+  depends on `sddm`, which pulls Qt/X. The Alpine `base` group is
+  deliberately empty today.
 
 This file is only a selection. It does not build, sign, or publish anything.
 Every name must start with `peacock-` and have a matching
@@ -96,45 +97,68 @@ verifies that link. The selection is separate from the `[native]` dependency
 map above: the selection says *which* Peacock packages to install, while
 `[native]` translates *their dependencies* into the flavor's package names.
 
-`tools/install-native-packages.sh` consumes the selection and installs it
-with the flavor's package manager. Alpine is implemented first:
+## Delivery to an installed flavor
 
-```sh
-./tools/install-native-packages.sh \
-  --flavor alpine \
-  --root /path/to/alpine-root \
-  --arch aarch64 \
-  --repo https://genmirror.peacockos.org/native/alpine/aarch64/stable \
-  --key https://genmirror.peacockos.org/native/alpine/aarch64/stable/aarch64/<key>.rsa.pub \
-  --group desktop
+Native packages are not installed through feather. Feather owns L1; the
+flavor's package manager owns everything inside `/flavors/<flavor>`. The
+on-device flow is:
+
+1. The distro CI publishes a signed repo at
+   `native/<flavor>/<arch>/<channel>/`.
+2. Flavor installation (`install.toml`) or first boot (`configure.toml`)
+   writes the repo definition and public key into the flavor and installs the
+   selected packages.
+3. The flavor's package manager owns install, upgrade, and removal from then
+   on.
+
+The repo + key are declared in the blueprint's signed `[native]` table:
+
+```toml
+[native]
+repo_base  = "https://genmirror.peacockos.org/native/alpine"
+channel    = "stable"
+key_name   = "peacock-native.rsa.pub"
+key_sha256 = ""   # empty = HTTPS-only trust; CI should pin the published key
 ```
 
-- `--repo` is the channel root, not the `<arch>/` payload directory; apk
-  appends `/<arch>/` itself.
-- `--key` installs the **public** key at `/etc/apk/keys/`. The installer
-  never signs; private signing keys stay in the distro CI. For a local repo
-  directory, exactly one `*.pub` in the repo is auto-detected.
-- `--group` is `base` (default), `desktop`, or `all`. An empty selection is a
-  successful no-op, so a flavor without native packages needs no repo.
-- For local testing, `--repo` may be a directory. It is bind-mounted
-  read-only at `/run/peacock-native-repo` for the install, and the temporary
-  repository line is removed afterwards unless `--keep-repo` is set.
-- Only Alpine is implemented. A non-empty selection for another flavor fails
-  with a clear error; Arch and Debian keep their selections empty until their
-  consumers land.
+The runner exports these as `BP_NATIVE_REPO_BASE`, `BP_NATIVE_CHANNEL`,
+`BP_NATIVE_KEY_NAME`, and `BP_NATIVE_KEY_SHA256`. Because the TOML is
+minisign-verified, the repo location and key digest are trusted without
+shipping a second trust anchor. Private signing keys stay in the distro CI.
 
-`tools/pack-flavor-base.sh` can run the installer on the staged root before
-packing:
+Alpine's stage script (`blueprints/alpine/native-packages.sh`) is wired in
+twice:
 
-```sh
-./tools/pack-flavor-base.sh --flavor alpine --arch aarch64 \
-  --native-repo https://genmirror.peacockos.org/native/alpine/aarch64/stable \
-  --native-group all
-```
+- `install.toml` runs it as `native-base` after `prep-base`. It adds the
+  repo + key and installs the `base` group; if the installer has no working
+  `chroot`/`apk` yet, it logs a warning and leaves the work to the OOBE.
+- `configure.toml` runs it as `native-desktop` after `desktop`. It re-adds
+  the repo + key idempotently and installs `base` plus `desktop` when a
+  desktop was selected; here `run_in_target` always works, so a failure is
+  fatal.
 
-Without `--native-repo`, packing is unchanged and the staged root is not
-touched. `--native-group` defaults to `base`; pass `all` for an image that
-includes a desktop.
+The runner only fetches the TOML and the scripts it names, so the package
+lists live in the stage script rather than in an auxiliary file.
+`tests/native_blueprint_test.py` keeps them in sync with
+`flavors/alpine/native-packages.toml`, and `tests/native_stage_test.sh`
+exercises the install/OOBE/console paths without root.
+
+Per distro:
+
+| Flavor | Repo config | Key | Install | Status |
+| --- | --- | --- | --- | --- |
+| Alpine | `/etc/apk/repositories` | `/etc/apk/keys/` | `apk add` | implemented |
+| Debian | `/etc/apt/sources.list.d/peacock.list` with `signed-by=` | `/etc/apt/keyrings/` | `apt-get update && apt-get install` | producer + stage pending |
+| Arch | `[peacock]` in `/etc/pacman.conf` | pacman key trust | `pacman -Sy --needed` | producer + stage pending |
+
+`tools/install-native-packages.sh` implements the same repo/key/install
+mechanics for a host-side staged root (build-time verification and local
+testing). It is not the on-device path, and `tools/pack-flavor-base.sh` no
+longer bakes native packages into the `flavor-<name>-base` feather.
+
+Today only Alpine has a producer, a non-empty selection, and an on-device
+stage. Debian and Arch keep their selections empty until their producers and
+stages land.
 
 ## Source of truth
 
@@ -247,7 +271,17 @@ should not retain rollback artifacts.
       provisioned the signed local repo and public key, installed the theme
       into the Alpine test root, and removed the temporary repository line.
       The `base` group stays empty so a console flavor does not pull SDDM/Qt.
-      `tools/pack-flavor-base.sh --native-repo` opts into the same installer.
+- [x] On-device Alpine consumer (2026-11-28): the signed `install.toml` and
+      `configure.toml` carry a `[native]` table (`repo_base`, `channel`,
+      `key_name`, `key_sha256`); the runner exports it as `BP_NATIVE_*`, and
+      `blueprints/alpine/native-packages.sh` adds the repo + key and installs
+      the selection with `apk`. `native-base` runs after `prep-base` and
+      defers to the OOBE when the installer has no usable chroot;
+      `native-desktop` runs after `desktop` and fails hard. Package lists are
+      hardcoded in the stage script and kept in sync by
+      `tests/native_blueprint_test.py`; `tests/native_stage_test.sh` covers
+      the install/OOBE/console paths. `key_sha256` is empty until CI pins the
+      published key (HTTPS-only trust for now).
 - [x] Per-flavor dependency-name maps: `[native]` in
       `flavors/<flavor>/aliases.toml`, resolved by both native producers and
       the Go builder's `ResolveNativeDeps`. The builder's non-Arch

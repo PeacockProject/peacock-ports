@@ -55,6 +55,13 @@ typedef struct {
 	 * signed, so the digest is trusted: the download is verified against it before extraction. */
 	char *archive_url;
 	char *archive_sha256;
+	/* [native] — the flavor's native package repo (optional). The TOML is signed, so the repo
+	 * location and key digest are trusted. The runner exports these as BP_NATIVE_*; the stage
+	 * script provisions the distro's package manager inside the flavor. */
+	char *native_repo_base;
+	char *native_channel;
+	char *native_key_name;
+	char *native_key_sha256;
 	bp_stage *stages;
 	size_t n_stages;
 } bp_blueprint;

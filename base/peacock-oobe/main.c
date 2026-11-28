@@ -131,6 +131,17 @@ int main(int argc, char **argv) {
 		setenv("BP_ARCHIVE_SHA256", bp->archive_sha256 ? bp->archive_sha256 : "", 1);
 	}
 
+	/* Native repo config from the signed [native] table. The stage script uses these to add the
+	 * flavor's package-manager repo + key; the key digest is trusted because the TOML is signed. */
+	if (bp->native_repo_base)
+		setenv("BP_NATIVE_REPO_BASE", bp->native_repo_base, 1);
+	if (bp->native_channel)
+		setenv("BP_NATIVE_CHANNEL", bp->native_channel, 1);
+	if (bp->native_key_name)
+		setenv("BP_NATIVE_KEY_NAME", bp->native_key_name, 1);
+	if (bp->native_key_sha256)
+		setenv("BP_NATIVE_KEY_SHA256", bp->native_key_sha256, 1);
+
 	bp_phase phase = !strcmp(kind, "install") ? BP_PHASE_INSTALL : BP_PHASE_OOBE;
 	const bp_stage **ord = malloc(sizeof(*ord) * (bp->n_stages ? bp->n_stages : 1));
 	size_t n = bp_phase_order(bp, phase, ord);

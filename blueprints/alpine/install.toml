@@ -26,6 +26,17 @@ title  = "Alpine base install"
 url    = "https://genmirror.peacockos.org/flavors/stable/aarch64/alpine-base.tar.gz"
 sha256 = "f55a90f69052c5bd6f92cb09a8f47065970830b194c917a006fb94028e721259"
 
+# Native L2 repo (optional). The TOML is signed, so the repo location and key digest are
+# trusted; native-packages.sh adds this repo + key to /flavors/alpine. The package selection
+# lives in flavors/alpine/native-packages.toml and is mirrored by the stage script.
+[native]
+repo_base = "https://genmirror.peacockos.org/native/alpine"
+channel   = "stable"
+key_name  = "peacock-native.rsa.pub"
+# SHA-256 of the published repo public key. CI must set this for a production channel; empty
+# means the key is fetched over HTTPS but not pinned.
+key_sha256 = ""
+
 [[stage]]
 id          = "fetch-base"
 title       = "Downloading the Alpine base"
@@ -45,3 +56,10 @@ title       = "Preparing the base"
 description = "Installing OpenRC and the guest-ready signal so the flavor can boot as a guest."
 requires    = ["extract-base"]
 script      = "prep-base.sh"
+
+[[stage]]
+id          = "native-base"
+title       = "Adding Peacock packages"
+description = "Adding the Peacock native package repository and installing base packages."
+requires    = ["prep-base"]
+script      = "native-packages.sh"

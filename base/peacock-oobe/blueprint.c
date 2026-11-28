@@ -70,6 +70,13 @@ bp_blueprint *bp_load(const char *path, char *errbuf, size_t errbufsz) {
 		bp->archive_url    = tstr(arch, "url");
 		bp->archive_sha256 = tstr(arch, "sha256");
 	}
+	toml_table_t *native = toml_table_in(root, "native");
+	if (native) {
+		bp->native_repo_base  = tstr(native, "repo_base");
+		bp->native_channel    = tstr(native, "channel");
+		bp->native_key_name   = tstr(native, "key_name");
+		bp->native_key_sha256 = tstr(native, "key_sha256");
+	}
 
 	toml_array_t *stages = toml_array_in(root, "stage");
 	if (stages) {
@@ -148,7 +155,10 @@ void bp_free(bp_blueprint *bp) {
 		free(s->fields);
 	}
 	free(bp->stages); free(bp->kind); free(bp->flavor); free(bp->title);
-	free(bp->archive_url); free(bp->archive_sha256); free(bp);
+	free(bp->archive_url); free(bp->archive_sha256);
+	free(bp->native_repo_base); free(bp->native_channel);
+	free(bp->native_key_name); free(bp->native_key_sha256);
+	free(bp);
 }
 
 /* ---- phase ordering (stable topo sort by `requires`) ---- */

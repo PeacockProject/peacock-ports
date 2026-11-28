@@ -12,6 +12,17 @@ kind   = "oobe"
 flavor = "alpine"
 title  = "Alpine (PeacockOS)"
 
+# Native L2 repo (optional). The TOML is signed, so the repo location and key digest are
+# trusted; native-packages.sh adds this repo + key to /flavors/alpine and installs the
+# base/desktop selection after the desktop stage. Keep this block in sync with install.toml.
+[native]
+repo_base = "https://genmirror.peacockos.org/native/alpine"
+channel   = "stable"
+key_name  = "peacock-native.rsa.pub"
+# SHA-256 of the published repo public key. CI must set this for a production channel; empty
+# means the key is fetched over HTTPS but not pinned.
+key_sha256 = ""
+
 [[stage]]
 id          = "account"
 title       = "Create your account"
@@ -97,3 +108,10 @@ script      = "desktop.sh"
   options = ["none","SDDM","LightDM"]
   default = "none"
   when    = "desktop != none"
+
+[[stage]]
+id          = "native-desktop"
+title       = "Adding Peacock packages"
+description = "Adding the Peacock native package repository and installing desktop packages."
+requires    = ["desktop"]
+script      = "native-packages.sh"
