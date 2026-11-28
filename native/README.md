@@ -218,6 +218,7 @@ Alpine:
   --chroot "$HOME/.local/var/peacock/build-chroot/alpine/aarch64" \
   --out out/native/alpine \
   --sign-key /path/to/ci-signing-key.rsa \
+  --key-name peacock-native.rsa.pub \
   --repo out/native/alpine/stable/aarch64
 ```
 
@@ -231,7 +232,10 @@ copies the resulting package to `--out`.
 - **Alpine** (`build-native-alpine.sh`) runs `abuild`, emits `.apk`, and with
   `--repo <dir>` rebuilds and signs `APKINDEX.tar.gz`. `--sign-key` points at
   an abuild RSA key (with `<key>.pub` beside it); the matching public key is
-  installed into the chroot and copied into the repo.
+  installed into the chroot and copied into the repo. Pass `--key-name` with
+  the filename the device installs under `/etc/apk/keys/` (for Alpine,
+  `peacock-native.rsa.pub`); both the package and index signatures embed it,
+  so a mismatch makes `apk` report `UNTRUSTED signature`.
 
 In CI, `--sign-key` points at the key provisioned by that distro's CI. Private
 signing keys stay in CI and are never stored on genmirror.
@@ -254,9 +258,12 @@ Each distro's CI uploads the signed repo directory to
 `genmirror.peacockos.org/native/<flavor>/<channel>/<arch>/`; genmirror only
 stores and serves it. For Alpine, the repo directory is the channel's
 `<arch>/` payload directory, not the channel root. Keep the index
-(`peacock.db.tar.zst` or `APKINDEX.tar.gz`), its signature, and the packages
-in one rsync pass so a client never sees an index that references a package
-or signature that has not landed yet. Exclude
+(`peacock.db.tar.zst` or `APKINDEX.tar.gz`), its signature, the packages, and
+the repo public key in one rsync pass so a client never sees an index that
+references a package or signature that has not landed yet. The key filename
+must match the blueprint's `key_name` (Alpine: `peacock-native.rsa.pub`); the
+producer's `--key-name` makes the package and index signatures agree with it.
+Exclude
 `*.old` (repo-add backups). `repo-add` replaces an entry for the same version
 but keeps older versions; prune them in the publish step if the channel
 should not retain rollback artifacts.
@@ -274,6 +281,12 @@ should not retain rollback artifacts.
       provisioned the signed local repo and public key, installed the theme
       into the Alpine test root, and removed the temporary repository line.
       The `base` group stays empty so a console flavor does not pull SDDM/Qt.
+- [x] Genmirror Alpine deployment (2026-11-29): `native/alpine/stable/aarch64/`
+      serves the signed `APKINDEX.tar.gz`, the `peacock-sddm-theme` `.apk`
+      (signed as `peacock-native.rsa.pub`), and that public key. Both Alpine
+      blueprints pin its SHA-256; `peacock-oobe` 0.2.3 is indexed and signed
+      in `stable/aarch64/`. `apk add` from the channel-root URL was verified
+      with only the published key trusted.
 - [x] On-device Alpine consumer (2026-11-28): the signed `install.toml` and
       `configure.toml` carry a `[native]` table (`repo_base`, `channel`,
       `key_name`, `key_sha256`); the runner exports it as `BP_NATIVE_*`, and

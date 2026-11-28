@@ -10,7 +10,13 @@
 #   ./tools/build-native-alpine.sh --spec native/alpine/<pkg>.toml \
 #       --chroot "$HOME/.local/var/peacock/build-chroot/alpine/aarch64" \
 #       --out out/native/alpine [--sign-key <rsa-key>] \
+#       [--key-name <published-pubkey>] \
 #       --repo out/native/alpine/stable/aarch64
+#
+# --key-name is the public-key filename the device installs under
+# /etc/apk/keys/ (for example peacock-native.rsa.pub). Package and index
+# signatures embed this name; it defaults to <sign-key>.pub. Publish the
+# repo's public key under the same name.
 #
 # Pass the channel's <arch>/ payload directory (for example
 # out/native/alpine/stable/aarch64) as --repo to produce a tree that
@@ -23,7 +29,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SPEC="" CHROOT="" OUT="" SIGN_KEY="" REPO_DIR=""
+SPEC="" CHROOT="" OUT="" SIGN_KEY="" KEY_NAME="" REPO_DIR=""
 
 die() { printf 'build-native-alpine: %s\n' "$*" >&2; exit 1; }
 
@@ -33,8 +39,9 @@ while [ $# -gt 0 ]; do
 		--chroot)   CHROOT="$2"; shift 2 ;;
 		--out)      OUT="$2"; shift 2 ;;
 		--sign-key) SIGN_KEY="$2"; shift 2 ;;
+		--key-name) KEY_NAME="$2"; shift 2 ;;
 		--repo)     REPO_DIR="$2"; shift 2 ;;
-		-h|--help)  sed -n '2,22p' "${BASH_SOURCE[0]}"; exit 0 ;;
+		-h|--help)  sed -n '2,27p' "${BASH_SOURCE[0]}"; exit 0 ;;
 		*)          die "unknown arg: $1" ;;
 	esac
 done
@@ -57,6 +64,14 @@ if [ -n "$SIGN_KEY" ]; then
 	[ -f "$SIGN_KEY.pub" ] || die "signing public key not found: $SIGN_KEY.pub"
 	SIGN_KEY="$(cd "$(dirname "$SIGN_KEY")" && pwd)/$(basename "$SIGN_KEY")"
 fi
+if [ -n "$KEY_NAME" ]; then
+	[ -n "$SIGN_KEY" ] || die "--key-name requires --sign-key"
+	case "$KEY_NAME" in
+		*/*|"") die "--key-name must be a bare filename" ;;
+		*.pub)  ;;
+		*)      die "--key-name must end in .pub (apk's key filename)" ;;
+	esac
+fi
 
 command -v python3 >/dev/null || die "python3 is required to read the spec"
 [ -x "$CHROOT/usr/bin/abuild" ] || die "chroot has no abuild (install alpine-sdk)"
@@ -69,13 +84,14 @@ REPO_ARCH="$(sudo chroot "$CHROOT" /sbin/apk index --print-arch 2>/dev/null || t
 [ -n "$REPO_ARCH" ] || die "could not determine the chroot's apk architecture"
 
 TMP="$(mktemp -d)"
-BUILD_DIR="" MOUNTS=() KEY_IN_CHROOT="" KEY_CONF="" PUB_KEY_NAME="" PUB_INSTALLED=0
+BUILD_DIR="" MOUNTS=() KEY_IN_CHROOT="" KEY_CONF="" PUB_IN_CHROOT="" PUB_KEY_NAME="" PUB_INSTALLED=0
 cleanup() {
 	for m in "${MOUNTS[@]}"; do
 		sudo umount "$m" 2>/dev/null || true
 	done
 	if [ -n "$KEY_IN_CHROOT" ]; then
-		sudo rm -f "$CHROOT$KEY_IN_CHROOT" "$CHROOT$KEY_IN_CHROOT.pub" "$CHROOT$KEY_CONF" 2>/dev/null || true
+		sudo rm -f "$CHROOT$KEY_IN_CHROOT" "$CHROOT$KEY_IN_CHROOT.pub" \
+			"$CHROOT$PUB_IN_CHROOT" "$CHROOT$KEY_CONF" 2>/dev/null || true
 	fi
 	if [ "$PUB_INSTALLED" = 1 ] && [ -n "$PUB_KEY_NAME" ]; then
 		sudo rm -f "$CHROOT/etc/apk/keys/$PUB_KEY_NAME" 2>/dev/null || true
@@ -231,11 +247,13 @@ sudo install -m644 "$PORT_DIR/build.sh" "$BUILD_DIR/build.sh"
 if [ -n "$SIGN_KEY" ]; then
 	KEY_IN_CHROOT="/build/peacock-native/keys/$(basename "$SIGN_KEY")"
 	KEY_CONF="/build/peacock-native/abuild.conf"
-	PUB_KEY_NAME="$(basename "$SIGN_KEY").pub"
+	PUB_KEY_NAME="${KEY_NAME:-$(basename "$SIGN_KEY").pub}"
+	PUB_IN_CHROOT="/build/peacock-native/keys/$PUB_KEY_NAME"
 	sudo mkdir -p "$CHROOT/build/peacock-native/keys"
 	sudo install -m600 "$SIGN_KEY" "$CHROOT$KEY_IN_CHROOT"
-	sudo install -m644 "$SIGN_KEY.pub" "$CHROOT$KEY_IN_CHROOT.pub"
-	printf 'PACKAGER_PRIVKEY="%s"\n' "$KEY_IN_CHROOT" | sudo tee "$CHROOT$KEY_CONF" >/dev/null
+	sudo install -m644 "$SIGN_KEY.pub" "$CHROOT$PUB_IN_CHROOT"
+	printf 'PACKAGER_PRIVKEY="%s"\nPACKAGER_PUBKEY="%s"\n' \
+		"$KEY_IN_CHROOT" "$PUB_IN_CHROOT" | sudo tee "$CHROOT$KEY_CONF" >/dev/null
 	sudo chmod 644 "$CHROOT$KEY_CONF"
 	sudo chown -R "$BUILD_UID:$BUILD_GID" "$CHROOT/build/peacock-native/keys"
 	if [ -e "$CHROOT/etc/apk/keys/$PUB_KEY_NAME" ]; then
@@ -294,29 +312,30 @@ set -e
 dir="$1"
 key="$2"
 arch="$3"
+keyname="$4"
 cd "$dir"
 set -- *.apk
 [ -e "$1" ] || { echo "no .apk files to index" >&2; exit 1; }
 apk index --rewrite-arch "$arch" -o APKINDEX.tar.gz "$@"
 if [ -n "$key" ]; then
-	abuild-sign -k "$key" APKINDEX.tar.gz
+	abuild-sign -k "$key" -p "$keyname" APKINDEX.tar.gz
 fi
 EOS
 	sudo install -m755 "$TMP/index.sh" "$STAGE/index.sh"
 	sudo chown -R "$BUILD_UID:$BUILD_GID" "$STAGE"
 	sudo chroot "$CHROOT" /bin/su - build -c \
-		"cd '$STAGE_REL' && ./index.sh '$STAGE_REL' '$KEY_IN_CHROOT' '$REPO_ARCH'"
+		"cd '$STAGE_REL' && ./index.sh '$STAGE_REL' '$KEY_IN_CHROOT' '$REPO_ARCH' '$PUB_KEY_NAME'"
 
 	sudo cp -f "$STAGE/APKINDEX.tar.gz" "$REPO_DIR/APKINDEX.tar.gz"
 	if [ -n "$SIGN_KEY" ]; then
-		sudo cp -f "$SIGN_KEY.pub" "$REPO_DIR/$(basename "$SIGN_KEY").pub"
+		sudo cp -f "$SIGN_KEY.pub" "$REPO_DIR/$PUB_KEY_NAME"
 	fi
 	if [ "$REPO_DIR" != "$OUT" ]; then
 		sudo cp -f "$OUT/$BASE" "$REPO_DIR/$BASE"
 	fi
 	sudo chown "$(id -u):$(id -g)" "$REPO_DIR/APKINDEX.tar.gz" "$REPO_DIR/$BASE"
 	if [ -n "$SIGN_KEY" ]; then
-		sudo chown "$(id -u):$(id -g)" "$REPO_DIR/$(basename "$SIGN_KEY").pub"
+		sudo chown "$(id -u):$(id -g)" "$REPO_DIR/$PUB_KEY_NAME"
 	fi
 	echo "build-native-alpine: repo -> $REPO_DIR/APKINDEX.tar.gz"
 fi
