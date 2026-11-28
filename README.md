@@ -8,8 +8,9 @@ flavor marker lives here as a `package.toml` under `base/`, `device/`, or
 the feather package manager (`ftr`) installs them on-device; PRP's
 `prp-install` drives the same flow to install the base and the selected
 flavor. Flavor-native L2 packages live under `native/` and are built for the
-flavor's own package manager by `tools/build-native-arch.sh` (Arch) and
-`tools/build-native-alpine.sh` (Alpine).
+flavor's own package manager in that distro's CI by
+`tools/build-native-arch.sh` (Arch) and `tools/build-native-alpine.sh`
+(Alpine); genmirror only hosts the signed output.
 
 This repo is **manifests + declarative blueprints** — no Go, no C. Build logic
 lives in `PeacockProject/Peacock`; on-device install logic in

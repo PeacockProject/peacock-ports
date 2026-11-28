@@ -6,6 +6,11 @@ responsible for the L1 base and for additive overlay files.
 
 This is Lane 1 of the L2 plan (`STALE-READMES.md` §B).
 
+Production packages are built and signed by each distro's CI using that
+format's producer. genmirror only stores and serves the resulting per-distro
+folders; it does not build or sign packages. Running a producer locally is for
+PoC and verification.
+
 ## Published layout
 
 ```
@@ -79,6 +84,10 @@ calls them `noarch`. Alpine specs must also name a `license`.
 
 ## Build
 
+The commands below are the same entry points each distro's CI uses. Running
+them locally is for PoC and verification; production builds and signatures
+belong in the distro CI, not on genmirror or a developer machine.
+
 Arch:
 
 ```sh
@@ -95,7 +104,7 @@ Alpine:
   --spec native/alpine/peacock-sddm-theme-peacock-phone.toml \
   --chroot "$HOME/.local/var/peacock/build-chroot/alpine/aarch64" \
   --out out/native/alpine/aarch64 \
-  --sign-key /path/to/abuild.rsa \
+  --sign-key /path/to/ci-signing-key.rsa \
   --repo out/native/alpine/aarch64/stable/aarch64
 ```
 
@@ -111,6 +120,9 @@ copies the resulting package to `--out`.
   an abuild RSA key (with `<key>.pub` beside it); the matching public key is
   installed into the chroot and copied into the repo.
 
+In CI, `--sign-key` points at the key provisioned by that distro's CI. Private
+signing keys stay in CI and are never stored on genmirror.
+
 Alpine indexes are per-architecture. `apk` appends `/<arch>/` to the repo URL
 when fetching, so the producer runs `apk index --rewrite-arch <arch>`: even a
 `noarch` package is indexed as `A:aarch64`, matching Alpine's own repos. A
@@ -125,23 +137,25 @@ the build runs. `out/` is gitignored.
 
 ## Publish
 
-Upload the repo directory to
-`genmirror.peacockos.org/native/<flavor>/<arch>/<channel>/`. For Alpine, the
-repo directory is the channel's `<arch>/` payload directory, not the channel
-root. Keep the index (`peacock.db.tar.zst` or `APKINDEX.tar.gz`), its
-signature, and the packages in one rsync pass so a client never sees an index
-that references a package or signature that has not landed yet. Exclude
+Each distro's CI uploads the signed repo directory to
+`genmirror.peacockos.org/native/<flavor>/<arch>/<channel>/`; genmirror only
+stores and serves it. For Alpine, the repo directory is the channel's
+`<arch>/` payload directory, not the channel root. Keep the index
+(`peacock.db.tar.zst` or `APKINDEX.tar.gz`), its signature, and the packages
+in one rsync pass so a client never sees an index that references a package
+or signature that has not landed yet. Exclude
 `*.old` (repo-add backups). `repo-add` replaces an entry for the same version
 but keeps older versions; prune them in the publish step if the channel
 should not retain rollback artifacts.
 
 ## Status
 
-- [x] Arch PoC: `peacock-sddm-theme-peacock-phone` built and installed from a
-      pacman repo into a throwaway root.
-- [x] Alpine PoC: the same theme built as `1.0.6-r1` (`noarch`) with `abuild`,
-      signed, indexed, and installed with `apk add` from a signed local repo
-      into a throwaway Alpine 3.24 aarch64 root.
+- [x] Arch local PoC: `peacock-sddm-theme-peacock-phone` built and installed
+      from a locally signed pacman repo into a throwaway root.
+- [x] Alpine local PoC: the same theme built as `1.0.6-r1` (`noarch`) with
+      `abuild`, signed with a throwaway key, indexed, and installed with
+      `apk add` from a signed local repo into a throwaway Alpine 3.24 aarch64
+      root.
 - [ ] Native display-fix packages. Assumption for now: OpenRC, with Alpine as
       the first OpenRC target; Arch stays limited to init-agnostic assets.
       The existing device glue is not a mechanical repack — it replaces
@@ -149,4 +163,5 @@ should not retain rollback artifacts.
       conflicts are recorded in `STALE-READMES.md` §B Lane 1; implementation
       is deferred.
 - [ ] Debian/RPM/xbps producers.
-- [ ] CI matrix (flavor × arch).
+- [ ] Distro CI matrix (flavor × arch) that builds and signs each format;
+      genmirror only hosts the signed repos.
