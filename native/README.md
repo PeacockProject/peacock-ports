@@ -149,18 +149,18 @@ Per distro:
 
 | Flavor | Repo config | Key | Install | Status |
 | --- | --- | --- | --- | --- |
-| Alpine | `/etc/apk/repositories` | `/etc/apk/keys/` | `apk add` | implemented |
+| Alpine | `/etc/apk/repositories` | `/etc/apk/keys/` | `apk add` | implemented + deployed |
 | Debian | `/etc/apt/sources.list.d/peacock.list` with `signed-by=` | `/etc/apt/keyrings/` | `apt-get update && apt-get install` | producer + stage pending |
-| Arch | `[peacock]` in `/etc/pacman.conf` | pacman key trust | `pacman -Sy --needed` | producer + stage pending |
+| Arch | `[peacock]` in `/etc/pacman.conf` | pacman key trust | `pacman -Sy --needed` | producer implemented; on-device stage pending |
 
 `tools/install-native-packages.sh` implements the same repo/key/install
 mechanics for a host-side staged root (build-time verification and local
 testing). It is not the on-device path, and `tools/pack-flavor-base.sh` no
 longer bakes native packages into the `flavor-<name>-base` feather.
 
-Today only Alpine has a producer, a non-empty selection, and an on-device
-stage. Debian and Arch keep their selections empty until their producers and
-stages land.
+Today Alpine is the only flavor with a non-empty selection and an on-device
+stage. Arch has a producer and local PoC but keeps its selection empty until
+its on-device stage lands; Debian's producer and stage are still pending.
 
 ## Source of truth
 
