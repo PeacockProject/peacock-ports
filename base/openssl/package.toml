@@ -12,5 +12,5 @@ source = "https://github.com/openssl/openssl/releases/download/openssl-3.6.1/ope
 checksum = ""
 type = "raw"
 # openssl's ./Configure is its own perl-driven configurator, not autotools, so
-# this is a raw port. ./build.sh moves the legacy logic verbatim, with the
-# stage prefix repointed to $pkgdir (the artifact).
+# this is a raw port. ./build.sh configures /usr + /etc/ssl and installs into
+# $pkgdir via DESTDIR.

@@ -24,7 +24,8 @@ supervise_daemon_args="--stdout /var/log/sddm.log --stderr /var/log/sddm.log"
 
 wait_for_graphical_seat() {
     command -v busctl >/dev/null 2>&1 || return 0
-    checkpath -f -m 0644 /var/log/sddm-preflight.log
+    checkpath -d -m 0755 /var/log/peacock
+    checkpath -f -m 0644 /var/log/peacock/sddm-preflight.log
 
     tries=0
     v="false"
@@ -34,7 +35,7 @@ wait_for_graphical_seat() {
         sleep 1
         tries=$((tries + 1))
     done
-    echo "preflight can_graphical=$v wait_s=$tries" >> /var/log/sddm-preflight.log
+    echo "preflight can_graphical=$v wait_s=$tries" >> /var/log/peacock/sddm-preflight.log
 
     if [ "$v" != "true" ] && [ -x /etc/init.d/elogind ]; then
         rc-service elogind restart >/dev/null 2>&1 || true
@@ -45,7 +46,7 @@ wait_for_graphical_seat() {
             sleep 1
             tries=$((tries + 1))
         done
-        echo "preflight after_elogind can_graphical=$v wait_s=$tries" >> /var/log/sddm-preflight.log
+        echo "preflight after_elogind can_graphical=$v wait_s=$tries" >> /var/log/peacock/sddm-preflight.log
     fi
     return 0
 }

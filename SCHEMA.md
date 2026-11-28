@@ -62,9 +62,9 @@ runtime = "compat-android-atl"  # binary runs through the Android Translation La
 
 ## `[install]` — NEW
 
-Describes where the staged tree lands on the installed system. The builder
-already produces a `stage/` directory; `[install]` is how feather knows which
-install root that stage tree belongs to in the Peacock base layer.
+Describes where the staged tree lands on the installed system. `package()`
+populates `$pkgdir`, a stage tree that mirrors the install root; `[install]`
+tells feather which root that tree belongs to in the Peacock base layer.
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
@@ -76,7 +76,7 @@ install root that stage tree belongs to in the Peacock base layer.
 
 | `layout` | Default `prefix` | Owner | Notes |
 |---|---|---|---|
-| `"system"` | `/usr` | feather — Peacock base layer | Files land in the base rootfs at `/usr` (or `<root>/usr` with `ftr --root`). Most base/device ports use this, including platform packages that used to live under `/peacock`. Builder still produces `stage/usr/...`. |
+| `"system"` | `/` | feather — Peacock base layer | The stage tree is a full root tree (`usr/`, `etc/`, `boot/`, ...), overlaid directly at `/` (or `<root>/` with `ftr --root`). Most base/device ports use this, including platform packages that used to live under `/peacock`. |
 | `"app"` | `/apps/<name>` | feather | Per-app overlay prefix. `<name>` is `[package].name`. App carries its own `bin/`, `lib/`, `share/`, `manifest.toml`. |
 | `"compat"` | `/compat/<runtime>` | feather | Compat-runtime rootfs contents (glibc, debian, atl, ...). `<runtime>` is the value of `[package].runtime` minus the `compat-` prefix. |
 | `"meta"` | none | feather | Metapackage: no `files/` tree; only `depends` and hooks. Used by `peacock-base`, `init-*`, and `flavor-*`. |
@@ -94,7 +94,7 @@ provides = ["sh"]
 
 [install]
 layout = "system"
-# prefix defaults to "/usr"
+# prefix defaults to "/" (the stage is a full root tree)
 
 [build]
 # ... unchanged
@@ -309,11 +309,12 @@ build_deps = ["gcc", "make", "bison", "ncurses", "awk", "grep", "sed"]
 
 Things to notice:
 
-- `[install].prefix` is omitted; it defaults to `/usr` for
-  `layout = "system"`.
-- `type = "autotools"` drives `configure → make → make install` into
-  `$pkgdir/usr/...`, matching the default prefix. The port's `build.sh`
-  overrides only `package()` to add `/usr/bin/sh`.
+- `[install].prefix` is omitted; for `layout = "system"` the install root is
+  `/`, so the stage tree is a full root tree (`$pkgdir/usr/...`,
+  `$pkgdir/etc/...`, ...) and feather overlays it at `/`.
+- `type = "autotools"` drives `configure → make → make install` with
+  `--prefix=/usr` and `DESTDIR=$pkgdir`, matching the `/usr` configure prefix.
+  The port's `build.sh` overrides only `package()` to add `/usr/bin/sh`.
 - The legacy `[package].provides = ["sh"]` array shorthand is preserved —
   equivalent to a top-level `[provides]\n sh = "*"`.
 

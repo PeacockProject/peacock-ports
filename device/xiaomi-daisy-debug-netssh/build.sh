@@ -9,7 +9,7 @@ prepare() { :; }
 package() {
 
 mkdir -p \
-    "$pkgdir/usr/local/sbin" \
+    "$pkgdir/usr/bin" \
     "$pkgdir/etc/init.d" \
     "$pkgdir/etc/runlevels/boot" \
     "$pkgdir/etc/runlevels/default" \
@@ -39,7 +39,7 @@ PERMIT_EMPTY_PASSWORDS="yes"
 ALLOW_EMPTY_ROOT_PASSWORD="1"
 CFG
 
-cat > "$pkgdir/usr/local/sbin/peacock-debug-rndis-up" <<'EOF_RNDIS_UP'
+cat > "$pkgdir/usr/bin/peacock-debug-rndis-up" <<'EOF_RNDIS_UP'
 #!/bin/sh
 set -eu
 
@@ -54,8 +54,8 @@ USB_ID_PRODUCT_RNDIS="${USB_ID_PRODUCT_RNDIS:-6863}"
 USB_GADGET_PATH="${USB_GADGET_PATH:-}"
 USB_UDC_NAME="${USB_UDC_NAME:-}"
 
-logf="/var/log/peacock-debug-rndis.log"
-mkdir -p /var/log /run /tmp /dev/socket
+logf="/var/log/peacock/debug-rndis.log"
+mkdir -p /var/log/peacock /run /tmp /dev/socket
 
 try_modprobe() {
     command -v modprobe >/dev/null 2>&1 || return 0
@@ -211,10 +211,10 @@ echo "rndis: if=$net_if ip=$RNDIS_ADDR" >> "$logf"
 udhcpd_bin=""
 if command -v udhcpd >/dev/null 2>&1; then
     udhcpd_bin="$(command -v udhcpd)"
-elif [ -x /usr/local/sbin/peacock-busybox ] && /usr/local/sbin/peacock-busybox --list 2>/dev/null | grep -qx udhcpd; then
-    udhcpd_bin="/usr/local/sbin/peacock-busybox udhcpd"
-elif [ -x /usr/local/sbin/busybox ] && /usr/local/sbin/busybox --list 2>/dev/null | grep -qx udhcpd; then
-    udhcpd_bin="/usr/local/sbin/busybox udhcpd"
+elif [ -x /usr/bin/peacock-busybox ] && /usr/bin/peacock-busybox --list 2>/dev/null | grep -qx udhcpd; then
+    udhcpd_bin="/usr/bin/peacock-busybox udhcpd"
+elif [ -x /usr/bin/busybox ] && /usr/bin/busybox --list 2>/dev/null | grep -qx udhcpd; then
+    udhcpd_bin="/usr/bin/busybox udhcpd"
 elif command -v busybox >/dev/null 2>&1 && busybox --list 2>/dev/null | grep -qx udhcpd; then
     udhcpd_bin="$(command -v busybox) udhcpd"
 fi
@@ -250,7 +250,7 @@ fi
 exit 0
 EOF_RNDIS_UP
 
-cat > "$pkgdir/usr/local/sbin/peacock-debug-rndis-down" <<'EOF_RNDIS_DOWN'
+cat > "$pkgdir/usr/bin/peacock-debug-rndis-down" <<'EOF_RNDIS_DOWN'
 #!/bin/sh
 set -eu
 
@@ -273,13 +273,13 @@ fi
 exit 0
 EOF_RNDIS_DOWN
 
-chmod 0755 "$pkgdir/usr/local/sbin/peacock-debug-rndis-up" "$pkgdir/usr/local/sbin/peacock-debug-rndis-down"
+chmod 0755 "$pkgdir/usr/bin/peacock-debug-rndis-up" "$pkgdir/usr/bin/peacock-debug-rndis-down"
 
 cat > "$pkgdir/etc/init.d/peacock-debug-rndis" <<'EOF_RNDIS_SVC'
 #!/sbin/openrc-run
 description="Peacock debug USB RNDIS network (daisy)"
 
-command="/usr/local/sbin/peacock-debug-rndis-up"
+command="/usr/bin/peacock-debug-rndis-up"
 
 start() {
     ebegin "Configuring debug USB RNDIS"
@@ -289,7 +289,7 @@ start() {
 
 stop() {
     ebegin "Stopping debug USB RNDIS"
-    /usr/local/sbin/peacock-debug-rndis-down >/dev/null 2>&1
+    /usr/bin/peacock-debug-rndis-down >/dev/null 2>&1
     eend 0
 }
 
@@ -300,7 +300,7 @@ depend() {
 }
 EOF_RNDIS_SVC
 
-cat > "$pkgdir/usr/local/sbin/peacock-debug-sshd-prepare" <<'EOF_SSH_PREP'
+cat > "$pkgdir/usr/bin/peacock-debug-sshd-prepare" <<'EOF_SSH_PREP'
 #!/bin/sh
 set -eu
 
@@ -313,7 +313,7 @@ PASSWORD_AUTH="${PASSWORD_AUTH:-yes}"
 PERMIT_EMPTY_PASSWORDS="${PERMIT_EMPTY_PASSWORDS:-yes}"
 ALLOW_EMPTY_ROOT_PASSWORD="${ALLOW_EMPTY_ROOT_PASSWORD:-1}"
 
-mkdir -p /run/sshd /var/log /etc/ssh
+mkdir -p /run/sshd /var/log/peacock /etc/ssh
 chmod 0755 /run/sshd
 mkdir -p /etc/dropbear
 
@@ -373,9 +373,9 @@ CFG
 exit 0
 EOF_SSH_PREP
 
-chmod 0755 "$pkgdir/usr/local/sbin/peacock-debug-sshd-prepare"
+chmod 0755 "$pkgdir/usr/bin/peacock-debug-sshd-prepare"
 
-cat > "$pkgdir/usr/local/sbin/peacock-debug-sshd" <<'EOF_SSHD_WRAPPER'
+cat > "$pkgdir/usr/bin/peacock-debug-sshd" <<'EOF_SSHD_WRAPPER'
 #!/bin/sh
 set -eu
 
@@ -389,10 +389,10 @@ if [ -x /usr/bin/dropbear ]; then
     exec /usr/bin/dropbear -F -p "$SSHD_PORT" -R -P /run/peacock-debug-sshd.pid -B "$@"
 fi
 if [ -x /usr/bin/sshd ]; then
-    exec /usr/bin/sshd -D -f /etc/ssh/sshd_config_peacock_debug -E /var/log/peacock-debug-sshd.log "$@"
+    exec /usr/bin/sshd -D -f /etc/ssh/sshd_config_peacock_debug -E /var/log/peacock/debug-sshd.log "$@"
 fi
 if [ -x /usr/sbin/sshd ]; then
-    exec /usr/sbin/sshd -D -f /etc/ssh/sshd_config_peacock_debug -E /var/log/peacock-debug-sshd.log "$@"
+    exec /usr/sbin/sshd -D -f /etc/ssh/sshd_config_peacock_debug -E /var/log/peacock/debug-sshd.log "$@"
 fi
 
 echo "peacock-debug-sshd: no ssh daemon binary found (sshd/dropbear)" >&2
@@ -406,13 +406,13 @@ description="Peacock debug SSH daemon"
 [ -f /etc/peacock/debug-ssh.conf ] && . /etc/peacock/debug-ssh.conf || true
 SSHD_PORT="${SSHD_PORT:-22}"
 
-command="/usr/local/sbin/peacock-debug-sshd"
+command="/usr/bin/peacock-debug-sshd"
 command_args=""
 command_background="yes"
 pidfile="/run/peacock-debug-sshd.pid"
 
 start_pre() {
-    /usr/local/sbin/peacock-debug-sshd-prepare
+    /usr/bin/peacock-debug-sshd-prepare
     # Force debug daemon ownership of the SSH port.
     killall sshd >/dev/null 2>&1 || true
     killall dropbear >/dev/null 2>&1 || true
@@ -426,12 +426,13 @@ depend() {
 }
 EOF_SSHD_SVC
 
-chmod 0755 "$pkgdir/usr/local/sbin/peacock-debug-sshd"
-# Ship a fallback busybox + udhcpd applet shim in case target rootfs doesn't include DHCP server.
+chmod 0755 "$pkgdir/usr/bin/peacock-debug-sshd"
+# Ship a fallback busybox under a Peacock-specific name so it does not
+# overwrite the base /usr/bin/busybox. The RNDIS script invokes the udhcpd
+# applet as "/usr/bin/peacock-busybox udhcpd".
 if command -v busybox >/dev/null 2>&1; then
-    cp "$(command -v busybox)" "$pkgdir/usr/local/sbin/busybox"
-    chmod 0755 "$pkgdir/usr/local/sbin/busybox"
-    ln -sf busybox "$pkgdir/usr/local/sbin/udhcpd"
+    cp "$(command -v busybox)" "$pkgdir/usr/bin/peacock-busybox"
+    chmod 0755 "$pkgdir/usr/bin/peacock-busybox"
 fi
 chmod 0755 "$pkgdir/etc/init.d/peacock-debug-rndis" "$pkgdir/etc/init.d/peacock-debug-sshd"
 ln -sf /etc/init.d/peacock-debug-rndis "$pkgdir/etc/runlevels/boot/peacock-debug-rndis"

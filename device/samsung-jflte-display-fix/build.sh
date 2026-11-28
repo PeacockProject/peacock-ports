@@ -6,7 +6,7 @@
 prepare() { :; }
 
 package() {
-  mkdir -p "$pkgdir/etc/init.d" "$pkgdir/etc/runlevels/boot" "$pkgdir/usr/local/sbin" "$pkgdir/etc/conf.d"
+  mkdir -p "$pkgdir/etc/init.d" "$pkgdir/etc/runlevels/boot" "$pkgdir/usr/bin" "$pkgdir/etc/conf.d"
 
   cat > "$pkgdir/etc/conf.d/cgroups" <<'EOF'
 # jflte kernel is cgroup v1-only; OpenRC defaults to unified (v2),
@@ -14,7 +14,7 @@ package() {
 rc_cgroup_mode="legacy"
 EOF
 
-  cat > "$pkgdir/usr/local/sbin/peacock-sddm-powerctl" <<'EOF'
+  cat > "$pkgdir/usr/bin/peacock-sddm-powerctl" <<'EOF'
 #!/bin/sh
 set -eu
 
@@ -47,7 +47,7 @@ case "$action" in
 esac
 EOF
 
-  chmod 0755 "$pkgdir/usr/local/sbin/peacock-sddm-powerctl"
+  chmod 0755 "$pkgdir/usr/bin/peacock-sddm-powerctl"
 
   cat > "$pkgdir/etc/init.d/samsung-jflte-display-fix" <<'EOF'
 #!/sbin/openrc-run
@@ -60,8 +60,8 @@ depend() {
 }
 
 start() {
-    checkpath -d -m 0755 /var/log
-    LOG_FILE="/var/log/samsung-jflte-display-fix.log"
+    checkpath -d -m 0755 /var/log/peacock
+    LOG_FILE="/var/log/peacock/samsung-jflte-display-fix.log"
     {
         echo "=== samsung-jflte-display-fix start ==="
         date -u '+utc=%Y-%m-%dT%H:%M:%SZ'
@@ -239,8 +239,8 @@ CFG
 MinimumVT=2
 DisplayServer=x11
 InputMethod=
-RebootCommand=/usr/local/sbin/peacock-sddm-powerctl reboot
-HaltCommand=/usr/local/sbin/peacock-sddm-powerctl poweroff
+RebootCommand=/usr/bin/peacock-sddm-powerctl reboot
+HaltCommand=/usr/bin/peacock-sddm-powerctl poweroff
 GreeterEnvironment=QT_QUICK_BACKEND=software,QSG_RHI_BACKEND=software,QT_XCB_NO_XI2=1,QT_OPENGL=software,LIBGL_ALWAYS_SOFTWARE=1
 
 [Theme]
@@ -706,8 +706,8 @@ depend() {
 }
 
 start() {
-    checkpath -d -m 0755 /var/log
-    LOG_FILE="/var/log/sddm-logind-wait.log"
+    checkpath -d -m 0755 /var/log/peacock
+    LOG_FILE="/var/log/peacock/sddm-logind-wait.log"
     echo "=== sddm-logind-wait start ===" >> "$LOG_FILE" 2>&1
 
     has_login1() {

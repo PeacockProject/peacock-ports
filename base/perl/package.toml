@@ -11,5 +11,5 @@ layout = "system"
 source = "https://www.cpan.org/src/5.0/perl-5.42.0.tar.xz"
 checksum = ""
 type = "raw"
-# perl's ./Configure is not autotools; ./build.sh moves the legacy script
-# verbatim (Configure -> make -> DESTDIR install -> usr/local relocation).
+# perl's ./Configure is not autotools; ./build.sh configures with
+# -Dprefix=/usr, then installs into $pkgdir via DESTDIR.

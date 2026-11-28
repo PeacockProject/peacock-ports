@@ -5,7 +5,7 @@
 # wrapper files into $pkgdir.
 
 build() {
-  mkdir -p "$pkgdir/usr/local/bin"
+  mkdir -p "$pkgdir/usr/bin"
 
   # ── fbpan: FBIOPAN_DISPLAY trigger ────────────────────────────────────
   # MTKFB in DECOUPLE mode stops reading the framebuffer.  FBIOPAN_DISPLAY
@@ -35,13 +35,13 @@ int main() {
     return 0;
 }
 FBPAN
-  ${CROSS_COMPILE}gcc -static -o "$pkgdir/usr/local/bin/fbpan" /tmp/fbpan.c
-  chmod 0755 "$pkgdir/usr/local/bin/fbpan"
+  ${CROSS_COMPILE}gcc -static -o "$pkgdir/usr/bin/fbpan" /tmp/fbpan.c
+  chmod 0755 "$pkgdir/usr/bin/fbpan"
 }
 
 package() {
   mkdir -p "$pkgdir/etc/init.d" "$pkgdir/etc/runlevels/boot" "$pkgdir/etc/runlevels/default"
-  mkdir -p "$pkgdir/usr/local/sbin" "$pkgdir/usr/local/bin" "$pkgdir/etc/conf.d"
+  mkdir -p "$pkgdir/usr/bin" "$pkgdir/etc/conf.d"
   mkdir -p "$pkgdir/etc/udev/rules.d" "$pkgdir/etc/X11/xorg.conf.d" "$pkgdir/etc/sddm.conf.d"
   mkdir -p "$pkgdir/etc/xdg/xfce4/xfconf/xfce-perchannel-xml"
 
@@ -127,7 +127,7 @@ EOF
   # VT_WAITACTIVE hangs forever when Xorg tries to activate VT2.
   # This wrapper rewrites vtN → vt1 and adds -novtswitch so Xorg stays
   # on the already-active VT1 instead of blocking.
-  cat > "$pkgdir/usr/local/bin/Xorg-vt1" <<'EOF'
+  cat > "$pkgdir/usr/bin/Xorg-vt1" <<'EOF'
 #!/bin/sh
 # Force Xorg to use VT1 — VT switching is broken without working fbcon
 args=""
@@ -139,7 +139,7 @@ for arg in "$@"; do
 done
 exec /usr/lib/Xorg -novtswitch $args
 EOF
-  chmod 0755 "$pkgdir/usr/local/bin/Xorg-vt1"
+  chmod 0755 "$pkgdir/usr/bin/Xorg-vt1"
 
   # ── SDDM config ────────────────────────────────────────────────────────────
   # MinimumVT=1 because tty2+ may not be accessible on this device.
@@ -150,21 +150,21 @@ EOF
 MinimumVT=1
 DisplayServer=x11
 InputMethod=
-RebootCommand=/usr/local/sbin/peacock-sddm-powerctl reboot
-HaltCommand=/usr/local/sbin/peacock-sddm-powerctl poweroff
+RebootCommand=/usr/bin/peacock-sddm-powerctl reboot
+HaltCommand=/usr/bin/peacock-sddm-powerctl poweroff
 GreeterEnvironment=QT_QUICK_BACKEND=software,QSG_RHI_BACKEND=software,QT_XCB_NO_XI2=1,QT_OPENGL=software,LIBGL_ALWAYS_SOFTWARE=1
 
 [Theme]
 Current=peacock-phone
 
 [X11]
-ServerPath=/usr/local/bin/Xorg-vt1
+ServerPath=/usr/bin/Xorg-vt1
 ServerArguments=-nolisten tcp -noreset -keeptty -verbose 4 -logfile /var/log/Xorg.0.log -extension GLX -extension COMPOSITE -extension DAMAGE -extension MIT-SHM
 EnableHiDPI=false
 EOF
 
   # ── Power-control helper ───────────────────────────────────────────────────
-  cat > "$pkgdir/usr/local/sbin/peacock-sddm-powerctl" <<'EOF'
+  cat > "$pkgdir/usr/bin/peacock-sddm-powerctl" <<'EOF'
 #!/bin/sh
 set -eu
 action="${1:-}"
@@ -188,7 +188,7 @@ case "$action" in
     *)        exit 2 ;;
 esac
 EOF
-  chmod 0755 "$pkgdir/usr/local/sbin/peacock-sddm-powerctl"
+  chmod 0755 "$pkgdir/usr/bin/peacock-sddm-powerctl"
 
   # ── xfwm4: compositing off ─────────────────────────────────────────────────
   # mtkfb fbdev has no OpenGL; xfwm4 compositing crashes without this.
@@ -205,7 +205,7 @@ EOF
 EOF
 
   # ── XFCE session wrapper ───────────────────────────────────────────────────
-  cat > "$pkgdir/usr/local/bin/peacock-startxfce" <<'EOF'
+  cat > "$pkgdir/usr/bin/peacock-startxfce" <<'EOF'
 #!/bin/sh
 set -eu
 uid="$(id -u)"
@@ -254,10 +254,10 @@ fi
 echo "launch=startxfce4" >> "$logf" 2>&1
 exec /usr/bin/startxfce4 >> "$logf" 2>&1
 EOF
-  chmod 0755 "$pkgdir/usr/local/bin/peacock-startxfce"
+  chmod 0755 "$pkgdir/usr/bin/peacock-startxfce"
 
   # ── xfwm4 wrapper (compositor=off, fallback to openbox) ───────────────────
-  cat > "$pkgdir/usr/local/bin/peacock-xfwm4" <<'EOF'
+  cat > "$pkgdir/usr/bin/peacock-xfwm4" <<'EOF'
 #!/bin/sh
 logf="${HOME:-/tmp}/.local/share/sddm/peacock-xfwm4.log"
 mkdir -p "$(dirname "$logf")" 2>/dev/null || true
@@ -271,21 +271,21 @@ done
 [ -x /usr/bin/openbox ] && exec /usr/bin/openbox "$@" >> "$logf" 2>&1
 exit 0
 EOF
-  chmod 0755 "$pkgdir/usr/local/bin/peacock-xfwm4"
+  chmod 0755 "$pkgdir/usr/bin/peacock-xfwm4"
 
   # ── xfdesktop wrapper (disable-wm-check) ──────────────────────────────────
-  cat > "$pkgdir/usr/local/bin/peacock-xfdesktop" <<'EOF'
+  cat > "$pkgdir/usr/bin/peacock-xfdesktop" <<'EOF'
 #!/bin/sh
 exec /usr/bin/xfdesktop --disable-wm-check "$@"
 EOF
-  chmod 0755 "$pkgdir/usr/local/bin/peacock-xfdesktop"
+  chmod 0755 "$pkgdir/usr/bin/peacock-xfdesktop"
 
   # ── xfce4-panel wrapper (disable-wm-check) ────────────────────────────────
-  cat > "$pkgdir/usr/local/bin/peacock-xfce4-panel" <<'EOF'
+  cat > "$pkgdir/usr/bin/peacock-xfce4-panel" <<'EOF'
 #!/bin/sh
 exec /usr/bin/xfce4-panel --disable-wm-check "$@"
 EOF
-  chmod 0755 "$pkgdir/usr/local/bin/peacock-xfce4-panel"
+  chmod 0755 "$pkgdir/usr/bin/peacock-xfce4-panel"
 
   # ── Main display-fix init script ───────────────────────────────────────────
   cat > "$pkgdir/etc/init.d/oppo-a16-display-fix" <<'SCRIPT'
@@ -299,8 +299,8 @@ depend() {
 }
 
 start() {
-    checkpath -d -m 0755 /var/log
-    LOG_FILE="/var/log/oppo-a16-display-fix.log"
+    checkpath -d -m 0755 /var/log/peacock
+    LOG_FILE="/var/log/peacock/oppo-a16-display-fix.log"
     {
         echo "=== oppo-a16-display-fix start ==="
         date -u '+utc=%Y-%m-%dT%H:%M:%SZ'
@@ -343,8 +343,8 @@ start() {
     sleep 1
     echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null
     echo 4095 > /sys/class/leds/lcd-backlight/brightness 2>/dev/null
-    if [ -x /usr/local/bin/fbpan ]; then
-        /usr/local/bin/fbpan >> "$LOG_FILE" 2>&1
+    if [ -x /usr/bin/fbpan ]; then
+        /usr/bin/fbpan >> "$LOG_FILE" 2>&1
     fi
     echo "display wake done" >> "$LOG_FILE" 2>&1
 
@@ -417,7 +417,7 @@ CFG
 
     # Patch .desktop XFCE session entry to use our wrapper.
     if [ -f /usr/share/xsessions/xfce.desktop ]; then
-        sed -i 's|^Exec=.*|Exec=/usr/local/bin/peacock-startxfce|' \
+        sed -i 's|^Exec=.*|Exec=/usr/bin/peacock-startxfce|' \
             /usr/share/xsessions/xfce.desktop || true
     fi
 
@@ -474,7 +474,8 @@ supervise_daemon_args="--stdout /var/log/sddm.log --stderr /var/log/sddm.log"
 
 wait_for_graphical_seat() {
     command -v busctl >/dev/null 2>&1 || return 0
-    checkpath -f -m 0644 /var/log/sddm-preflight.log
+    checkpath -d -m 0755 /var/log/peacock
+    checkpath -f -m 0644 /var/log/peacock/sddm-preflight.log
 
     tries=0
     v="false"
@@ -484,7 +485,7 @@ wait_for_graphical_seat() {
         sleep 1
         tries=$((tries + 1))
     done
-    echo "preflight can_graphical=$v wait_s=$tries" >> /var/log/sddm-preflight.log
+    echo "preflight can_graphical=$v wait_s=$tries" >> /var/log/peacock/sddm-preflight.log
 
     if [ "$v" != "true" ] && [ -x /etc/init.d/elogind ]; then
         rc-service elogind restart >/dev/null 2>&1 || true
@@ -495,7 +496,7 @@ wait_for_graphical_seat() {
             sleep 1
             tries=$((tries + 1))
         done
-        echo "preflight after_elogind_restart can_graphical=$v wait_s=$tries" >> /var/log/sddm-preflight.log
+        echo "preflight after_elogind_restart can_graphical=$v wait_s=$tries" >> /var/log/peacock/sddm-preflight.log
     fi
     return 0
 }

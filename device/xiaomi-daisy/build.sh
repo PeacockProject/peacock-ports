@@ -13,9 +13,9 @@ package() {
       "$pkgdir/etc/runlevels/default" \
       "$pkgdir/usr/local/share/xsessions" \
       "$pkgdir/usr/local/share/wayland-sessions" \
-      "$pkgdir/usr/local/sbin"
+      "$pkgdir/usr/bin"
 
-  cat > "$pkgdir/usr/local/sbin/peacock-daisy-seat-init" <<'EOF'
+  cat > "$pkgdir/usr/bin/peacock-daisy-seat-init" <<'EOF'
 #!/bin/sh
 set -eu
 
@@ -28,13 +28,13 @@ udevadm trigger --action=add >/dev/null 2>&1 || true
 udevadm settle >/dev/null 2>&1 || true
 exit 0
 EOF
-  chmod 0755 "$pkgdir/usr/local/sbin/peacock-daisy-seat-init"
+  chmod 0755 "$pkgdir/usr/bin/peacock-daisy-seat-init"
 
   cat > "$pkgdir/etc/init.d/peacock-daisy-seat-init" <<'EOF'
 #!/sbin/openrc-run
 description="Initialize udev seat devices for sddm on xiaomi-daisy"
 
-command="/usr/local/sbin/peacock-daisy-seat-init"
+command="/usr/bin/peacock-daisy-seat-init"
 
 depend() {
     need localmount devfs

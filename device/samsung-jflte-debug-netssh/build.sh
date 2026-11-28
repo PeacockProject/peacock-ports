@@ -7,7 +7,7 @@ prepare() { :; }
 
 package() {
   mkdir -p \
-      "$pkgdir/usr/local/sbin" \
+      "$pkgdir/usr/bin" \
       "$pkgdir/etc/init.d" \
       "$pkgdir/etc/runlevels/boot" \
       "$pkgdir/etc/runlevels/default" \
@@ -34,7 +34,7 @@ PERMIT_EMPTY_PASSWORDS="yes"
 ALLOW_EMPTY_ROOT_PASSWORD="1"
 CFG
 
-  cat > "$pkgdir/usr/local/sbin/peacock-debug-rndis-up" <<'EOF_RNDIS_UP'
+  cat > "$pkgdir/usr/bin/peacock-debug-rndis-up" <<'EOF_RNDIS_UP'
 #!/bin/sh
 set -eu
 
@@ -47,8 +47,8 @@ RNDIS_DHCP_END="${RNDIS_DHCP_END:-172.16.42.120}"
 USB_ID_VENDOR="${USB_ID_VENDOR:-04E8}"
 USB_ID_PRODUCT_RNDIS="${USB_ID_PRODUCT_RNDIS:-6863}"
 
-logf="/var/log/peacock-debug-rndis.log"
-mkdir -p /var/log /run /tmp
+logf="/var/log/peacock/debug-rndis.log"
+mkdir -p /var/log/peacock /run /tmp
 
 find_usb_base() {
     for p in /sys/class/android_usb/android0 /sys/devices/virtual/android_usb/android0 /sys/devices/virtual/usb_composite/*; do
@@ -162,7 +162,7 @@ fi
 exit 0
 EOF_RNDIS_UP
 
-  cat > "$pkgdir/usr/local/sbin/peacock-debug-rndis-down" <<'EOF_RNDIS_DOWN'
+  cat > "$pkgdir/usr/bin/peacock-debug-rndis-down" <<'EOF_RNDIS_DOWN'
 #!/bin/sh
 set -eu
 
@@ -181,13 +181,13 @@ fi
 exit 0
 EOF_RNDIS_DOWN
 
-  chmod 0755 "$pkgdir/usr/local/sbin/peacock-debug-rndis-up" "$pkgdir/usr/local/sbin/peacock-debug-rndis-down"
+  chmod 0755 "$pkgdir/usr/bin/peacock-debug-rndis-up" "$pkgdir/usr/bin/peacock-debug-rndis-down"
 
   cat > "$pkgdir/etc/init.d/peacock-debug-rndis" <<'EOF_RNDIS_SVC'
 #!/sbin/openrc-run
 description="Peacock debug USB RNDIS network (PRP-style)"
 
-command="/usr/local/sbin/peacock-debug-rndis-up"
+command="/usr/bin/peacock-debug-rndis-up"
 
 start() {
     ebegin "Configuring debug USB RNDIS"
@@ -197,7 +197,7 @@ start() {
 
 stop() {
     ebegin "Stopping debug USB RNDIS"
-    /usr/local/sbin/peacock-debug-rndis-down >/dev/null 2>&1
+    /usr/bin/peacock-debug-rndis-down >/dev/null 2>&1
     eend 0
 }
 
@@ -208,7 +208,7 @@ depend() {
 }
 EOF_RNDIS_SVC
 
-  cat > "$pkgdir/usr/local/sbin/peacock-debug-sshd-prepare" <<'EOF_SSH_PREP'
+  cat > "$pkgdir/usr/bin/peacock-debug-sshd-prepare" <<'EOF_SSH_PREP'
 #!/bin/sh
 set -eu
 
@@ -221,7 +221,7 @@ PASSWORD_AUTH="${PASSWORD_AUTH:-yes}"
 PERMIT_EMPTY_PASSWORDS="${PERMIT_EMPTY_PASSWORDS:-yes}"
 ALLOW_EMPTY_ROOT_PASSWORD="${ALLOW_EMPTY_ROOT_PASSWORD:-1}"
 
-mkdir -p /run/sshd /var/log /etc/ssh
+mkdir -p /run/sshd /var/log/peacock /etc/ssh
 chmod 0755 /run/sshd
 
 # PTY support for interactive shells.
@@ -262,9 +262,9 @@ CFG
 exit 0
 EOF_SSH_PREP
 
-  chmod 0755 "$pkgdir/usr/local/sbin/peacock-debug-sshd-prepare"
+  chmod 0755 "$pkgdir/usr/bin/peacock-debug-sshd-prepare"
 
-  cat > "$pkgdir/usr/local/sbin/peacock-debug-sshd" <<'EOF_SSHD_WRAPPER'
+  cat > "$pkgdir/usr/bin/peacock-debug-sshd" <<'EOF_SSHD_WRAPPER'
 #!/bin/sh
 set -eu
 
@@ -283,13 +283,13 @@ EOF_SSHD_WRAPPER
 #!/sbin/openrc-run
 description="Peacock debug SSH daemon"
 
-command="/usr/local/sbin/peacock-debug-sshd"
-command_args="-D -f /etc/ssh/sshd_config_peacock_debug -E /var/log/peacock-debug-sshd.log"
+command="/usr/bin/peacock-debug-sshd"
+command_args="-D -f /etc/ssh/sshd_config_peacock_debug -E /var/log/peacock/debug-sshd.log"
 command_background="yes"
 pidfile="/run/peacock-debug-sshd.pid"
 
 start_pre() {
-    /usr/local/sbin/peacock-debug-sshd-prepare
+    /usr/bin/peacock-debug-sshd-prepare
 }
 
 depend() {
@@ -298,7 +298,7 @@ depend() {
 }
 EOF_SSHD_SVC
 
-  chmod 0755 "$pkgdir/usr/local/sbin/peacock-debug-sshd"
+  chmod 0755 "$pkgdir/usr/bin/peacock-debug-sshd"
   chmod 0755 "$pkgdir/etc/init.d/peacock-debug-rndis" "$pkgdir/etc/init.d/peacock-debug-sshd"
   ln -sf /etc/init.d/peacock-debug-rndis "$pkgdir/etc/runlevels/boot/peacock-debug-rndis"
   ln -sf /etc/init.d/peacock-debug-rndis "$pkgdir/etc/runlevels/default/peacock-debug-rndis"

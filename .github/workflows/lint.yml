@@ -43,5 +43,8 @@ jobs:
           sys.exit(bad)
           PY
 
+      - name: Manifest layout and install paths
+        run: python3 tools/phase1-verify.py
+
       - name: lib/build phase-model tests
         run: ./tests/buildlib_test.sh
