@@ -10,5 +10,7 @@ layout = "system"
 source = ""
 use_qemu = false
 type = "raw"
+# c-toolchain only resolves the consuming device's $ARCH; the actual compile is
+# zig cc against musl (static, no glibc cross toolchain).
 capabilities = ["c-toolchain"]
-build_deps = ["base-devel", "curl", "perl"]
+build_deps = ["base-devel", "curl", "perl", "zig"]
