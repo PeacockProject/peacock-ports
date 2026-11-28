@@ -21,7 +21,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-VALID_LAYOUTS = {"system", "peacock", "app", "compat"}
+VALID_LAYOUTS = {"system", "peacock", "app", "compat", "meta"}
 
 
 def find_manifests() -> list[Path]:

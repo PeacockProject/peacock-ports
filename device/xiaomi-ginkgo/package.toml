@@ -3,6 +3,9 @@ name = "device-xiaomi-ginkgo"
 version = "1.0.0"
 description = "Xiaomi Redmi Note 8 (ginkgo) device package"
 
+[install]
+layout = "system"
+
 [build]
 # firmware-xiaomi-ginkgo ships no blobs: its post-install hook mounts the
 # device's own vendor/bluetooth/modem partitions and extracts them into

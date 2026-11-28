@@ -3,6 +3,9 @@ name = "linux-xiaomi-ginkgo"
 version = "7.2.rc2.r0"
 description = "Mainline kernel for Xiaomi Redmi Note 8 (ginkgo / sm6125)"
 
+[install]
+layout = "system"
+
 [build]
 source = "https://github.com/PeacockProject/linux_sm6125_ginkgo/archive/db3f159aa32c11688ee4873a6218ea113052fee6.tar.gz"
 checksum = "c62a7bd5701513c414eda3fb504f854433fc52c5a2aec30d500a06177e4deeba"
