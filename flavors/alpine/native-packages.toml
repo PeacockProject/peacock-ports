@@ -1,0 +1,24 @@
+# Native L2 packages installed into /flavors/alpine by Alpine's apk.
+#
+# This file is the per-flavor package SELECTION. It does not build, sign, or
+# publish anything; tools/install-native-packages.sh reads it and installs the
+# named packages through apk. The native repo and public key are provisioned
+# separately, and the private signing key stays in the distro CI.
+#
+# Groups:
+#   base    installed whenever the flavor rootfs is assembled.
+#   desktop installed only when a desktop/login manager is selected.
+#
+# The split matters: the theme depends on sddm, which pulls the Qt/X stack.
+# A console-only install must not get that, so the theme is desktop-only.
+#
+# Names are Alpine package names and must start with "peacock-". The matching
+# spec is native/alpine/<name>.toml; tools/native_packages.py --check verifies
+# that link.
+
+[packages]
+base = []
+
+desktop = [
+    "peacock-sddm-theme-peacock-phone",
+]

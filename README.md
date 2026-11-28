@@ -10,7 +10,10 @@ the feather package manager (`ftr`) installs them on-device; PRP's
 flavor. Flavor-native L2 packages live under `native/` and are built for the
 flavor's own package manager in that distro's CI by
 `tools/build-native-arch.sh` (Arch) and `tools/build-native-alpine.sh`
-(Alpine); genmirror only hosts the signed output.
+(Alpine); genmirror only hosts the signed output. Each flavor selects which
+of those packages its rootfs gets in `flavors/<flavor>/native-packages.toml`;
+`tools/install-native-packages.sh` installs the selection with the flavor's
+package manager (Alpine first).
 
 This repo is **manifests + declarative blueprints** — no Go, no C. Build logic
 lives in `PeacockProject/Peacock`; on-device install logic in
@@ -114,10 +117,9 @@ peacock-ports/
 │   │   └── *.sh                  signed action scripts
 │   └── SCHEMA.md                 blueprint schema reference
 │
-├── flavors/                    per-build-flavor build_deps alias tables
-│   ├── arch/aliases.toml         canonical identity map (Arch package names)
-│   ├── debian/aliases.toml       arch → debian package name translation
-│   └── alpine/aliases.toml       arch → alpine package name translation
+├── flavors/                    per-flavor aliases + native L2 selections
+│   ├── <flavor>/aliases.toml    build_deps + [native] runtime dependency maps
+│   └── <flavor>/native-packages.toml  native L2 selection (base/desktop groups)
 │
 ├── native/                     native L2 package specs (flavor PM repos)
 │   ├── README.md                 layout + conventions
@@ -133,6 +135,9 @@ peacock-ports/
 │   ├── phase1-verify.py          parse + validate every manifest
 │   ├── build-native-arch.sh      build + sign an Arch L2 package from a port
 │   ├── build-native-alpine.sh    build + sign an Alpine L2 package from a port
+│   ├── native_packages.py        read/validate flavors/<flavor>/native-packages.toml
+│   ├── native_deps.py            resolve [native] dependency maps for producers
+│   ├── install-native-packages.sh install a flavor's selected native L2 packages
 │   ├── pack-flavor-base.sh       bootstrap + pack a flavor-<name>-base feather
 │   ├── mirror-flavor-rootfs.sh   mirror a distro rootfs + print its digest
 │   ├── publish-blueprints.sh     sign + publish blueprints to genmirror
@@ -152,7 +157,7 @@ declares an install layout in `[install].layout`:
 
 | Layout | Lands at | Owner |
 |---|---|---|
-| `system` | `/usr` under the install root (`/`, or `<root>/` with `ftr --root`) | feather — Peacock base layer |
+| `system` | `/` under the install root (`/`, or `<root>/` with `ftr --root`) | feather — Peacock base layer |
 | `app` | `/apps/<name>` | feather — per-app overlay |
 | `compat` | `/compat/<runtime>` | feather — alternate-runtime rootfs |
 | `meta` | no files; dependencies/hooks only | feather — metapackage |
@@ -175,12 +180,23 @@ Two different "flavor" axes live in this repo:
    in each distro build chroot. When the Peacock CLI runs
    `peacock build --flavor debian`, it translates each port's `build_deps`
    through `flavors/debian/aliases.toml` before invoking `apt-get install`.
-   `flavors/arch/aliases.toml` is the canonical identity map.
+   `flavors/arch/aliases.toml` is the canonical identity map. The same file's
+   `[native]` table maps the canonical runtime dependency names used by native
+   L2 specs (`native/<flavor>/`) to that flavor's packages; an empty value
+   drops the dependency.
 2. **Guest flavors** (`blueprints/<flavor>/`) are the distros installed under
    `/flavors/<flavor>` and entered by `peacock-init`. Blueprints exist for
    Arch, Debian, Alpine, Fedora, Kali, openSUSE, and Void; `blueprints/index.toml`
    is the served flavor list. `peacock bootstrap-flavor` currently produces
    rootfs trees for Arch, Debian, and Alpine.
+
+   Each flavor also declares which native L2 packages its rootfs should get in
+   `flavors/<flavor>/native-packages.toml` (groups `base` and `desktop`).
+   `tools/install-native-packages.sh` installs that selection with the
+   flavor's package manager; `tools/pack-flavor-base.sh --native-repo` can run
+   it on the staged root before packing. This is separate from the `[native]`
+   dependency map above: the selection names Peacock packages, while the map
+   translates their native dependencies.
 
    Guest flavors share the base's `peacock-admin` GID (5000). `peacock-init`
    starts `ftr-agent` on L1 and copies `peacock-install` into the flavor, so a
@@ -213,7 +229,10 @@ for this repo.
 `flavor-<name>-base` feather; `tools/mirror-flavor-rootfs.sh` mirrors a distro
 rootfs tarball onto genmirror and prints the URL + digest for a flavor's
 `install.toml`; `tools/publish-blueprints.sh` signs and publishes the
-blueprint tree.
+blueprint tree. `tools/install-native-packages.sh` installs the packages
+selected in `flavors/<flavor>/native-packages.toml` with the flavor's own
+package manager (Alpine first); `tools/native_packages.py --check` validates
+every selection against its `native/<flavor>/` spec.
 
 ## License
 

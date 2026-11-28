@@ -1,2 +1,6 @@
 # Build output: native package repos and local artifacts.
 /out/
+
+# Python bytecode from local test runs.
+__pycache__/
+*.py[cod]

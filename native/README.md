@@ -50,6 +50,92 @@ metadata under the channel root.
 - A native package may depend on another native Peacock package
   (`peacock-sddm-theme-peacock-phone`).
 
+## Dependency maps
+
+A native spec's `depends` is resolved through the flavor's
+`flavors/<flavor>/aliases.toml` `[native]` table before the PKGBUILD or
+APKBUILD is written:
+
+- A canonical port name (the Arch-shaped names used by
+  `[build].dependencies_openrc`) is rewritten to the flavor's package name.
+  For example, Alpine maps `xorg-xinput` to `xinput` and `udev-openrc` to
+  `eudev-openrc`.
+- A whitespace-separated value expands to multiple packages.
+- An empty value drops the dependency: the flavor has no equivalent, or
+  another dependency already provides it.
+- A name with no entry passes through unchanged, so a spec may also list the
+  flavor's native names directly.
+
+The map is per distro, not per package. Add a name once in
+`flavors/<flavor>/aliases.toml` and every spec built for that flavor can use
+the canonical name. This is separate from the file's `[aliases]` table, which
+rewrites build-time dependencies for the build chroot.
+
+## Selecting packages per flavor
+
+Each flavor declares the native packages its rootfs should get in
+`flavors/<flavor>/native-packages.toml`:
+
+```toml
+[packages]
+base = []
+desktop = ["peacock-sddm-theme-peacock-phone"]
+```
+
+- `base` is installed whenever the flavor rootfs is assembled. Keep it safe
+  for a console-only system: it must not pull a display manager or desktop
+  stack.
+- `desktop` is installed only when a desktop/login manager is selected. The
+  SDDM theme lives here because it depends on `sddm`, which pulls Qt/X. The
+  Alpine `base` group is deliberately empty today.
+
+This file is only a selection. It does not build, sign, or publish anything.
+Every name must start with `peacock-` and have a matching
+`native/<flavor>/<name>.toml` spec; `tools/native_packages.py --check`
+verifies that link. The selection is separate from the `[native]` dependency
+map above: the selection says *which* Peacock packages to install, while
+`[native]` translates *their dependencies* into the flavor's package names.
+
+`tools/install-native-packages.sh` consumes the selection and installs it
+with the flavor's package manager. Alpine is implemented first:
+
+```sh
+./tools/install-native-packages.sh \
+  --flavor alpine \
+  --root /path/to/alpine-root \
+  --arch aarch64 \
+  --repo https://genmirror.peacockos.org/native/alpine/aarch64/stable \
+  --key https://genmirror.peacockos.org/native/alpine/aarch64/stable/aarch64/<key>.rsa.pub \
+  --group desktop
+```
+
+- `--repo` is the channel root, not the `<arch>/` payload directory; apk
+  appends `/<arch>/` itself.
+- `--key` installs the **public** key at `/etc/apk/keys/`. The installer
+  never signs; private signing keys stay in the distro CI. For a local repo
+  directory, exactly one `*.pub` in the repo is auto-detected.
+- `--group` is `base` (default), `desktop`, or `all`. An empty selection is a
+  successful no-op, so a flavor without native packages needs no repo.
+- For local testing, `--repo` may be a directory. It is bind-mounted
+  read-only at `/run/peacock-native-repo` for the install, and the temporary
+  repository line is removed afterwards unless `--keep-repo` is set.
+- Only Alpine is implemented. A non-empty selection for another flavor fails
+  with a clear error; Arch and Debian keep their selections empty until their
+  consumers land.
+
+`tools/pack-flavor-base.sh` can run the installer on the staged root before
+packing:
+
+```sh
+./tools/pack-flavor-base.sh --flavor alpine --arch aarch64 \
+  --native-repo https://genmirror.peacockos.org/native/alpine/aarch64/stable \
+  --native-group all
+```
+
+Without `--native-repo`, packing is unchanged and the staged root is not
+touched. `--native-group` defaults to `base`; pass `all` for an image that
+includes a desktop.
+
 ## Source of truth
 
 The file payload stays in the port's `build.sh` (`prepare()`, optional
@@ -156,6 +242,16 @@ should not retain rollback artifacts.
       `abuild`, signed with a throwaway key, indexed, and installed with
       `apk add` from a signed local repo into a throwaway Alpine 3.24 aarch64
       root.
+- [x] Per-flavor selection + Alpine consumer: `flavors/alpine/native-packages.toml`
+      selects the theme for `desktop`; `tools/install-native-packages.sh`
+      provisioned the signed local repo and public key, installed the theme
+      into the Alpine test root, and removed the temporary repository line.
+      The `base` group stays empty so a console flavor does not pull SDDM/Qt.
+      `tools/pack-flavor-base.sh --native-repo` opts into the same installer.
+- [x] Per-flavor dependency-name maps: `[native]` in
+      `flavors/<flavor>/aliases.toml`, resolved by both native producers and
+      the Go builder's `ResolveNativeDeps`. The builder's non-Arch
+      flavor-install path is still pacman-shaped; the resolver is ready for it.
 - [ ] Native display-fix packages. Assumption for now: OpenRC, with Alpine as
       the first OpenRC target; Arch stays limited to init-agnostic assets.
       The existing device glue is not a mechanical repack — it replaces

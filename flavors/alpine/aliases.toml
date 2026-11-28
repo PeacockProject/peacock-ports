@@ -1,12 +1,24 @@
-# Alpine flavor build-deps alias table.
+# Alpine flavor package-name table.
 #
-# Each key maps the canonical Arch build_deps name (as it appears in
-# peacock-ports/*/*/package.toml) to its Alpine equivalent. Alpine's
-# main difference from Arch is the strict split of headers into
-# `<pkg>-dev` packages; most library names get an `-dev` suffix.
+# Two independent maps live here:
 #
-# Identity entries are kept explicit so it's obvious at a glance which
-# names round-trip and which got rewritten.
+#   [aliases]  build-time dependencies. Each key is the canonical Arch
+#              build_deps name (as it appears in peacock-ports/*/*/package.toml)
+#              and each value is its Alpine equivalent. Alpine's main
+#              difference from Arch is the strict split of headers into
+#              `<pkg>-dev` packages; most library names get an `-dev` suffix.
+#              Identity entries are kept explicit so it's obvious at a glance
+#              which names round-trip and which got rewritten.
+#
+#   [native]   runtime dependencies of native packages built FOR this flavor.
+#              Keys are the port's canonical dependency names (the Arch-shaped
+#              names used by [build].dependencies_openrc); values are the
+#              Alpine packages. A whitespace-separated value expands to
+#              multiple packages; an empty value drops the dependency.
+#              Native producers resolve a spec's `depends` through this table,
+#              so a spec can reuse the port's dependency list instead of
+#              copying Alpine names. This is not the device rootfs package
+#              set: list only the packages the native package itself needs.
 
 [aliases]
 "base-devel" = "build-base"
@@ -48,3 +60,10 @@
 # triples should add aliases here as new ports land.
 "aarch64-linux-gnu-binutils" = "binutils-aarch64-none-elf"
 "aarch64-linux-gnu-gcc" = "gcc-aarch64-none-elf"
+
+# Runtime deps for native packages built for Alpine.
+[native]
+# Arch calls the XInput CLI xorg-xinput; Alpine ships it as xinput.
+"xorg-xinput" = "xinput"
+# Arch/Artix use udev-openrc; Alpine uses eudev-openrc (pulls eudev/udevadm).
+"udev-openrc" = "eudev-openrc"

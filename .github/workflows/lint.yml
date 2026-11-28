@@ -50,6 +50,9 @@ jobs:
         run: |
           bash -n tools/build-native-arch.sh
           bash -n tools/build-native-alpine.sh
+          bash -n tools/install-native-packages.sh
+          bash -n tools/pack-flavor-base.sh
+          python3 tools/native_packages.py --check
           python3 - <<'PY'
           import glob, os, sys, tomllib
           bad = 0
@@ -78,6 +81,11 @@ jobs:
           print('OK: all native specs valid' if not bad else 'native spec errors found')
           sys.exit(bad)
           PY
+
+      - name: Native L2 resolver and selection tests
+        run: |
+          python3 tests/native_deps_test.py
+          python3 tests/native_packages_test.py
 
       - name: lib/build phase-model tests
         run: ./tests/buildlib_test.sh

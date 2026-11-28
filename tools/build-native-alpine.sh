@@ -92,6 +92,17 @@ repo_root = pathlib.Path(sys.argv[2]).resolve()
 tmp = pathlib.Path(sys.argv[3])
 repo_arch = sys.argv[4]
 
+# The spec lives at native/<flavor>/<pkg>.toml; the flavor's alias table is
+# the per-distro map used to resolve canonical dependency names.
+flavor = spec_path.parent.name
+if not (repo_root / "flavors" / flavor).is_dir():
+    sys.exit(
+        f"build-native-alpine: spec must live under native/<flavor>/ with a "
+        f"matching flavors/<flavor>/: {spec_path}"
+    )
+sys.path.insert(0, str(repo_root / "tools"))
+import native_deps
+
 spec = tomllib.loads(spec_path.read_text())
 pkg = spec["package"]
 port_rel = pkg["port"]
@@ -130,7 +141,10 @@ license = pkg.get("license")
 if not license:
     sys.exit("build-native-alpine: Alpine specs require a license")
 url = pkg.get("url", "https://peacockos.org")
-depends = list(pkg.get("depends") or [])
+depends = native_deps.resolve_native_deps(
+    list(pkg.get("depends") or []),
+    native_deps.load_native_map(repo_root, flavor),
+)
 makedepends = list(pkg.get("makedepends") or [])
 provides = list(pkg.get("provides") or [])
 replaces = list(pkg.get("replaces") or [])
@@ -188,11 +202,16 @@ meta = {
 with (tmp / "meta.env").open("w") as f:
     for k, v in meta.items():
         f.write(f"{k}={q(v)}\n")
+    f.write("DEPENDS=(" + " ".join(q(x) for x in depends) + ")\n")
     f.write("MAKEDEPENDS=(" + " ".join(q(x) for x in makedepends) + ")\n")
 PY
 
 # shellcheck disable=SC1091
 . "$TMP/meta.env"
+
+if [ ${#DEPENDS[@]} -gt 0 ]; then
+	echo "build-native-alpine: depends: ${DEPENDS[*]}"
+fi
 
 BUILD_UID="$(sudo chroot "$CHROOT" /usr/bin/id -u build 2>/dev/null || true)"
 BUILD_GID="$(sudo chroot "$CHROOT" /usr/bin/id -g build 2>/dev/null || true)"

@@ -14,26 +14,47 @@
 #
 # Usage:
 #   pack-flavor-base.sh --flavor arch --arch aarch64 --device xiaomi-daisy \
-#                       [--init openrc] [--version YYYYMMDD] [--out <store>]
+#                       [--init openrc] [--version YYYYMMDD] [--out <store>] \
+#                       [--native-repo <url|dir> [--native-key <file|url>] \
+#                        [--native-group base|desktop|all]]
+#
+# --native-repo opts into installing the flavor's selected native L2 packages
+# (flavors/<flavor>/native-packages.toml) into the staged root before packing.
+# Without it, behavior is unchanged. The default group is "base"; pass
+# --native-group all to include desktop-only packages such as the SDDM theme.
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 FLAVOR="" ARCH="" DEVICE="" INIT="openrc" VERSION="" OUT_STORE=""
+NATIVE_REPO="" NATIVE_KEY="" NATIVE_GROUP="base"
 PEACOCK="${PEACOCK_BIN:-peacock}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --flavor)  FLAVOR="$2"; shift 2 ;;
-    --arch)    ARCH="$2"; shift 2 ;;
-    --device)  DEVICE="$2"; shift 2 ;;
-    --init)    INIT="$2"; shift 2 ;;
-    --version) VERSION="$2"; shift 2 ;;
-    --out)     OUT_STORE="$2"; shift 2 ;;
+    --flavor)       FLAVOR="$2"; shift 2 ;;
+    --arch)         ARCH="$2"; shift 2 ;;
+    --device)       DEVICE="$2"; shift 2 ;;
+    --init)         INIT="$2"; shift 2 ;;
+    --version)      VERSION="$2"; shift 2 ;;
+    --out)          OUT_STORE="$2"; shift 2 ;;
+    --native-repo)  NATIVE_REPO="$2"; shift 2 ;;
+    --native-key)   NATIVE_KEY="$2"; shift 2 ;;
+    --native-group) NATIVE_GROUP="$2"; shift 2 ;;
     *) echo "pack-flavor-base: unknown arg $1" >&2; exit 2 ;;
   esac
 done
 
 [ -n "$FLAVOR" ] || { echo "pack-flavor-base: --flavor required" >&2; exit 2; }
 [ -n "$ARCH" ]   || { echo "pack-flavor-base: --arch required" >&2; exit 2; }
+case "$NATIVE_GROUP" in
+  base|desktop|all) ;;
+  *) echo "pack-flavor-base: --native-group must be base, desktop, or all" >&2; exit 2 ;;
+esac
+if [ -z "$NATIVE_REPO" ] && { [ -n "$NATIVE_KEY" ] || [ "$NATIVE_GROUP" != base ]; }; then
+  echo "pack-flavor-base: --native-key/--native-group require --native-repo" >&2
+  exit 2
+fi
 : "${OUT_STORE:=$HOME/.local/var/peacock/packages/$ARCH}"
 # Date-stamp version by default; pass --version for reproducible names.
 : "${VERSION:=$(date -u +%Y%m%d)}"
@@ -48,6 +69,19 @@ echo "pack-flavor-base: bootstrapping $FLAVOR/$ARCH (device=${DEVICE:-none}, ini
 bootstrap_args=(--flavor "$FLAVOR" --arch "$ARCH" --init "$INIT" --out "$FILES")
 [ -n "$DEVICE" ] && bootstrap_args+=(--device "$DEVICE")
 "$PEACOCK" bootstrap-flavor "${bootstrap_args[@]}"
+
+# Native L2 extras are optional: the flavor's own package manager installs them
+# into the staged root, using the flavor's selection file. Default (no
+# --native-repo) is unchanged and never touches the staged root.
+if [ -n "$NATIVE_REPO" ]; then
+  echo "pack-flavor-base: installing native packages ($NATIVE_GROUP) …"
+  native_args=(--flavor "$FLAVOR" --root "$FILES" --arch "$ARCH"
+               --group "$NATIVE_GROUP" --repo "$NATIVE_REPO")
+  if [ -n "$NATIVE_KEY" ]; then
+    native_args+=(--key "$NATIVE_KEY")
+  fi
+  "$SCRIPT_DIR/install-native-packages.sh" "${native_args[@]}"
+fi
 
 # layout=system: the feather's files/ tree overlays the install root verbatim —
 # here that root is <target>/flavors/<flavor>, so the distro lands intact.

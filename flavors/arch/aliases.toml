@@ -61,3 +61,10 @@
 "xorg-server-devel" = "xorg-server-devel"
 "xorg-util-macros" = "xorg-util-macros"
 "xorgproto" = "xorgproto"
+
+# Runtime deps for native packages built for Arch. Arch is the canonical
+# name source, so this is an identity map; it exists so the per-flavor
+# native name table is discoverable and the resolver has a stable home.
+[native]
+"xorg-xinput" = "xorg-xinput"
+"udev-openrc" = "udev-openrc"

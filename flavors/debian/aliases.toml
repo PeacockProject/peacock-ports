@@ -94,3 +94,8 @@
 # Unmapped:
 #   (none at this time — every build_deps token used by ports under base/ and
 #   device/ as of this commit has a Debian equivalent above.)
+
+# Runtime deps for native packages built for Debian. The Debian native
+# producer is not implemented yet; add only verified entries here when it
+# lands. Unmapped names pass through unchanged.
+[native]

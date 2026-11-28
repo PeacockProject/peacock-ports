@@ -218,6 +218,44 @@ sddm-theme-other = ">=2.0"
 
 ---
 
+## Native L2 package selection (not a port manifest)
+
+`flavors/<flavor>/native-packages.toml` is a **flavor-level selection file**,
+not a `package.toml`. It says which packages built for that flavor should be
+installed into its guest rootfs. It has one `[packages]` table with two
+arrays:
+
+```toml
+[packages]
+base = []
+desktop = ["peacock-sddm-theme-peacock-phone"]
+```
+
+| Group | When installed | Constraint |
+|---|---|---|
+| `base` | Whenever the flavor rootfs is assembled. | Must stay safe for a console-only system; do not pull a display manager or desktop stack. |
+| `desktop` | Only when a desktop/login manager is selected. | May pull the display stack; the SDDM theme lives here because it depends on `sddm`/Qt. |
+
+Rules enforced by `tools/native_packages.py --check`:
+
+- Every entry starts with `peacock-` and has a matching
+  `native/<flavor>/<name>.toml` spec whose `[package].name` matches.
+- A package appears in at most one group.
+- Only `[packages]` and the `base`/`desktop` groups are accepted; unknown
+  keys or groups are errors.
+- A missing file is an empty selection, so a new flavor does not need one
+  until it has native packages.
+
+The selection is separate from `flavors/<flavor>/aliases.toml`'s `[native]`
+table. The selection names **which** Peacock packages to install; `[native]`
+translates **their dependencies** from canonical Arch-shaped names to the
+flavor's package names. `tools/install-native-packages.sh` consumes the
+selection and installs it with the flavor's package manager (Alpine first).
+`tools/pack-flavor-base.sh --native-repo` can run that installer on the
+staged root before packing; without it, packing is unchanged.
+
+---
+
 ## Parser expectations
 
 - Repo lint: Python `tomllib` (3.11+) via `tools/phase1-verify.py`. The Go CLI
@@ -243,10 +281,12 @@ not by language or upstream provenance:
 | `base/` | Peacock base-layer packages plus metapackages (init/flavor markers). | `system`, `meta` |
 | `device/` | Device-specific ports (bootloaders, vendor fixups, kernel forks). | `system` (mostly) |
 | `compat/` | Per-runtime compat shim trees that land under `/compat/<runtime>/`. Sibling of `base/` and `device/`. | `compat` |
+| `native/` | Per-flavor native L2 package specs (`native/<flavor>/<name>.toml`), consumed by the distro producers. Not `package.toml` manifests. | n/a |
 
 `blueprints/` holds the per-flavor install/OOBE TOML + scripts (see
 `blueprints/SCHEMA.md`); `flavors/` holds the build-flavor `build_deps` alias
-tables. Neither contains `package.toml` manifests.
+tables and each flavor's `native-packages.toml` selection; `native/` holds
+the native package specs. None of these contains `package.toml` manifests.
 
 ### `compat/<runtime>/` convention
 
