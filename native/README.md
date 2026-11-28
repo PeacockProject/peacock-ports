@@ -17,14 +17,11 @@ Examples:
 ```
 native/arch/aarch64/stable/       pacman repo: peacock.db.tar.zst + *.pkg.tar.zst
 native/arch/x86_64/stable/
-native/artix/x86_64/stable/       pacman repo: peacock.db.tar.zst + *.pkg.tar.zst
 native/alpine/aarch64/stable/     apk repo:    APKINDEX.tar.gz + *.apk
 native/debian/arm64/stable/       apt repo:    Packages.gz + *.deb
 native/fedora/aarch64/stable/     dnf repo:    repodata/ + *.rpm
 native/void/aarch64/stable/       xbps repo:   index + *.xbps
 ```
-
-Artix is the OpenRC/pacman target; its official repos are x86_64-only.
 
 `flavors/` is **not** reused for this. It already holds the distro rootfs
 tarballs at `flavors/<channel>/<arch>/<flavor>-base.tar.xz`, pinned by the
@@ -75,10 +72,6 @@ The producer generates a PKGBUILD that sources the port's `build.sh`, runs
 `<pkg>.sig`; pass `--repo <dir>` to run `repo-add` and maintain
 `peacock.db.tar.zst`.
 
-The same producer works for Artix: use an x86_64 Artix chroot and a
-`native/artix/...` spec. Artix's official repos are x86_64-only, so its
-native repo is `native/artix/x86_64/<channel>/`.
-
 Current limits: only source-less ports (`type = "raw"`, no
 `[build].source`) are supported, because the producer copies only `build.sh`.
 A port with patches or auxiliary files needs those added to the staging
@@ -99,12 +92,11 @@ channel should not retain rollback artifacts.
 
 - [x] Arch PoC: `peacock-sddm-theme-peacock-phone` built and installed from a
       pacman repo into a throwaway root.
-- [ ] Native display-fix packages. Assumption for now: OpenRC, targeting
-      Artix (x86_64, pacman) and Alpine (aarch64, apk). The existing OpenRC
-      base ports are Artix-derived. Arch itself stays limited to
-      init-agnostic assets. The existing device glue is not a mechanical
-      repack — it replaces distro-owned init files and writes some config at
-      runtime. Scope and conflicts are recorded in `STALE-READMES.md` §B
-      Lane 1; implementation is deferred.
+- [ ] Native display-fix packages. Assumption for now: OpenRC, with Alpine as
+      the first native target; Arch stays limited to init-agnostic assets.
+      The existing device glue is not a mechanical repack — it replaces
+      distro-owned init files and writes some config at runtime. Scope and
+      conflicts are recorded in `STALE-READMES.md` §B Lane 1; implementation
+      is deferred.
 - [ ] Debian/RPM/apk/xbps producers.
 - [ ] CI matrix (flavor × arch).
