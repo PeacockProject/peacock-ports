@@ -92,8 +92,11 @@ channel should not retain rollback artifacts.
 
 - [x] Arch PoC: `peacock-sddm-theme-peacock-phone` built and installed from a
       pacman repo into a throwaway root.
-- [ ] Native display-fix packages. The current display-fix ports are
-      OpenRC-only; Arch uses systemd, so each flavor needs its own service
-      variant and dependency list. Alpine (OpenRC) is the next target.
+- [ ] Native display-fix packages. Assumption for now: OpenRC, with Alpine as
+      the first native target; Arch stays limited to init-agnostic assets.
+      The existing device glue is not a mechanical repack — it replaces
+      distro-owned init files and writes some config at runtime. Scope and
+      conflicts are recorded in `STALE-READMES.md` §B Lane 1; implementation
+      is deferred.
 - [ ] Debian/RPM/apk/xbps producers.
 - [ ] CI matrix (flavor × arch).
