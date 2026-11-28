@@ -174,8 +174,9 @@ Two different "flavor" axes live in this repo:
    Guest flavors share the base's `peacock-admin` GID (5000). `peacock-init`
    starts `ftr-agent` on L1 and copies `peacock-install` into the flavor, so a
    member of that group can manage base-layer packages without leaving the
-   guest. Every flavor account blueprint creates the same group/GID; keep it
-   in sync with `AGENT_ADMIN_GID` in `feather/src/agent.c`.
+   guest; `peacock-install sync` refreshes the L1 index on demand. Every
+   flavor account blueprint creates the same group/GID; keep it in sync with
+   `AGENT_ADMIN_GID` in `feather/src/agent.c`.
 
 ## Where to go next
 

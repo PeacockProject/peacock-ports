@@ -1,6 +1,6 @@
 [package]
 name = "feather"
-version = "0.2.0"
+version = "0.2.1"
 description = "feather (ftr) — the Peacock package manager + on-device trust keyring, plus ftr-agent (the privileged L1 install broker) and peacock-install (its unprivileged L2 client). Built fully static against musl via zig cc so PRP, the installer, and the base can sync/install/verify packages with no glibc. Lets Peacock build feather with feather."
 
 [install]

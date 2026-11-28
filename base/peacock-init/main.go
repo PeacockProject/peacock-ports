@@ -33,10 +33,6 @@ import (
 )
 
 const (
-	// readyFile lives under the base-owned /peacock bind (NOT /run) so the
-	// flavor mounting its own /run tmpfs can't shadow it — the flavor writes
-	// here when it reaches its default runlevel and the base watches for it.
-	readyFile     = "/peacock/.flavor-ready"
 	prpLabel      = "PRP_ROOTFS"
 	recoveryMount = "/recovery"
 	bootTimeout   = 90 * time.Second
@@ -45,19 +41,29 @@ const (
 	cloneNewCgroup = 0x02000000
 )
 
-// These are vars (not consts) only so tests can point them at a sandbox;
-// production values are the real on-base paths.
+// These are vars (not consts) so tests can point them at a sandbox or
+// shorten a delay; production values are the real on-base paths.
 var (
+	// readyFile lives under the base-owned /peacock bind (NOT /run) so the
+	// flavor mounting its own /run tmpfs can't shadow it — the flavor writes
+	// here when it reaches its default runlevel and the base watches for it.
+	readyFile        = "/peacock/.flavor-ready"
 	activeFlavorFile = "/peacock/etc/active-flavor"
 	flavorsRoot      = "/flavors"
 
 	// ftr-agent is the privileged L1 package broker. It listens on a tmpfs
 	// socket under /run (already bind-mounted into the flavor) so it does not
-	// depend on /peacock surviving. peacock-install is the unprivileged client
-	// copied into each flavor root before entry.
+	// depend on /peacock surviving. systemd, OpenRC, and Void's runit all
+	// skip an existing /run mountpoint, so the bind survives flavor entry.
+	// peacock-install is the unprivileged client copied into each flavor root
+	// before entry.
 	agentBin        = "/usr/bin/ftr-agent"
 	agentSocketDir  = "/run/peacock"
 	flavorClientSrc = "/usr/bin/peacock-install"
+
+	// agentRestartDelay keeps a broken agent (e.g. bind failure) from
+	// hot-looping. Tests shorten it.
+	agentRestartDelay = time.Second
 )
 
 // baseOwnedTrees persist across distro swaps and are bind-mounted into the
@@ -578,7 +584,7 @@ func supervise(flavorPID, agentPID int) (outcome, int) {
 			logf("ftr-agent (pid %d) exited; restarting", pid)
 			// If the agent cannot start (e.g. bind failure), avoid a hot
 			// restart loop while still recovering from transient exits.
-			time.Sleep(time.Second)
+			time.Sleep(agentRestartDelay)
 			agentPID = startAgent()
 			continue
 		}

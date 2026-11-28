@@ -2,10 +2,12 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func mkExec(t *testing.T, path string) {
@@ -258,4 +260,62 @@ func TestStartAgent(t *testing.T) {
 			t.Errorf("reaping fake agent: %v", err)
 		}
 	})
+}
+
+func TestSuperviseRestartsAgent(t *testing.T) {
+	saveReady, saveBin, saveDir, saveDelay := readyFile, agentBin, agentSocketDir, agentRestartDelay
+	defer func() {
+		readyFile, agentBin, agentSocketDir, agentRestartDelay = saveReady, saveBin, saveDir, saveDelay
+	}()
+	t.Setenv("PEACOCK_DISABLE_AGENT", "0")
+
+	dir := t.TempDir()
+	readyFile = filepath.Join(dir, "ready")
+	agentSocketDir = filepath.Join(dir, "run", "peacock")
+	starts := filepath.Join(dir, "starts")
+	agentBin = filepath.Join(dir, "ftr-agent")
+	script := "#!/bin/sh\necho x >> " + starts + "\nexit 0\n"
+	if err := os.WriteFile(agentBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agentRestartDelay = 10 * time.Millisecond
+
+	// A flavor that signals ready, then stays alive long enough to see
+	// several agent restarts before it exits cleanly.
+	flavor := exec.Command("sh", "-c", "touch \"$1\"; sleep 1.5", "sh", readyFile)
+	if err := flavor.Start(); err != nil {
+		t.Fatal(err)
+	}
+	agentPID := startAgent()
+	if agentPID <= 0 {
+		t.Fatalf("startAgent() = %d, want > 0", agentPID)
+	}
+
+	res, killPID := supervise(flavor.Process.Pid, agentPID)
+	if res != outcomePoweroff {
+		t.Errorf("supervise() = %s, want %s", res, outcomePoweroff)
+	}
+	if killPID != 0 {
+		t.Errorf("supervise() killPID = %d, want 0", killPID)
+	}
+	_ = flavor.Process.Release()
+
+	data, err := os.ReadFile(starts)
+	if err != nil {
+		t.Fatalf("read agent start count: %v", err)
+	}
+	if n := strings.Count(string(data), "x"); n < 3 {
+		t.Errorf("agent started %d times, want at least 3 (initial + restarts)", n)
+	}
+
+	// supervise returns as soon as the flavor is reaped; a freshly
+	// restarted agent may still be a zombie.
+	for i := 0; i < 20; i++ {
+		var ws syscall.WaitStatus
+		pid, err := syscall.Wait4(-1, &ws, syscall.WNOHANG, nil)
+		if err == syscall.ECHILD || pid == 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
