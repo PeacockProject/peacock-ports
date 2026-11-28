@@ -49,6 +49,7 @@ jobs:
       - name: Native L2 specs
         run: |
           bash -n tools/build-native-arch.sh
+          bash -n tools/build-native-alpine.sh
           python3 - <<'PY'
           import glob, os, sys, tomllib
           bad = 0
@@ -66,6 +67,11 @@ jobs:
                       raise ValueError(f'port has no build.sh: {port}')
                   if not pkg.get('arch'):
                       raise ValueError('arch must be a non-empty list')
+                  if p.startswith('native/alpine/'):
+                      if not pkg.get('license'):
+                          raise ValueError('Alpine specs require a license')
+                      if 'any' in pkg['arch']:
+                          raise ValueError('Alpine specs use noarch, not any')
               except Exception as e:
                   print(f'::error file={p}::{e}')
                   bad = 1

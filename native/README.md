@@ -17,7 +17,8 @@ Examples:
 ```
 native/arch/aarch64/stable/       pacman repo: peacock.db.tar.zst + *.pkg.tar.zst
 native/arch/x86_64/stable/
-native/alpine/aarch64/stable/     apk repo:    APKINDEX.tar.gz + *.apk
+native/alpine/aarch64/stable/           apk channel root (client URL)
+native/alpine/aarch64/stable/aarch64/   apk payload: APKINDEX.tar.gz + *.apk
 native/debian/arm64/stable/       apt repo:    Packages.gz + *.deb
 native/fedora/aarch64/stable/     dnf repo:    repodata/ + *.rpm
 native/void/aarch64/stable/       xbps repo:   index + *.xbps
@@ -28,6 +29,13 @@ tarballs at `flavors/<channel>/<arch>/<flavor>-base.tar.xz`, pinned by the
 flavor blueprints. Keeping native repos under `native/` avoids a
 `flavors/<flavor>` vs `flavors/<channel>` ambiguity and leaves the published
 rootfs URLs unchanged.
+
+apk always appends `/<arch>/` to a repository URL, so an Alpine channel root
+needs an `<arch>/` payload directory (or an equivalent server redirect). The
+client URL is the channel root; for example,
+`https://genmirror.peacockos.org/native/alpine/aarch64/stable` resolves its
+index at `.../stable/aarch64/APKINDEX.tar.gz`. The other formats keep their
+metadata under the channel root.
 
 ## Package naming
 
@@ -54,10 +62,24 @@ arch = ["any"]
 depends = ["sddm"]
 ```
 
+```toml
+# native/alpine/peacock-sddm-theme-peacock-phone.toml
+[package]
+port = "base/peacock-sddm-theme-peacock-phone"
+name = "peacock-sddm-theme-peacock-phone"
+pkgrel = 1
+arch = ["noarch"]
+license = "CC-BY-SA-4.0"
+depends = ["sddm"]
+```
+
 `version` and `description` come from the port's `package.toml`; they are not
-duplicated here.
+duplicated here. Arch calls architecture-independent packages `any`; Alpine
+calls them `noarch`. Alpine specs must also name a `license`.
 
 ## Build
+
+Arch:
 
 ```sh
 ./tools/build-native-arch.sh \
@@ -66,37 +88,65 @@ duplicated here.
   --out out/native/arch/aarch64
 ```
 
-The producer generates a PKGBUILD that sources the port's `build.sh`, runs
-`makepkg` as a non-root user inside the L2 chroot, and copies the resulting
-`.pkg.tar.zst` to `--out`. Pass `--sign-key <gpg-key>` to also emit
-`<pkg>.sig`; pass `--repo <dir>` to run `repo-add` and maintain
-`peacock.db.tar.zst`.
+Alpine:
+
+```sh
+./tools/build-native-alpine.sh \
+  --spec native/alpine/peacock-sddm-theme-peacock-phone.toml \
+  --chroot "$HOME/.local/var/peacock/build-chroot/alpine/aarch64" \
+  --out out/native/alpine/aarch64 \
+  --sign-key /path/to/abuild.rsa \
+  --repo out/native/alpine/aarch64/stable/aarch64
+```
+
+Each producer generates a native build file that sources the port's
+`build.sh`, runs the build as an unprivileged user inside the L2 chroot, and
+copies the resulting package to `--out`.
+
+- **Arch** (`build-native-arch.sh`) runs `makepkg`, emits `.pkg.tar.zst`, and
+  with `--repo <dir>` runs `repo-add` to maintain `peacock.db.tar.zst`.
+  `--sign-key <gpg-key>` also emits `<pkg>.sig`.
+- **Alpine** (`build-native-alpine.sh`) runs `abuild`, emits `.apk`, and with
+  `--repo <dir>` rebuilds and signs `APKINDEX.tar.gz`. `--sign-key` points at
+  an abuild RSA key (with `<key>.pub` beside it); the matching public key is
+  installed into the chroot and copied into the repo.
+
+Alpine indexes are per-architecture. `apk` appends `/<arch>/` to the repo URL
+when fetching, so the producer runs `apk index --rewrite-arch <arch>`: even a
+`noarch` package is indexed as `A:aarch64`, matching Alpine's own repos. A
+local test repo served as `file:///repo` therefore needs the index and `.apk`
+in `repo/aarch64/`, not `repo/noarch/`.
 
 Current limits: only source-less ports (`type = "raw"`, no
-`[build].source`) are supported, because the producer copies only `build.sh`.
+`[build].source`) are supported, because the producers copy only `build.sh`.
 A port with patches or auxiliary files needs those added to the staging
 step first. `makedepends` from the spec are installed into the chroot before
-`makepkg` runs. `out/` is gitignored.
+the build runs. `out/` is gitignored.
 
 ## Publish
 
 Upload the repo directory to
-`genmirror.peacockos.org/native/<flavor>/<arch>/<channel>/`. Keep the DB,
-its `.sig`, and the packages in one rsync pass so a client never sees a DB
+`genmirror.peacockos.org/native/<flavor>/<arch>/<channel>/`. For Alpine, the
+repo directory is the channel's `<arch>/` payload directory, not the channel
+root. Keep the index (`peacock.db.tar.zst` or `APKINDEX.tar.gz`), its
+signature, and the packages in one rsync pass so a client never sees an index
 that references a package or signature that has not landed yet. Exclude
-`*.old` (repo-add backups). `repo-add` replaces an entry for the same
-version but keeps older versions; prune them in the publish step if the
-channel should not retain rollback artifacts.
+`*.old` (repo-add backups). `repo-add` replaces an entry for the same version
+but keeps older versions; prune them in the publish step if the channel
+should not retain rollback artifacts.
 
 ## Status
 
 - [x] Arch PoC: `peacock-sddm-theme-peacock-phone` built and installed from a
       pacman repo into a throwaway root.
+- [x] Alpine PoC: the same theme built as `1.0.6-r1` (`noarch`) with `abuild`,
+      signed, indexed, and installed with `apk add` from a signed local repo
+      into a throwaway Alpine 3.24 aarch64 root.
 - [ ] Native display-fix packages. Assumption for now: OpenRC, with Alpine as
-      the first native target; Arch stays limited to init-agnostic assets.
+      the first OpenRC target; Arch stays limited to init-agnostic assets.
       The existing device glue is not a mechanical repack — it replaces
       distro-owned init files and writes some config at runtime. Scope and
       conflicts are recorded in `STALE-READMES.md` §B Lane 1; implementation
       is deferred.
-- [ ] Debian/RPM/apk/xbps producers.
+- [ ] Debian/RPM/xbps producers.
 - [ ] CI matrix (flavor × arch).

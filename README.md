@@ -8,7 +8,8 @@ flavor marker lives here as a `package.toml` under `base/`, `device/`, or
 the feather package manager (`ftr`) installs them on-device; PRP's
 `prp-install` drives the same flow to install the base and the selected
 flavor. Flavor-native L2 packages live under `native/` and are built for the
-flavor's own package manager (Arch first) by `tools/build-native-arch.sh`.
+flavor's own package manager by `tools/build-native-arch.sh` (Arch) and
+`tools/build-native-alpine.sh` (Alpine).
 
 This repo is **manifests + declarative blueprints** — no Go, no C. Build logic
 lives in `PeacockProject/Peacock`; on-device install logic in
@@ -119,7 +120,8 @@ peacock-ports/
 │
 ├── native/                     native L2 package specs (flavor PM repos)
 │   ├── README.md                 layout + conventions
-│   └── arch/<pkg>.toml           Arch metadata; payload stays in the port
+│   ├── arch/<pkg>.toml           Arch metadata; payload stays in the port
+│   └── alpine/<pkg>.toml         Alpine metadata; payload stays in the port
 │
 ├── lib/build/                  shared build harness
 │   ├── default.sh                prepare/build/check/package contract
@@ -129,6 +131,7 @@ peacock-ports/
 │   ├── phase1-migrate.py         idempotent pass adding [install] to ports
 │   ├── phase1-verify.py          parse + validate every manifest
 │   ├── build-native-arch.sh      build + sign an Arch L2 package from a port
+│   ├── build-native-alpine.sh    build + sign an Alpine L2 package from a port
 │   ├── pack-flavor-base.sh       bootstrap + pack a flavor-<name>-base feather
 │   ├── mirror-flavor-rootfs.sh   mirror a distro rootfs + print its digest
 │   ├── publish-blueprints.sh     sign + publish blueprints to genmirror
