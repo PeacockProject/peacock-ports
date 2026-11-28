@@ -1,14 +1,14 @@
 [package]
 name = "linux-xiaomi-ginkgo-prp"
-version = "7.2.rc2.r1.local"
+version = "7.2.rc2.r1"
 description = "PRP-focused mainline kernel for Xiaomi Redmi Note 8 (ginkgo / sm6125)"
 
 [install]
 layout = "system"
 
 [build]
-source = "file:///home/tiel/.local/var/peacock/peacock-cache/sources/ginkgo-mainline-a33e2d401e20.tar.gz"
-checksum = "57a01cb6d12df5b078af12db0b1b261cb10dfddb464c8245b260c77065b776f9"
+source = "https://github.com/PeacockProject/linux_sm6125_ginkgo/archive/952a285a8b806a57acf329776babfc0ea08cd580.tar.gz"
+checksum = "c15bb17709f322a6cce699afdd559d2de1e6617564da95975d75da76047f79ea"
 build_deps = ["base-devel", "bc", "dtc", "python", "perl", "openssl"]
 use_qemu = false
 # Cross toolchain + CROSS_COMPILE resolve from target_arch + the c-toolchain
