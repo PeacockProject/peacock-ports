@@ -23,8 +23,10 @@ depends = ["linux-samsung-jflte", "busybox"]
 layout = "system"
 
 [build]
-source = "https://github.com/PeacockProject/PRP/archive/refs/heads/master.tar.gz"
-checksum = ""
+# Pinned to the commit the verified PRP images were built from; a moving
+# branch cannot be checksum-verified.
+source = "https://github.com/PeacockProject/PRP/archive/59a988f049bbb05245f5bce68c7bcd80c5e24989.tar.gz"
+checksum = "b88cba9c311e246183eae2d6380e921f7d52d4432c2dd9d536720ecba8a27d62"
 type = "raw"
 build_deps = ["gcc", "make", "mkbootimg", "python", "cpio", "gzip", "coreutils", "sed", "file"]
 # prepare() (default) extracts the PRP tarball (strip 1). ./build.sh runs PRP's

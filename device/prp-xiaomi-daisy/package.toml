@@ -21,8 +21,10 @@ description = "PRP (Peacock Recovery Project) recovery boot.img for Xiaomi Mi A2
 layout = "system"
 
 [build]
-source = "https://github.com/PeacockProject/PRP/archive/refs/heads/master.tar.gz"
-checksum = ""
+# Pinned to the commit the verified PRP images were built from; a moving
+# branch cannot be checksum-verified.
+source = "https://github.com/PeacockProject/PRP/archive/59a988f049bbb05245f5bce68c7bcd80c5e24989.tar.gz"
+checksum = "b88cba9c311e246183eae2d6380e921f7d52d4432c2dd9d536720ecba8a27d62"
 # zig: PRP cross-compiles its static musl initramfs binaries with `zig cc`
 # (ZIG_TARGET, e.g. aarch64-linux-musl).
 # NOTE: curl (build-gui/build-dropbear downloads) is intentionally NOT listed:
