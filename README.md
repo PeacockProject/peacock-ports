@@ -133,9 +133,11 @@ peacock-ports/
 │   ├── pack-flavor-base.sh       bootstrap + pack a flavor-<name>-base feather
 │   ├── mirror-flavor-rootfs.sh   mirror a distro rootfs + print its digest
 │   ├── publish-blueprints.sh     sign + publish blueprints to genmirror
+│   ├── publish-images.py         publish PRP/MK images from signed packages
 │   └── apk-tools/                Alpine apk build-env port
 │
 ├── docs/adding-a-device.md     porting walkthrough
+├── docs/publishing-images.md  device image hosting + publisher
 ├── tests/buildlib_test.sh      build-harness tests
 ├── toolchains.toml             cross-toolchain matrix
 ├── SCHEMA.md                   canonical package.toml schema reference

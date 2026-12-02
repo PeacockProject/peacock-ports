@@ -510,6 +510,18 @@ built directly with `build-packages`:
 The first build of a new device will usually fail in at least one port.
 Successful ports are cached, so iterate one port at a time.
 
+Once the `prp-*` and `minkernel-*` packages are published, expose their
+stand-alone images:
+
+```sh
+tools/publish-images.py
+```
+
+They appear under
+`https://genmirror.peacockos.org/peacock/images/{prp,mk}/<device>/current/`.
+See [`publishing-images.md`](./publishing-images.md) for the layout and
+verification commands.
+
 ## 6. First boot
 
 The supported end-user flow is PRP's on-device installer:
