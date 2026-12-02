@@ -64,6 +64,32 @@ The pkg-worker now calls the publisher automatically after it publishes a
 updates both trees in one job. The tool is also safe to run by hand after a
 manual package publication; it is idempotent and takes an exclusive lock.
 
+## Build tooling
+
+Image ports use the normal package dependency model. `build_deps` resolve in
+the x86_64 build chroot; `build_dep_packages` follow the device architecture
+(the kernel, busybox, splash, dropbear). Everything the image builds need is a
+published package, never a host workaround:
+
+| Package | Used for |
+| --- | --- |
+| `zig` | static `mkbootimg` build |
+| `llvm` | MinKernel `clang`, `ld.lld`, `llvm-objcopy` |
+| `mkbootimg` | assembling the boot image |
+| `mkdtboimg` | wrapping the FDT in an Android `dt_table` |
+| `dtc` | compiling the vendored DTS |
+| `bc`, `cpio`, `kmod` | kernel build and `modules_install` |
+| `libxml2`, `python` | LLVM runtime and `mkdtboimg` |
+
+`mkdtboimg` pins AOSP libufdt `mkdtboimg.py` at commit `9b70f59` and vendors
+the script in `base/mkdtboimg/`; Gitiles directory archives are generated on
+demand and are not byte-reproducible. `linux-oppo-a16` embeds the OPLUS/MTK
+vendor trees under `vendor/` in its pinned kernel archive, so the kernel builds
+from one self-contained tarball (no separate vendor repo).
+
+`tools/image-ci.py` checks the live x86_64 `index.toml` for these tools and
+queues any missing ones, in dependency order, before dispatching the images.
+
 ## CI
 
 `.github/workflows/images.yml` builds and publishes every supported image on
