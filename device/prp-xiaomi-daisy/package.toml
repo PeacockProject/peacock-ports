@@ -40,7 +40,6 @@ build_deps = [
   "file",
   "zig",
   "e2fsprogs",
-  "curl",
   "tar",
   "findutils",
   "gawk",
