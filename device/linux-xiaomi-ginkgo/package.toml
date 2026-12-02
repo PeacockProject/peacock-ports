@@ -1,7 +1,7 @@
 [package]
 name = "linux-xiaomi-ginkgo"
 version = "7.2.rc2.r1"
-description = "Mainline kernel for Xiaomi Redmi Note 8 (ginkgo / sm6125)"
+description = "Mainline kernel for Xiaomi Redmi Note 8 (ginkgo / sm6125); also builds a PRP-trimmed kernel (linux-xiaomi-ginkgo-prp) in the same tree"
 
 [install]
 layout = "system"
@@ -16,6 +16,13 @@ use_qemu = false
 # capability via toolchains.toml — no hardcoded cross packages or prefix.
 target_arch = "aarch64"
 capabilities = ["c-toolchain"]
+# This port builds two kernels from one source tree: the full OS kernel from
+# the checked-in ginkgo_defconfig (pass 1, $pkgdir), and a PRP-trimmed
+# all-built-in recovery kernel from config-prp (pass 2, stage-prp/). The
+# harness packages the latter as the linux-xiaomi-ginkgo-prp subpackage, so
+# the recovery image reuses this port instead of a separate linux-<dev>-prp.
+# The script reads PRP_KERNEL_CONFIG (injected by the builder).
+prp_kernel_config = "config-prp"
 
 
 # Virtual kernel/header slots, versioned with the kernel source. The matching

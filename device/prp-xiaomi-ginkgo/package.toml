@@ -8,9 +8,10 @@
 # monolithic, so the recovery image carries the kernel, initramfs and rootfs
 # together and there is no separate PRP_ROOTFS overlay.
 #
-# The PRP-trimmed kernel is the linux-xiaomi-ginkgo-prp port. It is a
-# build_dep_package: ftr installs it into this build chroot, putting the kernel
-# at /boot/zImage, the DTB at /boot/dtbs/qcom/ and the config at /boot/config.
+# The PRP-trimmed kernel is the linux-xiaomi-ginkgo-prp subpackage built by
+# the linux-xiaomi-ginkgo port. It is a build_dep_package: ftr installs it into
+# this build chroot, putting the kernel at /boot/zImage, the DTB at
+# /boot/dtbs/qcom/ and the config at /boot/config.
 # busybox (static) likewise installs to /usr/bin/busybox.
 #
 # Pin source to the commit whose build-bootimg.sh splits the port's

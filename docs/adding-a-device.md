@@ -101,9 +101,11 @@ device/
 ├── firmware-<name>/              vendor blobs extracted into /lib/firmware
 ├── <name>-display-fix/           OpenRC/Xorg/panel quirks
 ├── <name>-debug-netssh/          sshd-over-USB for early-boot debug
-├── <name>-sddm-quirk/            SDDM workarounds
-└── linux-<name>-prp/             separate PRP-trimmed kernel port (rare)
+└── <name>-sddm-quirk/            SDDM workarounds
 ```
+
+A PRP-trimmed kernel is not a separate port: it is a subpackage of the OS
+kernel port, built on a second pass from the same source tree (see §3.3).
 
 A device with no bootloader and no recovery port is still buildable as a
 system image (`peacock build`); the flash-set path simply returns nothing for
@@ -244,7 +246,8 @@ canonical example: it builds a mainline msm8953 kernel, patches the daisy DTS
 in-tree, installs modules under `stage/lib/modules`, and writes
 `stage/boot/zImage` + `stage/boot/dtbs/qcom/msm8953-xiaomi-daisy.dtb`.
 `linux-xiaomi-ginkgo` uses a `build.sh` with a checked-in `ginkgo_defconfig`
-for its vendor-style mainline tree.
+for its vendor-style mainline tree, plus a second `config-prp` pass that
+stages `stage-prp/` for the `linux-xiaomi-ginkgo-prp` subpackage.
 
 The hard artifact contract is **`stage/boot/zImage` plus at least one
 `.dtb`** under `stage/boot/dtbs/`. When it reuses a cached kernel package,
@@ -260,19 +263,18 @@ after installing the kernel package.
 #### PRP-trimmed kernels
 
 PRP needs a recovery kernel with the storage, display, input, and networking
-drivers built in. There are two supported shapes:
+drivers built in. In this tree that is always a subpackage of the OS kernel
+port: set `prp_kernel_config` (and optionally `prp_configure`) in the main
+kernel port. The port stages the recovery kernel under `stage-prp/boot/zImage`
+on a second pass, and the harness emits `<name>-prp` as a subpackage.
+`linux-xiaomi-daisy` and `linux-xiaomi-ginkgo` both do this with a
+`config-prp`.
 
-- **Subpackage from the OS kernel port.** Set `prp_kernel_config` (and
-  optionally `prp_configure`) in the main kernel port. The port builds a
-  second kernel into `stage-prp/`, and the harness emits `<name>-prp` as a
-  subpackage. `linux-xiaomi-daisy` does this with `config-prp`; the PRP kernel
-  lands at `stage-prp/boot/zImage`.
-- **Separate port.** Add `linux-<name>-prp` and list it in the recovery
-  port's `build_dep_packages`. `linux-xiaomi-ginkgo-prp` and
-  `prp-xiaomi-ginkgo` are the in-tree example: both source public commit-pinned
-  archives, and `PRP/configs/xiaomi-ginkgo.env` sets `KERNEL_PACKAGE` to the
-  separate port. Prefer the subpackage form when both kernels come from one
-  source tree — one download, one toolchain.
+Do not add a separate `linux-<name>-prp` port. Both kernels come from one
+source tree, one download, and one toolchain; a second port duplicates the
+source pin and can silently drift from the OS kernel. The recovery image still
+names `<name>-prp` in its `build_dep_packages` (or in PRP's `KERNEL_PACKAGE`),
+but that name now resolves to the subpackage.
 
 ### 3.4 Bootloader
 
@@ -449,16 +451,20 @@ kernel (`config`, staged as `zImage`) and the PRP-trimmed recovery kernel
 `linux-xiaomi-daisy-prp` subpackage). There is no separate
 `linux-xiaomi-daisy-prp` port directory.
 
-### 4.3 xiaomi-ginkgo (qcom SM6125, separate PRP kernel port)
+### 4.3 xiaomi-ginkgo (qcom SM6125, one port / two kernels)
 
-`xiaomi-ginkgo` is the example of the other PRP-kernel shape: its OS kernel
-(`linux-xiaomi-ginkgo`) and its PRP kernel (`linux-xiaomi-ginkgo-prp`) are
-separate ports. There is no `prp-xiaomi-ginkgo` port; the recovery image is
-built from `PRP/configs/xiaomi-ginkgo.env`, whose `KERNEL_PACKAGE` names the
-PRP kernel. SM6125 has no lk2nd port and its stock ABL does not patch a
-separately passed DTB, so the PRP kernel port concatenates the DTB onto
-`zImage`; the OS kernel port stages `Image.gz` plus the DTB. This is the
-pattern to copy when a device cannot use lk2nd.
+`xiaomi-ginkgo` is the no-lk2nd, appended-DTB example. `linux-xiaomi-ginkgo`
+is one port that produces both kernels: the OS kernel from `ginkgo_defconfig`
+(`boot/Image.gz` plus the DTB) and the PRP-trimmed recovery kernel from
+`config-prp` (`stage-prp/boot/zImage`, packaged as the
+`linux-xiaomi-ginkgo-prp` subpackage). There is no separate
+`linux-xiaomi-ginkgo-prp` port. The recovery image is built from
+`PRP/configs/xiaomi-ginkgo.env`, whose `KERNEL_PACKAGE` names the subpackage.
+
+SM6125 has no lk2nd port and its stock ABL does not patch a separately passed
+DTB, so the PRP subpackage concatenates the DTB onto `zImage`; the OS kernel
+package stages `Image.gz` plus the DTB. This is the pattern to copy when a
+device cannot use lk2nd.
 
 ## 5. Building
 
@@ -651,8 +657,9 @@ For PRP changes, rebuild only the recovery port:
 - **`peacock-ports/device/linux-xiaomi-daisy/`** — mainline kernel with DTS
   fixups, modules, and a PRP-trimmed subpackage. Good copy-paste base for a
   mainline port.
-- **`peacock-ports/device/linux-xiaomi-ginkgo-prp/`** — separate PRP kernel
-  port (the no-lk2nd, appended-DTB pattern).
+- **`peacock-ports/device/linux-xiaomi-ginkgo/`** — kernel source with checked-in
+  `ginkgo_defconfig` and `config-prp`; one port producing the OS kernel and the
+  `linux-xiaomi-ginkgo-prp` subpackage (no-lk2nd, appended-DTB pattern).
 - **`peacock-ports/device/minkernel-oppo-a16/`** — MTK bootloader port.
 - **`peacock-ports/device/lk2nd-msm8953/`** — qcom SoC-wide bootloader port,
   including the PRP-gated post-install flash hook.
