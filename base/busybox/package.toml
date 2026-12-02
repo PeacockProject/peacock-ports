@@ -13,7 +13,9 @@ checksum = "b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314"
 use_qemu = false
 type = "raw"
 # bzip2: the source is busybox-*.tar.bz2, extracted by tar in prepare().
-build_deps = ["make", "bzip2"]
+# gcc: busybox builds host tools (scripts/basic/fixdep) with HOSTCC=gcc; the
+# c-toolchain capability only provides the aarch64 cross compiler.
+build_deps = ["make", "bzip2", "gcc"]
 # Arch-agnostic: the cross toolchain + CROSS_COMPILE come from the
 # c-toolchain capability, resolved for whatever device arch consumes
 # busybox (aarch64, armv7h, ...). No hardcoded triple.
