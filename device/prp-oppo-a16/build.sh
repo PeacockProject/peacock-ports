@@ -20,6 +20,13 @@ prepare() {
   # path is a leftover TWRP artifact; make the DTB-less boot.img explicit.
   sed -i 's|^DTB_IMAGE=.*|DTB_IMAGE=""|' configs/oppo-a16.env
 
+  # The upstream profile points KERNEL_IMAGE/KERNEL_CONFIG at a local TWRP
+  # experiment tree. load_config sources the profile after build() exports its
+  # environment, so these values win; point them at the linux-oppo-a16
+  # build_dep_package instead.
+  sed -i 's|^KERNEL_IMAGE=.*|KERNEL_IMAGE="/boot/zImage"|' configs/oppo-a16.env
+  sed -i 's|^KERNEL_CONFIG=.*|KERNEL_CONFIG="/boot/config"|' configs/oppo-a16.env
+
   # The live signed repo is the `peacock` channel; the upstream default
   # (`stable`) is not populated.
   grep -q '^GENMIRROR_CHANNEL=' configs/oppo-a16.env || \
