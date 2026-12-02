@@ -11,5 +11,5 @@ use_qemu = false
 source = "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.0/e2fsprogs-1.47.0.tar.gz"
 checksum = ""
 type = "raw"
-build_deps = ["make", "zig", "pkgconf"]
+build_deps = ["binutils", "make", "zig", "pkgconf"]
 capabilities = ["c-toolchain"]

@@ -10,3 +10,7 @@ layout = "system"
 build_deps = ["make", "zig", "binutils"]
 type = "raw"
 source = "https://github.com/osm0sis/mkbootimg/archive/refs/heads/master.tar.gz"
+# zig cc is the full cross toolchain; the build runs on the host arch, not in a
+# qemu-emulated target chroot (which has no make/zig).
+use_qemu = false
+capabilities = ["c-toolchain"]
