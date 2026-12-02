@@ -9,7 +9,9 @@ layout = "system"
 [build]
 build_deps = ["make", "zig", "binutils"]
 type = "raw"
-source = "https://github.com/osm0sis/mkbootimg/archive/refs/heads/master.tar.gz"
+# Pinned to a commit: a moving ref cannot be checksum-verified.
+source = "https://github.com/osm0sis/mkbootimg/archive/17cea80bd5af64e45cdf9e263cad7555030e0e86.tar.gz"
+checksum = "807813ce7f7a4619ff5d6f3c9e0dae88565e377469a2f0e8e2fc521fe481f472"
 # zig cc is the full cross toolchain; the build runs on the host arch, not in a
 # qemu-emulated target chroot (which has no make/zig).
 use_qemu = false

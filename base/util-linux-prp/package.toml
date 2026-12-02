@@ -9,7 +9,7 @@ layout = "system"
 [build]
 use_qemu = false
 source = "https://www.kernel.org/pub/linux/utils/util-linux/v2.41/util-linux-2.41.tar.gz"
-checksum = ""
+checksum = "c014b5861695b603d0be2ad1e6f10d5838b9d7859e1dd72d01504556817d8a87"
 type = "raw"
 build_deps = ["binutils", "gawk", "make", "zig"]
 # c-toolchain only resolves the consuming device's $ARCH; the actual compile is

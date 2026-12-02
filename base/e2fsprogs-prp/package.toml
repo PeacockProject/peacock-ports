@@ -9,7 +9,7 @@ layout = "system"
 [build]
 use_qemu = false
 source = "https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.0/e2fsprogs-1.47.0.tar.gz"
-checksum = ""
+checksum = "0b4fe723d779b0927fb83c9ae709bc7b40f66d7df36433bef143e41c54257084"
 type = "raw"
 build_deps = ["binutils", "gawk", "make", "zig", "pkgconf"]
 capabilities = ["c-toolchain"]

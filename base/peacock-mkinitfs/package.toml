@@ -8,8 +8,9 @@ description = "Standalone CLI that builds the Peacock initramfs cpio.gz. Replace
 layout = "system"
 
 [build]
-source = "https://github.com/PeacockProject/peacock-mkinitfs/archive/refs/heads/main.tar.gz"
-checksum = ""
+# Pinned to a commit: a moving ref cannot be checksum-verified.
+source = "https://github.com/PeacockProject/peacock-mkinitfs/archive/6021030895478ffb3b5fc5509c0606c125ed6af5.tar.gz"
+checksum = "033ac46c6befa0eab94ceb536e1b99a4f64d7708cb090fa4272e3e5508e39b1f"
 build_deps = ["go", "coreutils"]
 use_qemu = false
 cross_compile = ""

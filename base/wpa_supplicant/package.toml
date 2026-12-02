@@ -9,7 +9,7 @@ layout = "system"
 [build]
 use_qemu = false
 source = "https://w1.fi/releases/wpa_supplicant-2.10.tar.gz"
-checksum = ""
+checksum = "20df7ae5154b3830355f8ab4269123a87affdea59fe74fe9292a91d0d7e17b2f"
 type = "raw"
 build_deps = ["make", "zig", "pkgconf"]
 # libnl provides the static libnl-3.a / libnl-genl-3.a + headers + .pc that the
