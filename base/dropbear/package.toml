@@ -26,7 +26,9 @@ use_qemu = false
 type = "raw"
 # bzip2: the source is dropbear-*.tar.bz2, extracted by tar in prepare().
 # gawk: configure's config.status generates the Makefile with awk.
-build_deps = ["make", "zig", "bzip2", "gawk"]
+# binutils: configure needs ar/ranlib to create the bundled libtomcrypt and
+# libtommath archives (without it AR=':' and the final link finds no .a).
+build_deps = ["make", "zig", "bzip2", "gawk", "binutils"]
 # c-toolchain only resolves the consuming device's $ARCH; the actual compile is
 # zig cc against musl (no hardcoded triple, no glibc cross toolchain).
 capabilities = ["c-toolchain"]
