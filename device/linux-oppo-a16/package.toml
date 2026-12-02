@@ -15,8 +15,12 @@ layout = "system"
 # fc86fef adds in-tree build support (-I$(src) for every directory, matching
 # the vendor's O=out build) and restores the kernel-4.19 -> . helper symlink
 # used by the OPLUS charger/slabtrace headers.
-source = "https://github.com/PeacockProject/android_kernel_oppo_mt6765/archive/fc86fef7be050d1726646e0e526cc8da19a3da20.tar.gz"
-checksum = "57075ca23be6306455c9efbf8ad3f642a30dd288b24d0031fa37bdfccaa2d953"
+#
+# 33dad939 makes the build work with packaged host tools: gen_kheaders.sh
+# falls back to PATH cpio when the vendor's in-tree tools/build/cpio prebuilt
+# is absent, and DEPMOD uses PATH instead of the hardcoded /sbin/depmod.
+source = "https://github.com/PeacockProject/android_kernel_oppo_mt6765/archive/33dad9399cd7a06c31be98823b0db3c5b1755bec.tar.gz"
+checksum = "0dcd5758c6143f63681d58aa8074f7cfbe4783d50953b207edd2d0943829facf"
 type = "kernel"
 build_deps = ["gcc", "make", "bc", "bison", "flex", "dtc", "kmod", "cpio", "python", "perl", "openssl", "gawk", "diffutils"]
 use_qemu = false
