@@ -8,8 +8,8 @@ layout = "system"
 
 [build]
 type = "raw"
-source = "https://github.com/PeacockProject/linux_sm6125_ginkgo/archive/952a285a8b806a57acf329776babfc0ea08cd580.tar.gz"
-checksum = "c15bb17709f322a6cce699afdd559d2de1e6617564da95975d75da76047f79ea"
+source = "https://github.com/PeacockProject/linux_sm6125_ginkgo/archive/337e57032e9c8975e88774cd4eea315315887402.tar.gz"
+checksum = "b6626e2d819a8342a4be9ce30eda8ce4da7b6f61264a6de74a829a1a56d17272"
 build_deps = ["gcc", "make", "bc", "bison", "flex", "dtc", "kmod", "cpio", "python", "perl", "openssl", "gawk", "diffutils"]
 use_qemu = false
 # Cross toolchain + CROSS_COMPILE resolve from target_arch + the c-toolchain
