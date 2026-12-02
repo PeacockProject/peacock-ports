@@ -11,7 +11,7 @@ MAKE_ARGS="ARCH=$ARCH_DEF"
 if [ -n "${CROSS_COMPILE:-}" ]; then
   MAKE_ARGS="$MAKE_ARGS CROSS_COMPILE=${CROSS_COMPILE}"
 fi
-JOBS="${PEACOCK_JOBS:-4}"
+JOBS="${PEACOCK_JOBS:-${jobs:-4}}"
 if [ -z "$JOBS" ] || [ "$JOBS" -lt 1 ]; then
   JOBS=1
 fi
