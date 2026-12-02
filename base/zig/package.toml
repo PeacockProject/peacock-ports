@@ -1,0 +1,19 @@
+[package]
+name = "zig"
+version = "0.15.2"
+description = "Zig compiler and cross toolchain (upstream static binary distribution)"
+
+[install]
+layout = "system"
+
+[build]
+# The upstream release is an already-built host toolchain, so this is a raw
+# extraction port like go-bootstrap. It is pinned to x86_64 because the image
+# packages build in the x86_64 chroot and invoke `zig cc` for target code;
+# publishing an aarch64-labelled copy of an x86_64 binary would be wrong.
+type = "raw"
+source = "https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz"
+checksum = "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239"
+target_arch = "x86_64"
+use_qemu = false
+build_deps = ["coreutils", "tar", "xz"]

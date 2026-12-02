@@ -134,6 +134,7 @@ peacock-ports/
 │   ├── mirror-flavor-rootfs.sh   mirror a distro rootfs + print its digest
 │   ├── publish-blueprints.sh     sign + publish blueprints to genmirror
 │   ├── publish-images.py         publish PRP/MK images from signed packages
+│   ├── image-ci.py               discover + dispatch image builds through pkgd
 │   └── apk-tools/                Alpine apk build-env port
 │
 ├── docs/adding-a-device.md     porting walkthrough

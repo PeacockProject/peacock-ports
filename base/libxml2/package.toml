@@ -1,0 +1,16 @@
+[package]
+name = "libxml2"
+version = "2.13.8"
+description = "XML C parser and toolkit (shared library used by LLVM's lld)"
+
+[install]
+layout = "system"
+
+[build]
+source = "https://download.gnome.org/sources/libxml2/2.13/libxml2-2.13.8.tar.xz"
+checksum = "277294cb33119ab71b2bc81f2f445e9bc9435b893ad15bb2cd2b0e859a0ee84a"
+type = "autotools"
+# lld only needs the shared library. Python bindings, lzma, and zlib support
+# would add dependencies with no benefit for a linker host tool.
+configure_args = "--without-python --without-lzma --without-zlib --disable-static"
+build_deps = ["gcc", "make", "gawk"]

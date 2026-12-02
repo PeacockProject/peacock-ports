@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+"""Discover, preflight, and build PRP / MinKernel images through pkgd.
+
+The GitHub workflow checks out peacock-ports at the pushed commit, then runs::
+
+    tools/image-ci.py --ref "$GITHUB_SHA"
+
+The helper:
+
+1. discovers every ``device/prp-*`` and ``device/minkernel-*`` port and the
+   target architecture from ``device/<device>/device.toml``;
+2. collects the host-tool packages those image builds need (recursively through
+   ``build_dep_packages``) and checks the live x86_64 index;
+3. asks pkgd to build any missing tools first, waiting for each one;
+4. dispatches the image packages with the pushed commit pinned as ``ref`` and
+   waits for every job to finish.
+
+Only the pkgd API is used; no build runs on the GitHub runner.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import subprocess
+import sys
+import time
+import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+PORTS = Path(__file__).resolve().parents[1]
+DEFAULT_BASE_URL = os.environ.get("PKGD_URL", "https://genmirror.peacockos.org")
+DEFAULT_TIMEOUT = 5 * 60 * 60
+DEFAULT_POLL = 20.0
+IMAGE_PREFIXES = ("prp-", "minkernel-")
+SUPPORTED_ARCHES = {"aarch64", "x86_64"}
+# All image builds execute in the worker's x86_64 sandbox rootfs. Tools that
+# execute during those builds come from this repo, even when the image itself
+# targets aarch64.
+HOST_ARCH = "x86_64"
+
+
+class CiError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Target:
+    package: str
+    port: Path
+    device: str
+    arch: str
+    kind: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.kind}/{self.device} ({self.arch})"
+
+
+def host_arch() -> str:
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "amd64"):
+        return "x86_64"
+    if machine in ("aarch64", "arm64"):
+        return "aarch64"
+    raise CiError(f"unsupported CI host architecture: {machine or 'unknown'}")
+
+
+def load_toml(path: Path) -> dict:
+    try:
+        with path.open("rb") as fh:
+            return tomllib.load(fh)
+    except OSError as exc:
+        raise CiError(f"cannot read {path}: {exc}") from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise CiError(f"invalid TOML in {path}: {exc}") from exc
+
+
+def find_device_arch(ports_root: Path, device: str) -> str:
+    path = ports_root / "device" / device / "device.toml"
+    data = load_toml(path)
+    arch = (data.get("device") or {}).get("architecture")
+    if not isinstance(arch, str) or not arch:
+        raise CiError(f"{path} has no [device].architecture")
+    return arch
+
+
+def discover_targets(ports_root: Path = PORTS) -> tuple[list[Target], list[str]]:
+    """Return supported image targets plus human-readable skip reasons."""
+    targets: list[Target] = []
+    skipped: list[str] = []
+    device_root = ports_root / "device"
+    for port in sorted(p for p in device_root.iterdir() if p.is_dir()):
+        manifest_path = port / "package.toml"
+        if not manifest_path.is_file():
+            continue
+        manifest = load_toml(manifest_path)
+        name = (manifest.get("package") or {}).get("name")
+        if not isinstance(name, str):
+            continue
+        prefix = next((p for p in IMAGE_PREFIXES if name.startswith(p)), None)
+        if prefix is None:
+            continue
+        device = name[len(prefix):]
+        if not device:
+            continue
+        arch = find_device_arch(ports_root, device)
+        if arch not in SUPPORTED_ARCHES:
+            skipped.append(
+                f"{name}: device/{device}/device.toml targets {arch}; "
+                "the worker has no provisioned rootfs/repo for that arch"
+            )
+            continue
+        kind = "mk" if prefix == "minkernel-" else "prp"
+        targets.append(Target(name, port, device, arch, kind))
+    return targets, skipped
+
+
+def load_catalog(ports_root: Path = PORTS) -> dict[str, Path]:
+    catalog: dict[str, Path] = {}
+    for category in sorted(p for p in ports_root.iterdir() if p.is_dir()):
+        if category.name.startswith("."):
+            continue
+        for port in sorted(p for p in category.iterdir() if p.is_dir()):
+            manifest_path = port / "package.toml"
+            if not manifest_path.is_file():
+                continue
+            manifest = load_toml(manifest_path)
+            name = (manifest.get("package") or {}).get("name")
+            if isinstance(name, str) and name:
+                catalog[name] = port
+    return catalog
+
+
+def resolve_port(catalog: dict[str, Path], package: str) -> str | None:
+    """Match a package name to a port, including ``<parent>-prp`` subpackages."""
+    if package in catalog:
+        return package
+    if package.endswith("-prp") and package[:-4] in catalog:
+        return package[:-4]
+    return None
+
+
+class ToolResolver:
+    def __init__(self, ports_root: Path = PORTS) -> None:
+        self.ports_root = ports_root
+        self.catalog = load_catalog(ports_root)
+        self.toolchains = load_toml(ports_root / "toolchains.toml")
+
+    def manifest(self, name: str) -> dict:
+        return load_toml(self.catalog[name] / "package.toml")
+
+    def capability_packages(self, manifest: dict, default_arch: str) -> set[str]:
+        package = manifest.get("package") or {}
+        build = manifest.get("build") or {}
+        target_arch = build.get("target_arch") or default_arch
+        libc = package.get("libc", "glibc")
+        mode = "native" if target_arch == HOST_ARCH else "cross"
+        table = (
+            (self.toolchains.get("libc") or {})
+            .get(libc, {})
+            .get(mode, {})
+        )
+        out: set[str] = set()
+        for capability in build.get("capabilities") or []:
+            entry = table.get(capability)
+            if not entry:
+                raise CiError(
+                    f"{package.get('name', '?')}: no {libc}/{mode} package set "
+                    f"for capability {capability!r}"
+                )
+            for raw in entry.get("packages") or []:
+                out.add(
+                    raw.replace("{arch}", target_arch).replace(
+                        "{triple}", self._triple(libc, target_arch)
+                    )
+                )
+        return out
+
+    def _triple(self, libc: str, arch: str) -> str:
+        try:
+            return self.toolchains["triples"][libc][arch]
+        except KeyError as exc:
+            raise CiError(f"no {libc} triple for {arch}") from exc
+
+    def required_host_packages(self, targets: list[Target]) -> set[str]:
+        needed: set[str] = set()
+        seen: set[str] = set()
+
+        def add_tool(name: str) -> None:
+            if name in needed:
+                return
+            needed.add(name)
+            resolved = resolve_port(self.catalog, name)
+            if resolved is None:
+                return
+            manifest = self.manifest(resolved)
+            for dep in (manifest.get("package") or {}).get("depends") or []:
+                if isinstance(dep, str):
+                    add_tool(dep)
+
+        def visit(name: str, default_arch: str) -> None:
+            resolved = resolve_port(self.catalog, name)
+            if resolved is None:
+                # A build_dep_package with no port cannot be checked here; the
+                # build will report it. A plain build_dep must be published.
+                add_tool(name)
+                return
+            if resolved in seen:
+                return
+            seen.add(resolved)
+            manifest = self.manifest(resolved)
+            build = manifest.get("build") or {}
+            for dep in build.get("build_deps") or []:
+                if isinstance(dep, str):
+                    add_tool(dep)
+            for package in self.capability_packages(manifest, default_arch):
+                add_tool(package)
+            for dep in build.get("build_dep_packages") or []:
+                if isinstance(dep, str):
+                    visit(dep, default_arch)
+
+        for target in targets:
+            visit(target.package, target.arch)
+        return needed
+
+
+def load_index(base_url: str, arch: str, timeout: float = 30.0) -> dict[str, str]:
+    url = f"{base_url.rstrip('/')}/peacock/{arch}/index.toml"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            data = tomllib.load(resp)
+    except (OSError, urllib.error.URLError, tomllib.TOMLDecodeError) as exc:
+        raise CiError(f"cannot read {url}: {exc}") from exc
+    out: dict[str, str] = {}
+    for entry in data.get("package") or []:
+        name = entry.get("name")
+        if isinstance(name, str):
+            out[name] = str(entry.get("version", ""))
+    return out
+
+
+def _request_json(
+    url: str,
+    *,
+    token: str | None = None,
+    method: str = "GET",
+    payload: dict | None = None,
+    timeout: float = 30.0,
+    attempts: int = 5,
+) -> dict:
+    data = None
+    headers = {"Accept": "application/json"}
+    if payload is not None:
+        data = json.dumps(payload).encode()
+        headers["Content-Type"] = "application/json"
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    last_error: Exception | None = None
+    for attempt in range(attempts):
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read()
+            return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", "replace")
+            if exc.code in (429, 500, 502, 503, 504) and attempt + 1 < attempts:
+                last_error = CiError(f"{method} {url}: HTTP {exc.code}: {body[:300]}")
+                time.sleep(min(2 ** attempt, 30))
+                continue
+            raise CiError(f"{method} {url}: HTTP {exc.code}: {body[:500]}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_error = exc
+            if attempt + 1 < attempts:
+                time.sleep(min(2 ** attempt, 30))
+                continue
+            raise CiError(f"{method} {url}: {exc}") from exc
+        except json.JSONDecodeError as exc:
+            raise CiError(f"{method} {url}: invalid JSON response") from exc
+    raise CiError(f"{method} {url}: {last_error}")
+
+
+def dispatch(
+    base_url: str, token: str, arch: str, package: str, ref: str
+) -> dict:
+    url = (
+        f"{base_url.rstrip('/')}/peacock/{urllib.parse.quote(arch)}/"
+        f"{urllib.parse.quote(package)}"
+    )
+    return _request_json(url, token=token, method="UPDATE", payload={"ref": ref})
+
+
+def job_status(base_url: str, token: str, uuid: str, include_log: bool = False) -> dict:
+    query = "?log=1" if include_log else ""
+    url = f"{base_url.rstrip('/')}/_update/jobs/{uuid}{query}"
+    return (_request_json(url, token=token).get("job") or {})
+
+
+def dispatch_and_wait(
+    *,
+    base_url: str,
+    token: str,
+    arch: str,
+    package: str,
+    ref: str,
+    timeout: float,
+    poll_interval: float,
+    dry_run: bool = False,
+) -> dict:
+    if dry_run:
+        print(f"[image-ci] plan: dispatch {arch}/{package} ref={ref[:12]}")
+        return {"status": "planned", "uuid": None}
+
+    response = dispatch(base_url, token, arch, package, ref)
+    job = response.get("job") or {}
+    uuid = job.get("uuid")
+    if not uuid:
+        raise CiError(f"pkgd did not return a job uuid for {arch}/{package}: {response}")
+    dedup = " (already active)" if response.get("deduplicated") else ""
+    print(f"[image-ci] queued {arch}/{package} job {uuid}{dedup}")
+
+    deadline = time.monotonic() + timeout
+    last = None
+    while True:
+        job = job_status(base_url, token, uuid)
+        status = job.get("status")
+        if status != last:
+            print(f"[image-ci] {arch}/{package}: {status}")
+            last = status
+        if status == "succeeded":
+            return job
+        if status == "failed":
+            detail = job.get("error") or "no error recorded"
+            log_tail = ""
+            try:
+                with_log = job_status(base_url, token, uuid, include_log=True)
+                log_tail = (with_log.get("log") or "").strip()
+            except CiError:
+                pass
+            message = f"{arch}/{package} failed: {detail}"
+            if log_tail:
+                message += "\n--- log tail ---\n" + log_tail[-4000:]
+            raise CiError(message)
+        if status not in ("queued", "running"):
+            raise CiError(f"{arch}/{package}: unexpected job status {status!r}")
+        if time.monotonic() >= deadline:
+            raise CiError(
+                f"{arch}/{package}: timed out after {int(timeout)}s (job {uuid})"
+            )
+        time.sleep(poll_interval)
+
+
+def dependency_order(
+    packages: set[str], resolver: ToolResolver, published: set[str]
+) -> list[str]:
+    """Topologically order tool packages, dependencies first."""
+    order: list[str] = []
+    visiting: set[str] = set()
+    done: set[str] = set()
+
+    def visit(package: str) -> None:
+        if package in done or package in published:
+            return
+        if package in visiting:
+            raise CiError(f"dependency cycle while ordering {package}")
+        resolved = resolve_port(resolver.catalog, package)
+        if resolved is None:
+            raise CiError(
+                f"cannot build {package}: no peacock-ports producer and it is "
+                f"not published in {HOST_ARCH}"
+            )
+        visiting.add(package)
+        manifest = resolver.manifest(resolved)
+        package_table = manifest.get("package") or {}
+        build = manifest.get("build") or {}
+        for dep in package_table.get("depends") or []:
+            if (
+                isinstance(dep, str)
+                and dep != package
+                and dep in packages
+                and dep not in published
+            ):
+                visit(dep)
+        for dep in build.get("build_deps") or []:
+            # Only order tools that are themselves in the build set. Published
+            # deps are already satisfied, and unrelated ports must not drag
+            # their whole build closure into this run. Self-references (gcc
+            # rebuilding itself) are expected and not a cycle.
+            if (
+                isinstance(dep, str)
+                and dep != package
+                and dep in packages
+                and dep not in published
+            ):
+                visit(dep)
+        for dep in build.get("build_dep_packages") or []:
+            if (
+                isinstance(dep, str)
+                and dep != package
+                and dep in packages
+                and dep not in published
+            ):
+                visit(dep)
+        visiting.remove(package)
+        done.add(package)
+        order.append(package)
+
+    for package in sorted(packages):
+        visit(package)
+    return order
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--base-url", default=DEFAULT_BASE_URL,
+        help=f"pkgd base URL (default: {DEFAULT_BASE_URL})",
+    )
+    parser.add_argument(
+        "--ref", default=os.environ.get("GITHUB_SHA", ""),
+        help="commit SHA the worker must build (default: $GITHUB_SHA)",
+    )
+    parser.add_argument(
+        "--target", action="append", default=[],
+        help="only build this package (repeatable)",
+    )
+    parser.add_argument(
+        "--rebuild", action="append", default=[],
+        help="force-rebuild a tool package before the images (repeatable)",
+    )
+    parser.add_argument(
+        "--no-tools", action="store_true",
+        help="skip the host-tool preflight (tools must already be published)",
+    )
+    parser.add_argument(
+        "--list", action="store_true", help="print discovered targets and exit",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="print the plan without contacting pkgd",
+    )
+    parser.add_argument(
+        "--timeout", type=float, default=DEFAULT_TIMEOUT,
+        help=f"per-job timeout in seconds (default: {DEFAULT_TIMEOUT})",
+    )
+    parser.add_argument(
+        "--poll-interval", type=float, default=DEFAULT_POLL,
+        help=f"status poll interval in seconds (default: {DEFAULT_POLL})",
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="emit a machine-readable summary",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv or sys.argv[1:])
+    resolver = ToolResolver(PORTS)
+    targets, skipped = discover_targets(PORTS)
+
+    if args.target:
+        wanted = set(args.target)
+        known = {t.package for t in targets}
+        unknown = sorted(wanted - known)
+        if unknown:
+            raise CiError(
+                "unknown or unsupported target(s): " + ", ".join(unknown)
+            )
+        targets = [t for t in targets if t.package in wanted]
+
+    for reason in skipped:
+        print(f"[image-ci] skip {reason}", file=sys.stderr)
+
+    if args.list:
+        for target in targets:
+            print(f"{target.package}\t{target.arch}\t{target.port}")
+        return 0
+
+    if not targets:
+        raise CiError("no supported image targets found")
+
+    print("[image-ci] targets: " + ", ".join(t.label for t in targets))
+
+    token = os.environ.get("PKGD_TOKEN", "")
+    if not token and not args.dry_run:
+        raise CiError("PKGD_TOKEN is not set; create an Authentik API token for a peacock-maintainers user and add it as a repository secret")
+
+    ref = args.ref.strip()
+    if not ref:
+        try:
+            ref = subprocess.run(
+                ["git", "-C", str(PORTS), "rev-parse", "HEAD"],
+                check=True, capture_output=True, text=True,
+            ).stdout.strip()
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise CiError("--ref is required (or set GITHUB_SHA)") from exc
+    if len(ref) < 7 or any(c not in "0123456789abcdefABCDEF" for c in ref):
+        raise CiError(f"invalid ref: {ref!r}")
+
+    index = load_index(args.base_url, HOST_ARCH)
+    needed = resolver.required_host_packages(targets)
+    missing = needed - set(index)
+    forced = set(args.rebuild)
+    build_set = set(missing) | forced
+    if not args.no_tools and build_set:
+        order = dependency_order(build_set, resolver, set(index) - forced)
+        print(
+            "[image-ci] tool build order: "
+            + (" -> ".join(order) if order else "(nothing)")
+        )
+        for package in order:
+            print(
+                f"[image-ci] tool {package}: "
+                + ("forced" if package in forced else "not published")
+            )
+            dispatch_and_wait(
+                base_url=args.base_url,
+                token=token,
+                arch=HOST_ARCH,
+                package=package,
+                ref=ref,
+                timeout=args.timeout,
+                poll_interval=args.poll_interval,
+                dry_run=args.dry_run,
+            )
+
+    failures: list[str] = []
+    published: list[str] = []
+    for target in targets:
+        try:
+            job = dispatch_and_wait(
+                base_url=args.base_url,
+                token=token,
+                arch=target.arch,
+                package=target.package,
+                ref=ref,
+                timeout=args.timeout,
+                poll_interval=args.poll_interval,
+                dry_run=args.dry_run,
+            )
+            published.append(target.package)
+            print(f"[image-ci] OK {target.label} {job.get('uuid') or ''}".rstrip())
+        except CiError as exc:
+            failures.append(str(exc))
+            print(f"[image-ci] FAIL {target.label}: {exc}", file=sys.stderr)
+
+    if args.json:
+        print(json.dumps({
+            "ref": ref,
+            "base_url": args.base_url,
+            "published": published,
+            "failed": failures,
+        }, indent=2))
+
+    if failures:
+        print(f"[image-ci] {len(failures)} target(s) failed", file=sys.stderr)
+        return 1
+    print(f"[image-ci] done: {len(published)} image target(s) published")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except CiError as exc:
+        print(f"image-ci: error: {exc}", file=sys.stderr)
+        raise SystemExit(1)

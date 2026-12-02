@@ -11,7 +11,7 @@ layout = "system"
 type = "raw"
 source = "https://github.com/msm8953-mainline/linux/archive/v6.16.3-r0.tar.gz"
 checksum = "f84c20e6dd6acf205fe1b64632a00d66307cc4676f5dc9b1d5ff7fe7867e2b1e"
-build_deps = ["make", "bc", "dtc", "kmod", "cpio", "python", "perl", "openssl"]
+build_deps = ["gcc", "make", "bc", "bison", "flex", "dtc", "kmod", "cpio", "python", "perl", "openssl", "gawk", "diffutils"]
 use_qemu = false
 # Cross toolchain + CROSS_COMPILE are resolved from target_arch + the
 # c-toolchain capability via toolchains.toml — no hardcoded cross packages

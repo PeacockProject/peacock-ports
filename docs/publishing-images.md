@@ -59,9 +59,51 @@ Defaults: `--live` comes from `PKGD_LIVE`, the signing key from
 `PKGD_GENMIRROR_SEC`, and the signer from `FTR_SIGN`. The tool is idempotent
 and takes an exclusive lock, so it is safe to rerun.
 
-The pkgd worker does not call the publisher automatically. Run it after new
-`prp-*` or `minkernel-*` packages are published; an empty `images/index.toml`
-is valid and means no image packages have been published yet.
+The pkg-worker now calls the publisher automatically after it publishes a
+`prp-*` or `minkernel-*` feather package, so a normal queued image rebuild
+updates both trees in one job. The tool is also safe to run by hand after a
+manual package publication; it is idempotent and takes an exclusive lock.
+
+## CI
+
+`.github/workflows/images.yml` builds and publishes every supported image on
+pushes that touch an image port, its device metadata, a build tool, or the
+publisher. The runner only talks to pkgd; the host worker does the compilation.
+
+One-time setup:
+
+1. In Authentik, create an **API** token for a user in `peacock-maintainers`
+   (**Directory → Tokens**, `intent = "api"`). The default `verification`
+   intent is rejected by `/users/me/`.
+2. Add the token to the `peacock-ports` repository as the secret
+   `PKGD_TOKEN` (`gh secret set PKGD_TOKEN`).
+3. Optionally set `PKGD_URL` in the workflow if the endpoint is not
+   `https://genmirror.peacockos.org`.
+
+The helper pins the pushed commit in every request:
+
+```sh
+python3 tools/image-ci.py --ref "$GITHUB_SHA"
+```
+
+It discovers `device/prp-*` and `device/minkernel-*`, reads each target
+architecture from `device/<device>/device.toml`, and skips devices whose arch
+has no worker rootfs/repo (`armv7` today). It then checks the live x86_64 index
+for the host tools those builds need, builds any missing tools first, and
+finally dispatches the image packages. Every job is polled through
+`GET /_update/jobs/<uuid>`; a failed job prints its log tail and fails the
+workflow.
+
+Manual runs can restrict targets and force tool rebuilds:
+
+```sh
+# one image
+gh workflow run images.yml -f targets=prp-oppo-a16
+
+# rebuild zig first, then every image
+gh workflow run images.yml -f rebuild=zig
+```
+
 
 ## Verification
 

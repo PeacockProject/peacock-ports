@@ -20,6 +20,13 @@ layout = "system"
 source = "https://github.com/PeacockProject/MinKernel/archive/refs/heads/master.tar.gz"
 checksum = ""
 type = "bootloader"
-build_deps = ["make", "clang", "lld", "llvm", "android-tools", "dtc", "python", "gzip", "coreutils"]
+# Clang and lld come from the `llvm` package (host x86_64), mkbootimg from the
+# PeacockOS package built with zig, and the C/C++ runtime libraries from gcc/
+# zlib/zstd/libxml2. The Makefile targets aarch64-none-elf itself; the cross
+# toolchain capability only satisfies the build planner and is not invoked.
+build_deps = ["make", "llvm", "mkbootimg", "gcc", "zlib", "zstd", "libxml2", "dtc", "python", "gzip", "coreutils"]
+use_qemu = false
+target_arch = "aarch64"
+capabilities = ["c-toolchain"]
 # Build via the bootloader type (lib/build/bootloader.sh); ./build.sh sets the
 # make target + output image.

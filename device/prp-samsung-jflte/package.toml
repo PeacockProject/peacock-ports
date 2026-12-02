@@ -8,7 +8,9 @@
 # Final artifact installed at:
 #   /usr/share/peacock/recovery/prp-samsung-jflte-recovery.img
 # jflte is split: the PRP_ROOTFS overlay is built separately with `make overlay`
-# and is not staged by this port yet.
+# and is not staged by this port yet. It is intentionally excluded from the
+# images workflow: the worker has no armv7h rootfs or repo yet, so the target is
+# reported as skipped until that arch is provisioned.
 
 [package]
 name = "prp-samsung-jflte"
@@ -24,7 +26,7 @@ layout = "system"
 source = "https://github.com/PeacockProject/PRP/archive/refs/heads/master.tar.gz"
 checksum = ""
 type = "raw"
-build_deps = ["gcc", "make", "android-tools", "python", "cpio", "gzip", "coreutils", "sed", "file"]
+build_deps = ["gcc", "make", "mkbootimg", "python", "cpio", "gzip", "coreutils", "sed", "file"]
 # prepare() (default) extracts the PRP tarball (strip 1). ./build.sh runs PRP's
 # make initramfs/bootimg targets verbatim and stages the recovery boot.img into
 # $pkgdir.

@@ -14,18 +14,16 @@
 # version off the commit count (0.0.<n>).
 #
 # Build deps:
-# - mkbootimg: ships in `android-tools` on Arch.
+# - mkbootimg: PeacockOS package built from osm0sis' portable tools.
+# - zig: PRP cross-compiles its static aarch64 init stub with `zig cc`.
 # - python3: required by mkbootimg and PRP's check-kernel-config.sh.
 # - cpio, gzip, find, sed, file, sha256sum: PRP initramfs assembly.
-# - busybox-static: PRP installs busybox into its initramfs; provided
-#   by the `busybox` peacock port at /boot or via $BUSYBOX_STATIC.
+# - busybox: PRP installs the feather-built static busybox into its
+#   initramfs; built as a build_dep_package and read from $BUSYBOX_STATIC.
 #
-# Runtime dep: a kernel image. PRP's scripts/common.sh resolves
-# $KERNEL_IMAGE → $KERNEL_PACKAGE → the configured peacock kernel
-# cache. The matching kernel for this device is `linux-oppo-a16`,
-# which must be built (and its zImage available at one of the
-# documented cache paths) before this port can produce a bootable
-# recovery image.
+# build_dep_packages: the matching kernel and busybox are built for this
+# target and ftr-installed into the build overlay before the image build.
+# linux-oppo-a16 stages /boot/zImage; PRP consumes it via $KERNEL_IMAGE.
 
 [package]
 name = "prp-oppo-a16"
@@ -41,6 +39,13 @@ layout = "system"
 source = "https://github.com/PeacockProject/PRP/archive/refs/heads/master.tar.gz"
 checksum = ""
 type = "raw"
-build_deps = ["gcc", "make", "android-tools", "python", "cpio", "gzip", "coreutils", "sed", "file"]
+build_deps = ["gcc", "make", "mkbootimg", "zig", "python", "cpio", "gzip", "coreutils", "sed", "file"]
+build_dep_packages = ["linux-oppo-a16", "busybox"]
+# The image runs in the x86_64 chroot but targets aarch64. PRP itself compiles
+# only a small static init stub (with zig) and assembles the ramdisk, so a
+# cross build is correct here and avoids qemu.
+use_qemu = false
+target_arch = "aarch64"
+capabilities = ["c-toolchain"]
 # prepare() (default) extracts the PRP tarball (strip 1); ./build.sh runs PRP's
 # make initramfs/bootimg targets verbatim and stages the recovery image.

@@ -13,6 +13,10 @@ build() {
   OUT_DIR="${OUT_DIR:-$(pwd)/out/oppo-a16}"
   mkdir -p "$OUT_DIR"
 
+  # Kernel + busybox were ftr-installed as build_dep_packages.
+  export KERNEL_IMAGE="${KERNEL_IMAGE:-/boot/zImage}"
+  export BUSYBOX_STATIC="${BUSYBOX_STATIC:-/usr/bin/busybox}"
+
   make initramfs TARGET=oppo-a16 OUT_DIR="$OUT_DIR"
   make bootimg TARGET=oppo-a16 OUT_DIR="$OUT_DIR"
 

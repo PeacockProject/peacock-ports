@@ -56,3 +56,10 @@ jobs:
 
       - name: lib/build phase-model tests
         run: ./tests/buildlib_test.sh
+
+      - name: pkgd, worker, and image-CI tests
+        run: |
+          python3 -m py_compile tools/image-ci.py tools/publish-images.py
+          python3 -m py_compile tools/pkgd/pkgd.py tools/pkgd/worker.py tools/pkgd/jobqueue.py
+          python3 -m unittest -v tools/test_image_ci.py
+          (cd tools/pkgd && python3 -m unittest -v test_worker.py)

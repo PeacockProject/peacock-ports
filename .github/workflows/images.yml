@@ -1,0 +1,79 @@
+name: images
+
+# Build and publish the PRP recovery images and MinKernel boot images through
+# pkgd. The runner only dispatches authenticated UPDATE requests and polls the
+# job API; compilation happens on the genmirror host.
+#
+# Requires a repository secret PKGD_TOKEN: an Authentik API token whose user is
+# a member of peacock-maintainers. See docs/publishing-images.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'device/prp-*/**'
+      - 'device/minkernel-*/**'
+      - 'device/linux-*/**'
+      - 'device/*/device.toml'
+      - 'base/zig/**'
+      - 'base/llvm/**'
+      - 'base/cpio/**'
+      - 'base/mkbootimg/**'
+      - 'base/bc/**'
+      - 'base/kmod/**'
+      - 'base/busybox/**'
+      - 'base/peacock-splash/**'
+      - 'base/dropbear/**'
+      - 'tools/publish-images.py'
+      - 'tools/image-ci.py'
+      - '.github/workflows/images.yml'
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: 'Space-separated package names (empty = all supported images)'
+        type: string
+        default: ''
+      rebuild:
+        description: 'Space-separated tool packages to force-rebuild first'
+        type: string
+        default: ''
+      ref:
+        description: 'Commit SHA to build (empty = workflow commit)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show targets
+        run: python3 tools/image-ci.py --list
+
+      - name: Build and publish images
+        env:
+          PKGD_TOKEN: ${{ secrets.PKGD_TOKEN }}
+          INPUT_TARGETS: ${{ inputs.targets }}
+          INPUT_REBUILD: ${{ inputs.rebuild }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          ref="${INPUT_REF:-$GITHUB_SHA}"
+          args=(--ref "$ref")
+          read -r -a targets <<<"$INPUT_TARGETS"
+          for target in "${targets[@]}"; do
+            [ -n "$target" ] && args+=(--target "$target")
+          done
+          read -r -a rebuild <<<"$INPUT_REBUILD"
+          for package in "${rebuild[@]}"; do
+            [ -n "$package" ] && args+=(--rebuild "$package")
+          done
+          python3 tools/image-ci.py "${args[@]}"

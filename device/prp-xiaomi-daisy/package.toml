@@ -31,7 +31,7 @@ checksum = ""
 build_deps = [
   "gcc",
   "make",
-  "android-tools",
+  "mkbootimg",
   "python",
   "cpio",
   "gzip",
@@ -41,9 +41,16 @@ build_deps = [
   "zig",
 ]
 # Our own packages, ftr-installed into this build chroot before the build:
-# the PRP kernel (-> /boot/zImage) and static busybox (-> /usr/bin/busybox).
+# the PRP kernel (-> /boot/zImage), static busybox, splash assets, and the
+# dropbear binary PRP embeds in the recovery rootfs.
 build_dep_packages = ["linux-xiaomi-daisy-prp", "busybox", "peacock-splash", "dropbear"]
 type = "raw"
+# Image build in the x86_64 chroot, targeting aarch64. The kernel subpackage
+# and target payloads are cross-built for aarch64; PRP's own static binaries
+# use zig, so qemu is unnecessary.
+use_qemu = false
+target_arch = "aarch64"
+capabilities = ["c-toolchain"]
 # prepare() (default) extracts PRP master (strip 1); ./build.sh runs PRP's make
 # targets verbatim (kernel + busybox from the ftr-installed build deps) and
 # stages the monolithic recovery boot.img.

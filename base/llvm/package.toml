@@ -1,0 +1,23 @@
+[package]
+name = "llvm"
+version = "19.1.7"
+description = "LLVM/Clang toolchain: clang, lld, llvm-objcopy, and core LLVM utilities (upstream binary distribution)"
+# clang and the LLVM tools are dynamically linked against libstdc++/libgcc_s,
+# zlib, zstd, and (for lld) libxml2. gcc supplies the C++ runtime; the
+# libraries are separate runtime packages.
+depends = ["gcc", "zlib", "zstd", "libxml2"]
+
+[install]
+layout = "system"
+
+[build]
+# The upstream LLVM release is an already-built x86_64 host toolchain. The
+# image packages (MinKernel especially) need exactly this host binary set, so
+# pin the package arch instead of trying to cross-build a prebuilt tarball.
+type = "raw"
+source = "https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-Linux-X64.tar.xz"
+checksum = "4a5ec53951a584ed36f80240f6fbf8fdd46b4cf6c7ee87cc2d5018dc37caf679"
+target_arch = "x86_64"
+use_qemu = false
+# binutils supplies strip for peacock_tidy; the release binaries are unstripped.
+build_deps = ["binutils", "coreutils", "tar", "xz"]
