@@ -18,6 +18,11 @@ build() {
   # -s strips symbols. Without it the three static binaries carry ~5 MiB of
   # debug info; stripped they total ~350 KiB on aarch64 musl.
   make build CC="$cc" LDFLAGS="-static -s"
+  # Host-side repo tooling used by PRP's feather rootfs assembly (and by
+  # maintainers): a deterministic minisign keypair generator and the signer.
+  # These are not needed on-device but are tiny and keep one package owning
+  # the whole feather toolchain.
+  make tools/gen-keypair tools/ftr-sign CC="$cc" LDFLAGS="-static -s"
 }
 
 package() {
@@ -28,4 +33,7 @@ package() {
   # Static L2 client; peacock-init copies it into the flavor at
   # /usr/local/bin/peacock-install.
   install -m 0755 peacock-install "$pkgdir/usr/bin/peacock-install"
+  # Repo/signing tools (also used by the PRP build in a host sandbox).
+  install -m 0755 tools/gen-keypair "$pkgdir/usr/bin/gen-keypair"
+  install -m 0755 tools/ftr-sign "$pkgdir/usr/bin/ftr-sign"
 }
