@@ -15,4 +15,4 @@ type = "autotools"
 # Host-side tool for kernel modules_install. Only depmod is needed by the
 # image build; crypto/compression support would drag in extra host libraries.
 configure_args = "--disable-manpages --disable-test-modules --without-openssl --without-xz --without-zstd"
-build_deps = ["gcc", "make", "pkgconf", "zlib"]
+build_deps = ["gcc", "make", "pkgconf", "zlib", "gawk"]
