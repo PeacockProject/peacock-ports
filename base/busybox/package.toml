@@ -15,7 +15,9 @@ type = "raw"
 # bzip2: the source is busybox-*.tar.bz2, extracted by tar in prepare().
 # gcc: busybox builds host tools (scripts/basic/fixdep) with HOSTCC=gcc; the
 # c-toolchain capability only provides the aarch64 cross compiler.
-build_deps = ["make", "bzip2", "gcc"]
+# gawk: applet tables (scripted_main) are generated with awk.
+# diffutils: gen_build_files.sh uses cmp.
+build_deps = ["make", "bzip2", "gcc", "gawk", "diffutils"]
 # Arch-agnostic: the cross toolchain + CROSS_COMPILE come from the
 # c-toolchain capability, resolved for whatever device arch consumes
 # busybox (aarch64, armv7h, ...). No hardcoded triple.
