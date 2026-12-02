@@ -1,6 +1,7 @@
 [package]
 name = "kmod"
 version = "31"
+pkgrel = "2"
 description = "Linux kernel module tools: depmod, modprobe, insmod, lsmod, and libkmod"
 # libkmod links zlib; without it depmod fails to start in a minimal chroot.
 depends = ["zlib"]
