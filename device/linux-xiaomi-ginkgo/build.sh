@@ -11,8 +11,18 @@
 
 DTB_NAME="sm6125-xiaomi-ginkgo"
 
+# Harness-exported ARCH/CROSS_COMPILE; the kernel tree is $builddir == $srcdir.
+MAKE_ARGS="ARCH=${ARCH:-arm64}"
+if [ -n "${CROSS_COMPILE:-}" ]; then
+  MAKE_ARGS="$MAKE_ARGS CROSS_COMPILE=${CROSS_COMPILE}"
+fi
+JOBS="${PEACOCK_JOBS:-4}"
+if [ -z "$JOBS" ] || [ "$JOBS" -lt 1 ]; then
+  JOBS=1
+fi
+
 build() {
-  cp "$startdir/ginkgo_defconfig" arch/arm64/configs/ginkgo_defconfig \
+  cp "$srcdir/ginkgo_defconfig" arch/arm64/configs/ginkgo_defconfig \
     || { echo "Error: ginkgo_defconfig missing from the port"; exit 1; }
 
   echo "Configuring (ginkgo_defconfig)..."
@@ -21,7 +31,7 @@ build() {
   yes "" | make $MAKE_ARGS olddefconfig
 
   echo "Compiling Image.gz + ${DTB_NAME}.dtb + modules..."
-  make $MAKE_ARGS Image.gz "qcom/${DTB_NAME}.dtb" modules
+  make $MAKE_ARGS -j"$JOBS" Image.gz "qcom/${DTB_NAME}.dtb" modules
 }
 
 package() {
@@ -41,7 +51,7 @@ package() {
 
   # Modules. INSTALL_MOD_PATH is $pkgdir (not $pkgdir/usr) so they land in
   # /lib/modules where depmod at install time expects them.
-  make $MAKE_ARGS INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1 modules_install
+  make $MAKE_ARGS -j"$JOBS" INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1 modules_install
 
   # Drop the build/source symlinks — they point into the build chroot and would
   # dangle on the device.
