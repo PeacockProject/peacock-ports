@@ -17,4 +17,4 @@ capabilities = ["c-toolchain"]
 # Build only what the image pipeline needs, without NLS/gettext, shared ELF
 # libraries, the uuid daemon, or a dependency on util-linux's libblkid/libuuid.
 # mkfs.ext4 is used by the PRP initramfs/rootfs assembly inside the sandbox.
-configure_args = "--disable-nls --disable-elf-shlibs --disable-libuuid --disable-libblkid --disable-uuidd"
+configure_args = "--disable-nls --disable-elf-shlibs --enable-libuuid --enable-libblkid --disable-uuidd"
