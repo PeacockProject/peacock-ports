@@ -10,7 +10,7 @@ layout = "system"
 [build]
 use_qemu = false
 source = "https://www.kernel.org/pub/linux/utils/util-linux/v2.41/util-linux-2.41.tar.gz"
-checksum = ""
+checksum = "c014b5861695b603d0be2ad1e6f10d5838b9d7859e1dd72d01504556817d8a87"
 type = "autotools"
 build_deps = ["make", "bash", "ncurses", "gawk"]
 # Consumed as a target build_dep_package by lvm2: its static libblkid.a must

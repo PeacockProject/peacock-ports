@@ -9,7 +9,7 @@ layout = "system"
 [build]
 use_qemu = false
 source = "https://github.com/thom311/libnl/releases/download/libnl3_7_0/libnl-3.7.0.tar.gz"
-checksum = ""
+checksum = "9fe43ccbeeea72c653bdcf8c93332583135cda46a79507bfd0a483bb57f65939"
 type = "raw"
 build_deps = ["binutils", "gawk", "make", "zig", "bison", "flex", "pkgconf"]
 # c-toolchain resolves the consuming arch ($ARCH); the actual compile is
