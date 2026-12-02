@@ -25,7 +25,8 @@ checksum = "bc5a121ffbc94b5171ad5ebe01be42746d50aa797c9549a4639894a16749443b"
 use_qemu = false
 type = "raw"
 # bzip2: the source is dropbear-*.tar.bz2, extracted by tar in prepare().
-build_deps = ["make", "zig", "bzip2"]
+# gawk: configure's config.status generates the Makefile with awk.
+build_deps = ["make", "zig", "bzip2", "gawk"]
 # c-toolchain only resolves the consuming device's $ARCH; the actual compile is
 # zig cc against musl (no hardcoded triple, no glibc cross toolchain).
 capabilities = ["c-toolchain"]
