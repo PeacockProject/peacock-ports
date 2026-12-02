@@ -39,7 +39,7 @@ layout = "system"
 source = "https://github.com/PeacockProject/PRP/archive/refs/heads/master.tar.gz"
 checksum = ""
 type = "raw"
-build_deps = ["gcc", "make", "mkbootimg", "zig", "python", "cpio", "gzip", "coreutils", "sed", "file", "gawk"]
+build_deps = ["gcc", "make", "mkbootimg", "zig", "python", "cpio", "gzip", "coreutils", "sed", "file", "gawk", "e2fsprogs"]
 build_dep_packages = ["linux-oppo-a16", "busybox", "peacock-splash"]
 # The image runs in the x86_64 chroot but targets aarch64. PRP itself compiles
 # only a small static init stub (with zig) and assembles the ramdisk, so a

@@ -39,6 +39,7 @@ build_deps = [
   "sed",
   "file",
   "zig",
+  "e2fsprogs",
 ]
 # Our own packages, ftr-installed into this build chroot before the build:
 # the PRP kernel (-> /boot/zImage), static busybox, splash assets, and the
