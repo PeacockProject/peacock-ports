@@ -40,6 +40,10 @@ build_deps = [
   "file",
   "zig",
   "e2fsprogs",
+  "curl",
+  "tar",
+  "findutils",
+  "gawk",
 ]
 # Our own packages, ftr-installed into this build chroot before the build:
 # the PRP kernel (-> /boot/zImage), static busybox, splash assets, and the
