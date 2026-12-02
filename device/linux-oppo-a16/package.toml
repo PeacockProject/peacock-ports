@@ -7,12 +7,12 @@ description = "MT6765 kernel for OPPO A16 (CPH2269 / oppo6765, variant 20379), b
 layout = "system"
 
 [build]
-# Self-contained MTK vendor kernel: the oppo/mediatek drivers are already
-# vendored in-tree (drivers/{misc,gpu}/mediatek, drivers/soc/oppo, Oplus build
-# scaffolding), so this builds from the one repo. Pinned to an immutable commit
-# archive (branch oppo/mt6765_r_11.1.4_a16 @ HEAD).
-source = "https://github.com/PeacockProject/android_kernel_oppo_mt6765/archive/ca76529668254bafcbdf96675ea7994ba7eb3903.tar.gz"
-checksum = "e8e1c446943957a58164afd759b587cc432243968316a0d6a4f39a9f84bc621d"
+# Self-contained MTK vendor kernel: the OPLUS/MTK vendor trees are embedded
+# under vendor/ and the tracked out-of-tree symlinks now point at that copy,
+# so the archive builds without android_kernel_modules_oppo_mt6765. Pinned to
+# an immutable commit archive (branch oppo/mt6765_r_11.1.4_a16).
+source = "https://github.com/PeacockProject/android_kernel_oppo_mt6765/archive/2710aff51131f899d4fb0a71e619bbc86842a9a5.tar.gz"
+checksum = "cdc9929831e8a9a2cbb8226f08df5f30bfa97fdfb501191199ec37eb44655d58"
 type = "kernel"
 build_deps = ["gcc", "make", "bc", "bison", "flex", "dtc", "kmod", "cpio", "python", "perl", "openssl", "gawk", "diffutils"]
 use_qemu = false
