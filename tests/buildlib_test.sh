@@ -96,11 +96,98 @@ test_entrypoints() {
 	done
 }
 
+# --- kernel type: two-pass build is incremental, never cleans between passes ---
+test_kernel_two_pass() {
+	t=$(mktemp -d); bin="$t/bin"; log="$t/calls.log"; tree="$t/build"
+	mkdir -p "$bin" "$tree"
+	cat > "$bin/make" <<'EOF'
+#!/bin/sh
+echo "make $*" >> "$CALLS"
+for a in "$@"; do
+	case "$a" in
+		Image.gz)
+			n=$(cat "$TREE/.imgcount" 2>/dev/null || echo 0)
+			n=$((n + 1))
+			echo "$n" > "$TREE/.imgcount"
+			mkdir -p "$TREE/arch/arm64/boot"
+			printf 'IMG%s' "$n" > "$TREE/arch/arm64/boot/Image.gz"
+			;;
+		qcom/test.dtb)
+			mkdir -p "$TREE/arch/arm64/boot/dts/qcom"
+			printf 'DTB' > "$TREE/arch/arm64/boot/dts/qcom/test.dtb"
+			;;
+		modules)
+			: > "$TREE/.modules_built"
+			;;
+		modules_install)
+			root=""
+			for x in "$@"; do
+				case "$x" in
+					INSTALL_MOD_PATH=*) root=${x#INSTALL_MOD_PATH=} ;;
+				esac
+			done
+			mkdir -p "$root/lib/modules/test"
+			printf 'ko' > "$root/lib/modules/test/mod.ko"
+			;;
+	esac
+done
+exit 0
+EOF
+	chmod +x "$bin/make"
+	printf 'CONFIG_MODULES=y\n' > "$tree/config-os"
+	printf '# CONFIG_MODULES is not set\n' > "$tree/config-prp"
+	if ! out=$(
+		PATH="$bin:$PATH"
+		export TREE="$tree" CALLS="$log"
+		cd "$tree"
+		srcdir="$tree"; builddir="$tree"; pkgdir="$tree/stage"; jobs=2
+		kernel_dtb="qcom/test"
+		kernel_config="$tree/config-os"
+		prp_kernel_config="$tree/config-prp"
+		. "$LIB/default.sh"
+		. "$LIB/kernel.sh"
+		default_build
+	) 2>&1; then
+		fail "kernel two-pass build failed: $out"
+	fi
+	if grep -qE '(^| )clean$' "$log" 2>/dev/null; then
+		fail "kernel helper ran make clean between passes"
+	else
+		ok "kernel two-pass: no make clean between passes"
+	fi
+	[ "$(cat "$tree/stage/boot/zImage" 2>/dev/null)" = "IMG1" ] \
+		&& ok "kernel two-pass: OS image staged before PRP pass" \
+		|| fail "kernel two-pass: OS image was overwritten"
+	[ "$(cat "$tree/stage-prp/boot/zImage" 2>/dev/null)" = "IMG2" ] \
+		&& ok "kernel two-pass: PRP image is the second build" \
+		|| fail "kernel two-pass: PRP image wrong"
+	[ -f "$tree/stage/boot/dtbs/qcom/test.dtb" ] \
+		&& ok "kernel two-pass: OS DTB staged" \
+		|| fail "kernel two-pass: OS DTB missing"
+	[ -f "$tree/stage-prp/boot/dtbs/qcom/test.dtb" ] \
+		&& ok "kernel two-pass: PRP DTB staged" \
+		|| fail "kernel two-pass: PRP DTB missing"
+	[ "$(cat "$tree/stage/boot/config" 2>/dev/null)" = "CONFIG_MODULES=y" ] \
+		&& ok "kernel two-pass: OS config preserved" \
+		|| fail "kernel two-pass: OS config changed"
+	[ "$(cat "$tree/stage-prp/boot/config" 2>/dev/null)" = "# CONFIG_MODULES is not set" ] \
+		&& ok "kernel two-pass: PRP config staged" \
+		|| fail "kernel two-pass: PRP config wrong"
+	[ -f "$tree/stage/usr/lib/modules/test/mod.ko" ] \
+		&& ok "kernel two-pass: modules staged from pass 1" \
+		|| fail "kernel two-pass: modules missing"
+	[ ! -e "$tree/stage-prp/usr" ] \
+		&& ok "kernel two-pass: PRP tree has no modules" \
+		|| fail "kernel two-pass: PRP tree unexpectedly has modules"
+	rm -rf "$t"
+}
+
 test_extract
 test_prepare_no_tarball
 test_autotools_override
 test_die
 test_entrypoints
+test_kernel_two_pass
 
 if [ "$fails" -eq 0 ]; then
 	echo "buildlib_test.sh: PASS"

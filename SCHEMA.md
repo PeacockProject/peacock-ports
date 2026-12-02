@@ -209,7 +209,7 @@ port's `build.sh`, and runs `prepare → build → check → package`. Contract:
 - `build()` compiles; `package()` populates `$pkgdir` (the install tree — the old `stage/`).
 - Env: `$srcdir $builddir $pkgdir $jobs`, plus `ARCH`/`CROSS_COMPILE` when cross. Helpers: `peacock_msg`, `peacock_die`, `peacock_extract`.
 - Each type exposes overridable `default_*` steps (`default_configure` / `default_compile` / `default_install`, …) so a port overrides one step and reuses the rest — e.g. `package() { default_install; ln -sf foo "$pkgdir/usr/bin/bar"; }`.
-- A kernel port that sets `prp_kernel_config` additionally stages a PRP-trimmed kernel into `stage-prp/`, which the harness packages as the `<name>-prp` subpackage.
+- A kernel port that sets `prp_kernel_config` additionally stages a PRP-trimmed kernel into `stage-prp/`, which the harness packages as the `<name>-prp` subpackage. Build and stage the OS kernel first, then reconfigure the same tree for the PRP pass; do not `make clean` between passes (see `docs/adding-a-device.md`).
 
 A vanilla port needs only `type = "autotools"` (no `build.sh`). See `lib/build/*.sh`
 and `base/bash`, `base/bc`, `device/minkernel-oppo-a16` for examples.

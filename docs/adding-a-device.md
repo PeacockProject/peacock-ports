@@ -264,11 +264,26 @@ after installing the kernel package.
 
 PRP needs a recovery kernel with the storage, display, input, and networking
 drivers built in. In this tree that is always a subpackage of the OS kernel
-port: set `prp_kernel_config` (and optionally `prp_configure`) in the main
-kernel port. The port stages the recovery kernel under `stage-prp/boot/zImage`
-on a second pass, and the harness emits `<name>-prp` as a subpackage.
-`linux-xiaomi-daisy` and `linux-xiaomi-ginkgo` both do this with a
-`config-prp`.
+port, built from the same source tree in one recipe, in this order:
+
+1. Configure and build the full OS kernel, then stage its image, DTB,
+   `boot/config`, and modules in `$pkgdir`. Modules are built here only.
+2. Reconfigure the same tree with `config-prp` and build the all-built-in
+   recovery kernel into `stage-prp/`. The harness packages that tree as the
+   `<name>-prp` subpackage.
+
+Set `prp_kernel_config` (and optionally `prp_configure`) in the main kernel
+port. Do not run `make clean` between the passes: the second pass is an
+incremental rebuild on the warm tree, and kbuild's config-dependency tracking
+recompiles only the objects the PRP config invalidates. The recipe therefore
+pays for one source extraction and reuses unchanged object files. Staging the
+OS payload before reconfiguring also keeps the `CONFIG_MODULES=y` → n switch
+from stranding it.
+
+This is the standard for all future kernel ports. `linux-xiaomi-daisy` and
+`linux-xiaomi-ginkgo` are the reference implementations; both declare
+`prp_kernel_config = "config-prp"` and stage the recovery kernel at
+`stage-prp/boot/zImage`.
 
 Do not add a separate `linux-<name>-prp` port. Both kernels come from one
 source tree, one download, and one toolchain; a second port duplicates the

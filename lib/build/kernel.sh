@@ -22,11 +22,15 @@
 #   prp_configure         tweak .config for the PRP kernel
 #
 # Staging happens inside build() (not package()): the OS kernel must be staged
-# BEFORE the PRP pass's `make clean` wipes its image. default_package() is a
-# no-op; override package() in build.sh to add to the staged tree.
+# BEFORE the PRP pass reconfigures the tree. The PRP pass is an incremental
+# rebuild on the same warm tree — do NOT `make clean` between passes. That is
+# the standard for every kernel port (see docs/adding-a-device.md).
+# default_package() is a no-op; override package() in build.sh to add to the
+# already-staged tree.
 #
 # NOTE: the single-kernel path is the proven one (oppo-a16). The dual path is
-# correct-by-construction but unexercised — daisy uses its own verbatim build.sh.
+# covered by tests/buildlib_test.sh; daisy and ginkgo use their own raw
+# build.sh for device-specific fixups, but follow the same two-pass order.
 
 _karch() { printf '%s' "${kernel_arch:-arm64}"; }
 _kmake() {
@@ -113,7 +117,8 @@ default_build() {
   # --- PRP-trimmed kernel -> stage-prp/ (the <name>-prp subpackage) ---
   prp_cfg="${prp_kernel_config:-${PRP_KERNEL_CONFIG:-}}"
   if [ -n "$prp_cfg" ]; then
-    _kmake clean || true
+    # No `make clean`: kbuild's fixdep tracking rebuilds only the objects the
+    # PRP config invalidates, which is the point of the two-pass recipe.
     _kernel_load_config "$prp_cfg"
     prp_configure
     yes "" | _kmake olddefconfig
