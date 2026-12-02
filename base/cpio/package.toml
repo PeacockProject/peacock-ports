@@ -11,6 +11,6 @@ source = "https://ftp.gnu.org/gnu/cpio/cpio-2.15.tar.gz"
 checksum = "efa50ef983137eefc0a02fdb51509d624b5e3295c980aa127ceee4183455499e"
 type = "autotools"
 use_qemu = false
-build_deps = ["gcc", "make", "gawk"]
+build_deps = ["gcc", "make", "gawk", "texinfo"]
 capabilities = ["c-toolchain"]
 configure_args = "--disable-nls"
