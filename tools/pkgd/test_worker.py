@@ -132,6 +132,17 @@ class PortTargetResolutionTest(unittest.TestCase):
             worker.find_port_dir_for_target("missing-1.0-1-aarch64.feather", self.root)
         )
 
+    def test_declared_package_name_resolves_to_port_directory(self) -> None:
+        # Device ports live at device/<codename> but declare device-<codename>.
+        port = self.root / "device" / "ginkgo"
+        port.mkdir(parents=True)
+        (port / "package.toml").write_text(
+            '[package]\nname = "device-ginkgo"\nversion = "1.0.0"\n',
+            encoding="utf-8",
+        )
+        self.assertEqual(worker.find_port_dir("device-ginkgo", self.root), port)
+        self.assertEqual(worker.find_port_dir("ginkgo", self.root), port)
+
 
 class QueueRefTest(unittest.TestCase):
     def setUp(self) -> None:

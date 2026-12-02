@@ -339,6 +339,26 @@ def find_port_dir(name: str, ports_root: Path | None = None) -> Path | None:
         candidate = child / name / "package.toml"
         if candidate.is_file():
             return candidate.parent
+    # Device ports live at device/<codename> but declare the package name
+    # device-<codename>, and Peacock resolves ports by directory name. Match
+    # the declared package name as a fallback so published device packages
+    # can be found again.
+    for child in sorted(root.iterdir()):
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        for port in sorted(child.iterdir()):
+            if not port.is_dir() or port.name.startswith("."):
+                continue
+            manifest_path = port / "package.toml"
+            if not manifest_path.is_file():
+                continue
+            try:
+                manifest = load_toml(manifest_path)
+            except BuildError:
+                continue
+            declared = (manifest.get("package") or {}).get("name")
+            if declared == name:
+                return port
     return None
 
 
@@ -394,17 +414,33 @@ def choose_flavors(manifest: dict) -> list[str]:
     return ["arch"]
 
 
-def newest_feather_artifact(arch: str, name: str, since: float) -> Path | None:
+def feather_artifacts(arch: str, name: str, since: float) -> list[Path]:
+    """Return every artifact this package build produced, main + subpackages.
+
+    A port can stage more than one package (for example a kernel port that
+    emits both ``linux-dev`` and ``linux-dev-prp``). The main package and its
+    subpackages all need their own signed entry in the live repo, so select
+    them by manifest name instead of guessing from mtime.
+    """
     pkg_dir = FEATHER_WORK / "packages" / arch
     if not pkg_dir.is_dir():
-        return None
+        return []
     candidates = [
         p for p in pkg_dir.glob(name + "-*.feather")
         if p.is_file() and p.stat().st_mtime >= since - 5
     ]
-    if not candidates:
-        return None
-    return max(candidates, key=lambda p: (p.stat().st_mtime, p.name))
+    artifacts: list[Path] = []
+    for path in candidates:
+        try:
+            manifest = read_feather_manifest(path)
+        except BuildError:
+            continue
+        other = (manifest.get("package") or {}).get("name")
+        if other == name or (
+            isinstance(other, str) and other.startswith(name + "-")
+        ):
+            artifacts.append(path)
+    return sorted(artifacts, key=lambda p: (p.stat().st_mtime, p.name))
 
 
 def prune_old_feathers(out_dir: Path, name: str, keep: str, log) -> None:
@@ -425,7 +461,7 @@ def prune_old_feathers(out_dir: Path, name: str, keep: str, log) -> None:
         log_line(log, f"pruned old artifact {path.name}")
 
 
-def verify_feather_index(out_dir: Path, rebuilt: str | None, log) -> None:
+def verify_feather_index(out_dir: Path, rebuilt: list[str] | None, log) -> None:
     index_path = out_dir / "index.toml"
     sig_path = out_dir / "index.toml.sig"
     if not index_path.is_file() or not sig_path.is_file():
@@ -439,12 +475,16 @@ def verify_feather_index(out_dir: Path, rebuilt: str | None, log) -> None:
     packages = index.get("package") or []
     if not isinstance(packages, list) or not packages:
         raise BuildError("feather index contains no packages")
-    if rebuilt is not None:
+    if rebuilt:
         archives = {
             p.get("archive") for p in packages if isinstance(p, dict)
         }
-        if rebuilt not in archives:
-            raise BuildError(f"feather index does not list rebuilt archive {rebuilt}")
+        missing = [archive for archive in rebuilt if archive not in archives]
+        if missing:
+            raise BuildError(
+                "feather index does not list rebuilt archive(s): "
+                + ", ".join(missing)
+            )
     log_line(log, f"verified feather index with {len(packages)} package(s)")
 
 
@@ -559,7 +599,7 @@ def build_feather(job: dict, log, ports_root: Path | None = None) -> dict:
     live_dir = LIVE / channel / arch
     seed_tree(live_dir, out_dir, (".feather",), log)
 
-    rebuilt: str | None = None
+    rebuilt: list[str] | None = None
     name: str | None = None
     if target:
         source = out_dir / target
@@ -595,7 +635,7 @@ def build_feather(job: dict, log, ports_root: Path | None = None) -> dict:
         dep_packages = build_dep_packages(port_manifest)
 
         since = time.time()
-        artifact: Path | None = None
+        artifacts: list[Path] = []
         for flavor in choose_flavors(manifest):
             sandbox_rootfs = sandbox_rootfs_for(port_manifest, arch)
             log_line(
@@ -609,30 +649,37 @@ def build_feather(job: dict, log, ports_root: Path | None = None) -> dict:
                     "sandbox build_dep_packages: " + ", ".join(dep_packages),
                 )
             run_cmd(
-                feather_build_argv(name, arch, flavor, sandbox_rootfs),
+                feather_build_argv(port_dir.name, arch, flavor, sandbox_rootfs),
                 log,
                 env=base_env(ports_root),
                 timeout=BUILD_TIMEOUT,
             )
-            artifact = newest_feather_artifact(arch, name, since)
-            if artifact is not None:
+            artifacts = feather_artifacts(arch, name, since)
+            if artifacts:
                 break
             log_line(log, f"peacock skipped {name} for flavor {flavor}")
-        if artifact is None:
+        if not artifacts:
             raise BuildError(f"peacock produced no .feather for {name}")
 
-        rebuilt = artifact.name
-        dest = out_dir / rebuilt
-        shutil.copy2(artifact, dest)
-        os.chmod(dest, 0o644)
-        sig = Path(str(dest) + ".sig")
-        run_cmd(
-            [BIN / "ftr-sign", GENMIRROR_SEC, dest, sig],
-            log,
-            timeout=600,
-        )
-        os.chmod(sig, 0o644)
-        prune_old_feathers(out_dir, name, rebuilt, log)
+        rebuilt = []
+        for artifact in artifacts:
+            dest = out_dir / artifact.name
+            shutil.copy2(artifact, dest)
+            os.chmod(dest, 0o644)
+            sig = Path(str(dest) + ".sig")
+            run_cmd(
+                [BIN / "ftr-sign", GENMIRROR_SEC, dest, sig],
+                log,
+                timeout=600,
+            )
+            os.chmod(sig, 0o644)
+            artifact_manifest = read_feather_manifest(artifact)
+            artifact_name = (artifact_manifest.get("package") or {}).get("name")
+            prune_old_feathers(
+                out_dir, artifact_name or name, dest.name, log
+            )
+            rebuilt.append(dest.name)
+            log_line(log, f"published artifact {dest.name}")
 
     index_path = out_dir / "index.toml"
     run_cmd(
@@ -667,7 +714,8 @@ def build_feather(job: dict, log, ports_root: Path | None = None) -> dict:
         "channel": channel,
         "arch": arch,
         "package": name,
-        "artifact": rebuilt,
+        "artifact": rebuilt[-1] if rebuilt else None,
+        "artifacts": rebuilt or [],
         "index": str(index_path),
         "live_dir": str(live_dir),
         "images": images,
