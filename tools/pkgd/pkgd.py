@@ -49,6 +49,8 @@ LISTEN = os.environ.get("PKGD_LISTEN", "0.0.0.0:8080")
 CHANNELS = {"peacock", "stable", "testing"}
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
 TARGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]{0,254}$")
+PACKAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._+-]{0,127}$")
+REF_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 JOB_UUID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
 
 
@@ -213,11 +215,28 @@ def _feather_target(target: str) -> str:
         target = target[:-4]
     if target.endswith(".feather"):
         return _check_target(target)
+    # A bare package name asks the worker to build the port's current version
+    # even when no archive exists yet. This is how a brand-new tool or the
+    # first image for a device is bootstrapped through the same queue.
+    if PACKAGE_RE.fullmatch(target):
+        return target
     raise BadRequest(
         422,
         "invalid_target",
-        "feather targets are .feather packages, index.toml, or a directory",
+        "feather targets are .feather packages, package names, index.toml, or a directory",
     )
+
+
+def _check_ref(value) -> str:
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, str) or not REF_RE.fullmatch(value):
+        raise BadRequest(
+            422,
+            "invalid_ref",
+            "ref must be a 7-40 character hexadecimal commit id",
+        )
+    return value.lower()
 
 
 def parse_package_path(path: str) -> tuple[str, str, str, str, str]:
@@ -273,6 +292,7 @@ def job_json(job: dict, include_log: bool = False) -> dict:
         "channel": job["channel"],
         "arch": job["arch"],
         "target": job["target"] or None,
+        "ref": job.get("ref") or None,
         "status": job["status"],
         "requested_by": job["requested_by"],
         "created_at": job["created_at"],
@@ -350,37 +370,53 @@ class Handler(BaseHTTPRequestHandler):
             )
         return None
 
-    def _discard_body(self) -> bool:
+    def _read_json_body(self) -> dict:
+        """Read an optional small JSON body of request options.
+
+        The only accepted option today is ``ref``: the exact commit the
+        worker must check out before building. An empty body means "use the
+        worker's current checkout".
+        """
         if self.headers.get("Transfer-Encoding"):
-            self._send_json(
-                411,
-                {"error": "length_required", "detail": "chunked bodies are not supported"},
+            raise BadRequest(
+                411, "length_required", "chunked bodies are not supported"
             )
-            return False
         length = self.headers.get("Content-Length")
         if not length:
-            return True
+            return {}
         try:
             n = int(length)
         except ValueError:
-            self._send_json(400, {"error": "bad_request", "detail": "invalid Content-Length"})
-            return False
+            raise BadRequest(400, "bad_request", "invalid Content-Length")
         if n < 0 or n > MAX_BODY:
-            self._send_json(413, {"error": "body_too_large", "detail": f"limit is {MAX_BODY} bytes"})
-            return False
-        if n:
-            self.rfile.read(n)
-        return True
+            raise BadRequest(413, "body_too_large", f"limit is {MAX_BODY} bytes")
+        raw = self.rfile.read(n) if n else b""
+        if not raw.strip():
+            return {}
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            raise BadRequest(400, "bad_request", "body must be a JSON object")
+        if not isinstance(payload, dict):
+            raise BadRequest(400, "bad_request", "body must be a JSON object")
+        unknown = sorted(set(payload) - {"ref"})
+        if unknown:
+            raise BadRequest(
+                422,
+                "unknown_option",
+                "unknown request option(s): " + ", ".join(unknown),
+            )
+        return payload
 
     # -- HTTP methods -------------------------------------------------
     def do_UPDATE(self) -> None:
         try:
-            if not self._discard_body():
-                return
+            payload = self._read_json_body()
             user = self._require_auth()
             if user is None:
                 return
             kind, flavor, channel, arch, target = parse_package_path(self.path)
+            ref = _check_ref(payload.get("ref"))
             job, created = jobqueue.enqueue(
                 kind=kind,
                 flavor=flavor,
@@ -389,6 +425,7 @@ class Handler(BaseHTTPRequestHandler):
                 target=target,
                 requested_by=user.get("username", ""),
                 request_ip=self.client_address[0],
+                ref=ref,
             )
             status = 202 if created else 200
             self._send_json(

@@ -54,21 +54,42 @@ Authorization: Bearer <token>
 UPDATE /<channel>/<arch>/[package]
 ```
 
+The optional JSON body pins the exact commit the worker must build:
+
+```json
+{"ref": "075be4fa41f7d875cd818fa333f518d03caa6ab8"}
+```
+
+`ref` is a 7-40 character hexadecimal commit id. The worker fetches it from
+the `origin` of `PEACOCK_PORTS_DIR` and builds in a detached worktree, then
+removes the worktree. Omitting it builds the worker's current checkout.
+
 Examples:
 
 ```sh
 # Rebuild one archive
 curl -X UPDATE -H "Authorization: Bearer $TOKEN" \
-  https://genmirror.peacockos.org/stable/aarch64/peacock-oobe-0.2.3-1-aarch64.feather
+  https://genmirror.peacockos.org/peacock/aarch64/zig-0.15.2-1-x86_64.feather
+
+# Build the port's current version even if no archive exists yet
+curl -X UPDATE -H "Authorization: Bearer $TOKEN" \
+  -d '{"ref":"'$GITHUB_SHA'"}' \
+  https://genmirror.peacockos.org/peacock/aarch64/prp-oppo-a16
 
 # Reindex only (empty target)
 curl -X UPDATE -H "Authorization: Bearer $TOKEN" \
-  https://genmirror.peacockos.org/stable/aarch64/
+  https://genmirror.peacockos.org/peacock/aarch64/
 ```
 
 A feather target ending in `.feather` (or `.feather.sig`) rebuilds that
-archive. A feather directory, `index.toml`, `index.toml.sig`, or an empty
-target rebuilds no package and only regenerates/signs the index.
+archive. A bare lowercase package name builds that port's current version; if
+the archive is not published yet, the worker resolves the port from the name.
+A feather directory, `index.toml`, `index.toml.sig`, or an empty target
+rebuilds no package and only regenerates/signs the index.
+
+When the package name starts with `prp-` or `minkernel-`, the worker also runs
+`tools/publish-images.py` after publishing the feather archive, refreshing the
+signed `/peacock/images/` tree.
 
 Supported channels are `peacock`, `stable`, and `testing`; supported build
 arches are `aarch64` and `x86_64`.
@@ -96,11 +117,15 @@ include `status_url`, timestamps, the requesting user, the result JSON, and
 | `401` | Missing, invalid, expired, or non-API token. |
 | `403` | Valid token, but the user is not in `peacock-maintainers`. |
 | `404` | Path does not match a feather repository layout. |
-| `422` | Unsupported channel or target type. |
+| `411` | Chunked request body. |
+| `413` | Request body larger than the small JSON options limit. |
+| `422` | Unsupported channel/target, invalid `ref`, or unknown request option. |
 | `503` | Authentik is unreachable. |
 
-Jobs for the same `(kind, flavor, channel, arch, target)` are deduplicated
-while queued or running. Builds are serialized by the single worker.
+Jobs for the same `(kind, flavor, channel, arch, target, ref)` are deduplicated
+while queued or running. Different refs therefore queue independently; jobs
+created before ref pinning have `ref = ''`. Builds are serialized by the single
+worker.
 
 ## Authentication
 
@@ -146,9 +171,10 @@ token, restart `pkgd` (or wait out the TTL) before expecting `401`.
 | `/home/tiel/sda1/peacock-build` | Build root (`PKGD_ROOT`). |
 | `/home/tiel/sda1/peacock-build/service` | Deployed `pkgd.py`, `worker.py`, `jobqueue.py`; mounted read-only at `/app` in the container. |
 | `/home/tiel/sda1/peacock-build/bin` | `ftr`, `peacock`, and the `pkg-worker` wrapper. |
-| `/home/tiel/sda1/peacock-build/repo/peacock-ports` | Working checkout (`PEACOCK_PORTS_DIR`). |
+| `/home/tiel/sda1/peacock-build/repo/peacock-ports-feather` | Working checkout (`PEACOCK_PORTS_DIR`); the worker fetches refs here. |
 | `/home/tiel/sda1/peacock-build/state/pkgd.sqlite` | Shared job queue (`PKGD_DB`). |
 | `/home/tiel/sda1/peacock-build/state/logs` | Per-job logs. |
+| `/home/tiel/sda1/peacock-build/state/worktrees` | Detached per-ref ports worktrees; removed after each job. |
 | `/home/tiel/sda1/peacock-build/state/pkg-worker.log` | Worker service log. |
 | `/home/tiel/sda1/peacock-build/out` | Staging trees; published from here. |
 | `/home/tiel/sda1/peacock-build/keys` | Signing keys; never commit. |

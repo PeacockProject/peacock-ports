@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     channel      TEXT    NOT NULL,
     arch         TEXT    NOT NULL,
     target       TEXT    NOT NULL DEFAULT '',
+    ref          TEXT    NOT NULL DEFAULT '',
     status       TEXT    NOT NULL DEFAULT 'queued'
                          CHECK (status IN ('queued', 'running', 'succeeded', 'failed')),
     requested_by TEXT    NOT NULL DEFAULT '',
@@ -47,7 +48,7 @@ CREATE_ACTIVE_INDEX = """
 -- reports the existing job instead of piling up duplicates when a maintainer
 -- retries a request.
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_active_unique
-    ON jobs(kind, flavor, channel, arch, target)
+    ON jobs(kind, flavor, channel, arch, target, ref)
     WHERE status IN ('queued', 'running');
 """
 
@@ -108,6 +109,23 @@ def _migrate_kind_check(conn: sqlite3.Connection) -> None:
         raise
 
 
+def _migrate_ref(conn: sqlite3.Connection) -> None:
+    """Add the build ref column and include it in the active-job key.
+
+    Jobs created before ref pinning keep ``ref = ''`` and therefore dedupe
+    exactly as they did before.
+    """
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(jobs)")}
+    if "ref" not in columns:
+        conn.execute("ALTER TABLE jobs ADD COLUMN ref TEXT NOT NULL DEFAULT ''")
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'jobs_active_unique'"
+    ).fetchone()
+    if row is not None and "ref" not in (row["sql"] or ""):
+        conn.execute("DROP INDEX jobs_active_unique")
+        conn.execute(CREATE_ACTIVE_INDEX)
+
+
 def init() -> None:
     parent = os.path.dirname(os.path.abspath(DB_PATH))
     if parent:
@@ -116,7 +134,8 @@ def init() -> None:
     try:
         conn.executescript(SCHEMA)
         _migrate_kind_check(conn)
-        conn.execute("PRAGMA user_version = 2")
+        _migrate_ref(conn)
+        conn.execute("PRAGMA user_version = 3")
     finally:
         conn.close()
 
@@ -134,6 +153,7 @@ def enqueue(
     target: str,
     requested_by: str,
     request_ip: str,
+    ref: str = "",
 ) -> tuple[dict, bool]:
     """Insert a job, or return the matching active job.
 
@@ -149,10 +169,10 @@ def enqueue(
             """
             SELECT * FROM jobs
              WHERE kind = ? AND flavor = ? AND channel = ? AND arch = ?
-               AND target = ? AND status IN ('queued', 'running')
+               AND target = ? AND ref = ? AND status IN ('queued', 'running')
              ORDER BY id LIMIT 1
             """,
-            (kind, flavor, channel, arch, target),
+            (kind, flavor, channel, arch, target, ref),
         ).fetchone()
         if existing is not None:
             conn.execute("COMMIT")
@@ -162,11 +182,11 @@ def enqueue(
         cur = conn.execute(
             """
             INSERT INTO jobs
-                (job_uuid, kind, flavor, channel, arch, target, status,
+                (job_uuid, kind, flavor, channel, arch, target, ref, status,
                  requested_by, request_ip, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)
             """,
-            (job_uuid, kind, flavor, channel, arch, target,
+            (job_uuid, kind, flavor, channel, arch, target, ref,
              requested_by, request_ip, now_utc()),
         )
         row = conn.execute(

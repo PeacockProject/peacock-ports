@@ -109,13 +109,13 @@ def log_line(log, message: str) -> None:
     log.flush()
 
 
-def base_env() -> dict[str, str]:
+def base_env(ports_root: Path | None = None) -> dict[str, str]:
     env = {
         "PATH": f"{BIN}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "HOME": str(HOME),
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
-        "PEACOCK_PORTS_DIR": str(PORTS),
+        "PEACOCK_PORTS_DIR": str(ports_root or PORTS),
         "PKGD_ROOT": str(ROOT),
         "PKGD_BIN": str(BIN),
         "PKGD_FEATHER_ROOT": str(FEATHER_ROOT),
@@ -171,6 +171,41 @@ def run_cmd(
         raise BuildError(f"timed out: {argv[0]}")
     if rc != 0:
         raise BuildError(f"command failed with status {rc}: {shlex.join(argv)}")
+
+
+def run_cmd_output(
+    args: list[str | Path],
+    log,
+    *,
+    env: dict[str, str] | None = None,
+    timeout: int | None = None,
+    cwd: Path | None = None,
+) -> str:
+    """Run a command, returning stripped stdout. Used for git plumbing."""
+    argv = [str(a) for a in args]
+    log_line(log, "$ " + shlex.join(argv))
+    try:
+        proc = subprocess.run(
+            argv,
+            cwd=str(cwd or ROOT),
+            env=env or base_env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=timeout or BUILD_TIMEOUT,
+        )
+    except FileNotFoundError as exc:
+        raise BuildError(f"command not found: {argv[0]}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise BuildError(f"timed out: {argv[0]}") from exc
+    output = proc.stdout.strip()
+    if output:
+        log_line(log, output)
+    if proc.returncode != 0:
+        raise BuildError(
+            f"command failed with status {proc.returncode}: {shlex.join(argv)}"
+        )
+    return output
 
 
 def load_toml(path: Path) -> dict:
@@ -296,14 +331,54 @@ def read_feather_manifest(path: Path) -> dict:
         raise BuildError(f"cannot read {path}: {exc}") from exc
 
 
-def find_port_dir(name: str) -> Path | None:
-    for child in sorted(PORTS.iterdir()):
+def find_port_dir(name: str, ports_root: Path | None = None) -> Path | None:
+    root = ports_root or PORTS
+    for child in sorted(root.iterdir()):
         if not child.is_dir() or child.name.startswith("."):
             continue
         candidate = child / name / "package.toml"
         if candidate.is_file():
             return candidate.parent
     return None
+
+
+def find_port_dir_for_target(
+    target: str, ports_root: Path | None = None
+) -> Path | None:
+    """Resolve a build target to its port, including unpublished packages.
+
+    An archive target normally exists in the live repo, so its manifest names
+    the port. For a first build there is no archive yet: match the longest
+    port name that prefixes the archive stem. A bare package name is used
+    directly.
+    """
+    if not target:
+        return None
+    if not target.endswith(".feather"):
+        return find_port_dir(target, ports_root)
+
+    stem = target[: -len(".feather")]
+    root = ports_root or PORTS
+    matches: list[tuple[int, Path]] = []
+    for category in sorted(root.iterdir()):
+        if not category.is_dir() or category.name.startswith("."):
+            continue
+        for child in sorted(category.iterdir()):
+            if not child.is_dir() or child.name.startswith("."):
+                continue
+            manifest_path = child / "package.toml"
+            if not manifest_path.is_file():
+                continue
+            manifest = load_toml(manifest_path)
+            name = (manifest.get("package") or {}).get("name")
+            if not isinstance(name, str) or not name:
+                continue
+            if stem.startswith(name + "-"):
+                matches.append((len(name), child))
+    if not matches:
+        return None
+    matches.sort(key=lambda item: item[0], reverse=True)
+    return matches[0][1]
 
 
 def choose_flavors(manifest: dict) -> list[str]:
@@ -403,7 +478,77 @@ def publish_feather(out_dir: Path, live_dir: Path, log) -> None:
     log_line(log, f"published feather repo to {live_dir}")
 
 
-def build_feather(job: dict, log) -> dict:
+def prepare_ports_tree(job: dict, log) -> tuple[Path, Path | None]:
+    """Materialise the requested commit as a detached ports worktree.
+
+    CI sends the exact commit it pushed; building the worker's mutable
+    checkout instead would race with concurrent pushes. The shared checkout
+    only fetches, so it is never left on an unexpected branch.
+    """
+    ref = (job.get("ref") or "").strip()
+    if not ref:
+        return PORTS, None
+    worktree = STATE / "worktrees" / f"job-{job['id']}-{ref[:12]}"
+    worktree.parent.mkdir(parents=True, exist_ok=True)
+    remove_ports_worktree(worktree, log)
+    run_cmd(
+        ["git", "-C", PORTS, "fetch", "--no-tags", "--quiet", "origin", ref],
+        log,
+        timeout=1800,
+    )
+    commit = run_cmd_output(
+        ["git", "-C", PORTS, "rev-parse", "FETCH_HEAD"],
+        log,
+        timeout=60,
+    )
+    if not commit:
+        raise BuildError(f"could not resolve ref {ref}")
+    run_cmd(
+        ["git", "-C", PORTS, "worktree", "add", "--detach", "--force",
+         worktree, commit],
+        log,
+        timeout=300,
+    )
+    log_line(log, f"ports worktree {worktree} at {commit}")
+    return worktree, worktree
+
+
+def remove_ports_worktree(worktree: Path | None, log) -> None:
+    if worktree is None or not worktree.exists():
+        return
+    try:
+        run_cmd(
+            ["git", "-C", PORTS, "worktree", "remove", "--force", worktree],
+            log,
+            timeout=300,
+        )
+    except BuildError as exc:
+        log_line(log, f"warning: could not remove ports worktree: {exc}")
+    try:
+        run_cmd(
+            ["git", "-C", PORTS, "worktree", "prune"],
+            log,
+            timeout=60,
+        )
+    except BuildError:
+        pass
+
+
+def publish_images(ports_root: Path, log) -> None:
+    """Refresh the live image tree after an image package is published."""
+    script = ports_root / "tools/publish-images.py"
+    if not script.is_file():
+        raise BuildError(f"image publisher not found: {script}")
+    run_cmd(
+        [sys.executable, script, "--live", str(LIVE)],
+        log,
+        env=base_env(ports_root),
+        timeout=3600,
+    )
+
+
+def build_feather(job: dict, log, ports_root: Path | None = None) -> dict:
+    ports_root = ports_root or PORTS
     channel = job["channel"]
     arch = job["arch"]
     target = job["target"]
@@ -420,15 +565,30 @@ def build_feather(job: dict, log) -> dict:
         source = out_dir / target
         if not source.is_file():
             source = live_dir / target
-        if not source.is_file():
-            raise BuildError(f"feather package not found: {target}")
-        manifest = read_feather_manifest(source)
-        name = (manifest.get("package") or {}).get("name")
-        if not isinstance(name, str) or not name:
-            raise BuildError(f"{target}: manifest has no package.name")
-        port_dir = find_port_dir(name)
-        if port_dir is None:
-            raise BuildError(f"no peacock-ports producer for feather package {name!r}")
+        port_dir: Path | None
+        if source.is_file():
+            manifest = read_feather_manifest(source)
+            name = (manifest.get("package") or {}).get("name")
+            if not isinstance(name, str) or not name:
+                raise BuildError(f"{target}: manifest has no package.name")
+            port_dir = find_port_dir(name, ports_root)
+            if port_dir is None:
+                raise BuildError(
+                    f"no peacock-ports producer for feather package {name!r}"
+                )
+        else:
+            # First publication: no archive exists yet, so resolve the port
+            # from the target itself and build its current version.
+            port_dir = find_port_dir_for_target(target, ports_root)
+            if port_dir is None:
+                raise BuildError(
+                    f"feather package not found and no port matches: {target}"
+                )
+            manifest = load_toml(port_dir / "package.toml")
+            name = (manifest.get("package") or {}).get("name")
+            if not isinstance(name, str) or not name:
+                raise BuildError(f"{port_dir}/package.toml has no package.name")
+            log_line(log, f"target {target} is not published yet; bootstrapping {name}")
         port_manifest = load_toml(port_dir / "package.toml")
         if (port_manifest.get("package") or {}).get("name") != name:
             raise BuildError(f"{port_dir}/package.toml does not declare {name!r}")
@@ -451,7 +611,7 @@ def build_feather(job: dict, log) -> dict:
             run_cmd(
                 feather_build_argv(name, arch, flavor, sandbox_rootfs),
                 log,
-                env=base_env(),
+                env=base_env(ports_root),
                 timeout=BUILD_TIMEOUT,
             )
             artifact = newest_feather_artifact(arch, name, since)
@@ -493,6 +653,15 @@ def build_feather(job: dict, log) -> dict:
     )
     verify_feather_index(out_dir, rebuilt, log)
     publish_feather(out_dir, live_dir, log)
+
+    # Image packages are only half-published in the feather repo: refresh the
+    # signed per-device image tree from the just-updated index.
+    images = False
+    if name and name.startswith(("prp-", "minkernel-")):
+        log_line(log, f"publishing image tree for {name}")
+        publish_images(ports_root, log)
+        images = True
+
     return {
         "kind": "feather",
         "channel": channel,
@@ -501,6 +670,7 @@ def build_feather(job: dict, log) -> dict:
         "artifact": rebuilt,
         "index": str(index_path),
         "live_dir": str(live_dir),
+        "images": images,
     }
 
 
@@ -516,14 +686,18 @@ def run_job(job: dict) -> None:
 
     with log:
         jobqueue.set_log_path(job_id, str(log_path))
+        ref = job.get("ref") or ""
         log_line(log, f"job {job['job_uuid']} kind={job['kind']} "
                       f"flavor={job['flavor'] or '-'} channel={job['channel']} "
-                      f"arch={job['arch']} target={job['target'] or '(all)'}")
+                      f"arch={job['arch']} target={job['target'] or '(all)'} "
+                      f"ref={ref or '(current checkout)'}")
         log_line(log, f"requested by {job['requested_by'] or '(unknown)'}")
+        worktree: Path | None = None
         try:
             if job["kind"] != "feather":
                 raise BuildError(f"unknown job kind: {job['kind']!r}")
-            result = build_feather(job, log)
+            ports_root, worktree = prepare_ports_tree(job, log)
+            result = build_feather(job, log, ports_root)
             log_line(log, "RESULT: success")
             jobqueue.finish(
                 job_id,
@@ -542,6 +716,8 @@ def run_job(job: dict) -> None:
                 error=message[:4000],
                 log_path=str(log_path),
             )
+        finally:
+            remove_ports_worktree(worktree, log)
 
 
 def validate_layout() -> None:

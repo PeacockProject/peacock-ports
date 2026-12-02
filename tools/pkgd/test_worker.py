@@ -92,6 +92,90 @@ class BuildCommandTest(unittest.TestCase):
         self.assertNotIn("feather-jail", " ".join(argv))
 
 
+class PortTargetResolutionTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for category, name in (
+            ("base", "zig"),
+            ("base", "prp-oppo-a16"),
+            ("device", "prp-oppo-a16-debug"),
+        ):
+            port = self.root / category / name
+            port.mkdir(parents=True)
+            (port / "package.toml").write_text(
+                f'[package]\nname = "{name}"\nversion = "1.2.3"\n',
+                encoding="utf-8",
+            )
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_bare_package_name_resolves(self) -> None:
+        port = worker.find_port_dir_for_target("zig", self.root)
+        self.assertEqual(port, self.root / "base/zig")
+
+    def test_archive_target_resolves_without_live_archive(self) -> None:
+        port = worker.find_port_dir_for_target(
+            "zig-1.2.3-1-x86_64.feather", self.root
+        )
+        self.assertEqual(port, self.root / "base/zig")
+
+    def test_longest_port_name_prefix_wins(self) -> None:
+        port = worker.find_port_dir_for_target(
+            "prp-oppo-a16-debug-1.2.3-1-aarch64.feather", self.root
+        )
+        self.assertEqual(port, self.root / "device/prp-oppo-a16-debug")
+
+    def test_unknown_target_is_not_resolved(self) -> None:
+        self.assertIsNone(
+            worker.find_port_dir_for_target("missing-1.0-1-aarch64.feather", self.root)
+        )
+
+
+class QueueRefTest(unittest.TestCase):
+    def setUp(self) -> None:
+        import jobqueue
+
+        self.jobqueue = jobqueue
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "queue.sqlite"
+        self.patch = mock.patch.object(jobqueue, "DB_PATH", str(self.db))
+        self.patch.start()
+        jobqueue.init()
+
+    def tearDown(self) -> None:
+        self.patch.stop()
+        self.tmp.cleanup()
+
+    def _enqueue(self, ref: str):
+        return self.jobqueue.enqueue(
+            kind="feather",
+            flavor="",
+            channel="peacock",
+            arch="x86_64",
+            target="zig",
+            requested_by="test",
+            request_ip="127.0.0.1",
+            ref=ref,
+        )
+
+    def test_different_refs_do_not_dedupe(self) -> None:
+        first, created = self._enqueue("a" * 40)
+        self.assertTrue(created)
+        second, created = self._enqueue("b" * 40)
+        self.assertTrue(created)
+        self.assertNotEqual(first["job_uuid"], second["job_uuid"])
+
+    def test_same_ref_dedupes(self) -> None:
+        first, created = self._enqueue("a" * 40)
+        self.assertTrue(created)
+        second, created = self._enqueue("a" * 40)
+        self.assertFalse(created)
+        self.assertEqual(first["job_uuid"], second["job_uuid"])
+        self.assertEqual(second["ref"], "a" * 40)
+
+
 class SandboxConfigTest(unittest.TestCase):
     def test_writes_feather_work_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
