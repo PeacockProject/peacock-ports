@@ -54,9 +54,9 @@ bootstrap_args=(--flavor "$FLAVOR" --arch "$ARCH" --init "$INIT" --out "$FILES")
 [ -n "$DEVICE" ] && bootstrap_args+=(--device "$DEVICE")
 "$PEACOCK" bootstrap-flavor "${bootstrap_args[@]}"
 
-# Native L2 packages are NOT baked into this feather. The flavor's own package
-# manager installs them from the Peacock native repo during install/OOBE (see
-# blueprints/alpine/native-packages.sh).
+# Native L2 packages are not part of the current model. The former native
+# Arch/Alpine package lane was removed on 2026-12-02; guest flavors receive
+# only the base .feather layer and their own distro packages.
 
 # layout=system: the feather's files/ tree overlays the install root verbatim —
 # here that root is <target>/flavors/<flavor>, so the distro lands intact.

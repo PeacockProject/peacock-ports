@@ -1,0 +1,15 @@
+[package]
+name = "findutils"
+version = "4.10.0"
+pkgrel = "3"
+description = "GNU find, xargs, and locate"
+
+[install]
+layout = "system"
+
+[build]
+build_deps = ["gcc", "make", "gawk"]
+source = "https://ftpmirror.gnu.org/gnu/findutils/findutils-4.10.0.tar.xz"
+checksum = "1387e0b67ff247d2abde998f90dfbf70c1491391a59ddfecb8ae698789f0a4f5"
+type = "autotools"
+configure_args = "--disable-nls"

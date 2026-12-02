@@ -1,0 +1,13 @@
+[package]
+name = "xorgproto"
+version = "2026.1"
+description = "Combined X.Org X11 protocol headers"
+
+[install]
+layout = "system"
+
+[build]
+build_deps = ["gcc", "meson", "ninja"]
+source = "https://xorg.freedesktop.org/releases/individual/proto/xorgproto-2026.1.tar.xz"
+checksum = "f9bfe4a9ed8c8ab9d2a3b0d49797f046052dadd06b7a8b45dbffaffb137e8290"
+type = "raw"

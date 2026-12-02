@@ -1,0 +1,24 @@
+#!/bin/sh
+# Environment for the host-side pkgd queue consumer.
+#
+# Keep these paths in sync with the defaults in
+# peacock-ports/tools/pkgd/worker.py.  PKGD_FEATHER_WORK deliberately keeps
+# the literal /peacock/ segment: Peacock refuses work dirs that do not
+# contain it.
+set -eu
+
+ROOT=/home/tiel/sda1/peacock-build
+
+export HOME="$ROOT/home"
+export PYTHONDONTWRITEBYTECODE=1
+export PEACOCK_PORTS_DIR="$ROOT/repo/peacock-ports-feather"
+export PKGD_ROOT="$ROOT"
+export PKGD_FEATHER_ROOT="$ROOT/feather"
+export PKGD_FEATHER_WORK="$ROOT/feather/peacock"
+export PKGD_SANDBOX_ROOTFS_DIR="${PKGD_SANDBOX_ROOTFS_DIR:-$ROOT/peacock-var/rootfs-feather}"
+export PKGD_SANDBOX_CONFIG="${PKGD_SANDBOX_CONFIG:-$ROOT/state/peacock-sandbox.json}"
+export PKGD_DB="$ROOT/state/pkgd.sqlite"
+export PKGD_LIVE=/home/tiel/sda1/peacock-services/caddy/config/genmirror
+export PATH="$ROOT/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+exec /usr/bin/python3 "$ROOT/service/worker.py"

@@ -1,4 +1,4 @@
-# Debian flavor build-deps alias table.
+# Debian flavor build-dependency alias table.
 #
 # Each key maps the canonical Arch build_deps name (as it appears in
 # peacock-ports/*/*/package.toml) to its Debian equivalent. Consumed by the

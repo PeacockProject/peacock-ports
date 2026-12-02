@@ -1,0 +1,18 @@
+[package]
+name = "linux-headers-7.2.rc2"
+version = "7.2.rc2"
+description = "Linux 7.2-rc2 UAPI headers (ginkgo mainline tree) for glibc and PeacockOS userland"
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+source = "https://github.com/PeacockProject/linux_sm6125_ginkgo/archive/db3f159aa32c11688ee4873a6218ea113052fee6.tar.gz"
+checksum = "c62a7bd5701513c414eda3fb504f854433fc52c5a2aec30d500a06177e4deeba"
+# See linux-headers-6.16.3: gcc is installed by ftr in the sandbox, while the
+# host bootstrap uses the host compiler so publication order stays acyclic.
+build_deps = ["gcc", "make", "perl"]
+
+[provides]
+linux-headers = "7.2.rc2"

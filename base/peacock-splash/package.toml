@@ -11,7 +11,7 @@ layout = "system"
 source = ""
 checksum = ""
 use_qemu = false
-build_deps = ["base-devel"]
+build_deps = []
 # Arch-agnostic: the cross toolchain + CROSS_COMPILE resolve per consuming
 # device arch via the c-toolchain capability (no hardcoded triple).
 capabilities = ["c-toolchain"]

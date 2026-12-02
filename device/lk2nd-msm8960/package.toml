@@ -17,7 +17,7 @@ layout = "system"
 source = "https://github.com/PeacockProject/lk2nd_peacock/archive/refs/heads/main.tar.gz"
 checksum = ""
 type = "bootloader"
-build_deps = ["base-devel", "dtc", "python", "coreutils"]
+build_deps = ["make", "dtc", "python", "coreutils"]
 # Bare-metal ARM firmware: always cross-compiled (arm-none-eabi via c-toolchain).
 use_qemu = false
 target_arch = "armv7h"

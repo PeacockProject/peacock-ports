@@ -1,0 +1,13 @@
+[package]
+name = "xorg-util-macros"
+version = "1.20.2"
+description = "X.Org Autotools macros"
+
+[install]
+layout = "system"
+
+[build]
+build_deps = ["gcc", "make", "gawk"]
+source = "https://xorg.freedesktop.org/releases/individual/util/util-macros-1.20.2.tar.xz"
+checksum = "9ac269eba24f672d7d7b3574e4be5f333d13f04a7712303b1821b2a51ac82e8e"
+type = "autotools"

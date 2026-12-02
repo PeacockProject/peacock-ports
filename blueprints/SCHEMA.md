@@ -58,29 +58,12 @@ sha256 = "…"                     # the TOML is signed ⇒ this digest is trust
                                  # verifies the download against it before extraction.
 ```
 
-## `[native]` (optional — native L2 package repo)
+## `[native]` (removed)
 
-```toml
-[native]                         # the flavor's own package repo (optional)
-repo_base  = "https://genmirror.peacockos.org/native/alpine"
-channel    = "stable"
-key_name   = "peacock-native.rsa.pub"
-key_sha256 = "…"                 # SHA-256 of the published public key; empty = HTTPS-only trust
-```
-
-Declares the distro-native package repository for the flavor. The TOML is signed, so the repo
-location and key digest are trusted; the runner exports them as `$BP_NATIVE_REPO_BASE`,
-`$BP_NATIVE_CHANNEL`, `$BP_NATIVE_KEY_NAME`, and `$BP_NATIVE_KEY_SHA256` to the stage scripts. A
-stage script adds the repo + public key to the flavor and installs the selected packages with the
-flavor's package manager. `repo_base` is the flavor root; the published layout is
-`native/<flavor>/<channel>/<arch>/`, so a stage appends `/<channel>` and the flavor's package
-manager finds the arch payload (Alpine's apk appends `/<arch>/` itself). Alpine implements this
-today (`native-base` in `install.toml`, `native-desktop` in `configure.toml`); other flavors
-ignore the table until their stage exists.
-
-The runner only fetches the TOML and the scripts it names, so package lists live in the stage
-script, not in a separate file. Keep the table in sync between a flavor's `install.toml` and
-`configure.toml`, and pin `key_sha256` in CI for a production channel.
+The optional native L2 package repo table and the Arch/Alpine native package
+lane were removed on 2026-12-02. Install/OOBE blueprints no longer declare
+`[native]`; guest flavors receive only the base `.feather` layer and their own
+distro packages.
 
 ## Stage
 

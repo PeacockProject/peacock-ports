@@ -14,7 +14,7 @@ prefix = "/compat/glibc"
 source = "https://ftp.gnu.org/gnu/glibc/glibc-2.40.tar.gz"
 checksum = ""
 type = "raw"
-build_deps = ["base-devel", "bison", "gawk", "python"]
+build_deps = ["gcc", "make", "bison", "gawk", "python"]
 # raw type: ./build.sh defines build()/package(); prepare() (default) extracts
 # the single glibc tarball (strip 1).
 

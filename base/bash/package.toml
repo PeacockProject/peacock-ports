@@ -1,17 +1,30 @@
 [package]
 name = "bash"
-version = "5.3.9.1"
-description = "The GNU Bourne Again shell (Arch version)"
-provides = ["sh"]
+version = "5.3"
+pkgrel = "3"
+description = "The GNU Bourne Again shell"
+depends = ["ncurses"]
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
 [install]
 layout = "system"
 
 [build]
-source = "https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz"
-checksum = ""
+use_qemu = false
+source = "https://ftpmirror.gnu.org/gnu/bash/bash-5.3.tar.gz"
+checksum = "0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba"
 type = "autotools"
-build_deps = ["gcc", "make", "bison", "ncurses", "awk", "grep", "sed"]
+# Bash's bundled allocator fails immediately under qemu-user when
+# cross-built (xmalloc cannot allocate even its startup block); Arch builds
+# against the libc allocator too.
+configure_args = "--without-bash-malloc"
+capabilities = ["c-toolchain"]
+build_deps = ["gcc", "make", "bison", "ncurses", "gawk", "grep", "sed"]
+# bash links readline against the target termcap library, so a cross build
+# needs its aarch64/armv7 headers and libraries in the toolchain sysroot.
+build_dep_sysroot = ["ncurses"]
+
+[provides]
+sh = "5.3"
 # autotools type handles configure/make/install; ./build.sh adds the /bin/sh
 # symlink (package() override).

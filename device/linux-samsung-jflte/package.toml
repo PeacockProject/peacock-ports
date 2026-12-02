@@ -8,6 +8,7 @@ description = "Samsung Galaxy S4 kernel fork (LineageOS)"
 layout = "system"
 
 [build]
+build_deps = ["patch"]
 type = "raw"
 # Source from LineageOS as used by pmbootstrap
 source = "https://github.com/LineageOS/android_kernel_samsung_jf/archive/0b7873d52c2331383f37eb908e54940eeac07345.tar.gz"
@@ -20,3 +21,11 @@ kernel_config = "config"
 
 # Build script (Real compilation)
 # Requires arm-none-eabi-gcc and make on host
+
+# Legacy downstream 3.4 kernel. It advertises the same virtual slots so a
+# future pinned linux-headers-3.4.113.8 package can satisfy device-local
+# builds without ever being selected for the shared build rootfs.
+[provides]
+linux = "3.4.113.8"
+linux-prp = "3.4.113.8"
+linux-headers = "3.4.113.8"

@@ -1,0 +1,14 @@
+[package]
+name = "linux-headers"
+version = "6.16.3"
+description = "Current mainline Linux UAPI headers for the shared PeacockOS build rootfs (alias for linux-headers-6.16.3)"
+depends = ["linux-headers-6.16.3"]
+
+[install]
+layout = "meta"
+
+[build]
+type = "raw"
+
+[provides]
+linux-headers = "6.16.3"

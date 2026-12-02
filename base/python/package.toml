@@ -1,0 +1,16 @@
+[package]
+name = "python"
+version = "3.14.9"
+pkgrel = "3"
+description = "Python 3 interpreter and standard library (minimal build-rootfs build)"
+libc = "glibc"
+depends = ["zlib", "libffi", "expat", "ncurses", "readline", "openssl", "xz", "zstd"]
+
+[install]
+layout = "system"
+
+[build]
+source = "https://www.python.org/ftp/python/3.14.9/Python-3.14.9.tar.xz"
+checksum = "e02d9ac21cebda6e46435369744a92c65cc7cd8669697694122cf97ffacd1e53"
+type = "raw"
+build_deps = ["gcc", "make", "python", "pkgconf", "zlib", "openssl", "libffi", "expat", "ncurses", "readline", "xz", "zstd", "gawk", "diffutils"]

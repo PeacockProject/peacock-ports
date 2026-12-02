@@ -24,7 +24,7 @@ layout = "system"
 source = "https://github.com/PeacockProject/PRP/archive/refs/heads/master.tar.gz"
 checksum = ""
 type = "raw"
-build_deps = ["base-devel", "android-tools", "python", "cpio", "gzip", "coreutils", "sed", "file"]
+build_deps = ["gcc", "make", "android-tools", "python", "cpio", "gzip", "coreutils", "sed", "file"]
 # prepare() (default) extracts the PRP tarball (strip 1). ./build.sh runs PRP's
 # make initramfs/bootimg targets verbatim and stages the recovery boot.img into
 # $pkgdir.

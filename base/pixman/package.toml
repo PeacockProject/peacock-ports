@@ -1,0 +1,16 @@
+[package]
+name = "pixman"
+version = "0.46.4"
+description = "Pixel manipulation library for X and cairo"
+
+[install]
+layout = "system"
+
+[build]
+build_deps = ["gcc", "meson", "ninja"]
+source = "https://cairographics.org/releases/pixman-0.46.4.tar.xz"
+checksum = "a098c33924754ad43f981b740f6d576c70f9ed1006e12221b1845431ebce1239"
+type = "raw"
+
+[provides]
+"libpixman-1.so" = "*"

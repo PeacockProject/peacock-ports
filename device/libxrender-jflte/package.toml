@@ -13,7 +13,7 @@ source = "https://www.x.org/releases/individual/lib/libXrender-0.9.12.tar.xz"
 checksum = ""
 type = "autotools"
 patches = "jflte-xrender-guard.patch"
-build_deps = ["gcc", "make", "pkgconf", "patch", "libx11", "xorgproto", "xorg-util-macros"]
+build_deps = ["gcc", "make", "pkgconf", "patch", "libx11", "xorgproto", "xorg-util-macros", "gawk"]
 # autotools type extracts + applies $patches (prepare default), then
 # configure/make/install. ./build.sh overrides configure() to keep codegen
 # conservative (CFLAGS) and pass --disable-static for this legacy stack.

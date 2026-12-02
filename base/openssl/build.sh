@@ -6,7 +6,19 @@
 # (prepare() already extracted.)
 
 build() {
-  ./Configure --prefix=/usr --openssldir=/etc/ssl --libdir=lib shared
+  _cross_args=""
+  if [ -n "${CROSS_COMPILE:-}" ]; then
+    _host="${CROSS_COMPILE%-}"
+    case "$_host" in
+      aarch64*) _target=linux-aarch64 ;;
+      arm*) _target=linux-armv4 ;;
+      x86_64*) _target=linux-x86_64 ;;
+      *) peacock_die "openssl: unsupported cross target $_host" ;;
+    esac
+    _cross_args="--cross-compile-prefix=$CROSS_COMPILE $_target"
+  fi
+  # shellcheck disable=SC2086
+  ./Configure --prefix=/usr --openssldir=/etc/ssl --libdir=lib shared $_cross_args
   make -j"${jobs:-1}"
 }
 

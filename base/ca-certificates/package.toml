@@ -1,0 +1,11 @@
+[package]
+name = "ca-certificates"
+version = "20261105"
+description = "Mozilla CA root certificate bundle for OpenSSL and curl"
+pkgrel = "1"
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"

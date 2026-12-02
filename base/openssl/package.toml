@@ -1,16 +1,20 @@
 [package]
 name = "openssl"
 version = "3.6.1"
-description = "OpenSSL toolkit and headers (Arch version)"
+pkgrel = "2"
+description = "OpenSSL toolkit and headers"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
 [install]
 layout = "system"
 
 [build]
+use_qemu = false
+build_deps = ["gcc", "make", "perl", "gawk", "diffutils"]
 source = "https://github.com/openssl/openssl/releases/download/openssl-3.6.1/openssl-3.6.1.tar.gz"
-checksum = ""
+checksum = "b1bfedcd5b289ff22aee87c9d600f515767ebf45f77168cb6d64f231f518a82e"
 type = "raw"
+capabilities = ["c-toolchain"]
 # openssl's ./Configure is its own perl-driven configurator, not autotools, so
 # this is a raw port. ./build.sh configures /usr + /etc/ssl and installs into
 # $pkgdir via DESTDIR.

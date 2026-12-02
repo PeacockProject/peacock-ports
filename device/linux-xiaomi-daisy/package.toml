@@ -11,7 +11,7 @@ layout = "system"
 type = "raw"
 source = "https://github.com/msm8953-mainline/linux/archive/v6.16.3-r0.tar.gz"
 checksum = "f84c20e6dd6acf205fe1b64632a00d66307cc4676f5dc9b1d5ff7fe7867e2b1e"
-build_deps = ["base-devel", "bc", "dtc", "kmod", "cpio", "python", "perl", "openssl"]
+build_deps = ["make", "bc", "dtc", "kmod", "cpio", "python", "perl", "openssl"]
 use_qemu = false
 # Cross toolchain + CROSS_COMPILE are resolved from target_arch + the
 # c-toolchain capability via toolchains.toml — no hardcoded cross packages
@@ -27,4 +27,12 @@ capabilities = ["c-toolchain"]
 # $PRP_KERNEL_CONFIG (injected by the builder).
 kernel_config = "config"
 prp_kernel_config = "config-prp"
+
+# Virtual kernel/header slots. A device install selects exactly one kernel by
+# name; these provide names let packages depend on the capability instead. The
+# matching `linux-headers-<version>` package carries the actual UAPI headers.
+[provides]
+linux = "6.16.3"
+linux-prp = "6.16.3"
+linux-headers = "6.16.3"
 

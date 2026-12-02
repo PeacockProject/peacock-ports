@@ -1,0 +1,15 @@
+[package]
+name = "gperf"
+version = "3.3"
+pkgrel = "3"
+description = "Perfect hash function generator"
+depends = ["gcc"]
+
+[install]
+layout = "system"
+
+[build]
+build_deps = ["gcc", "make", "gawk"]
+source = "https://ftp.gnu.org/gnu/gperf/gperf-3.3.tar.gz"
+checksum = "fd87e0aba7e43ae054837afd6cd4db03a3f2693deb3619085e6ed9d8d9604ad8"
+type = "autotools"

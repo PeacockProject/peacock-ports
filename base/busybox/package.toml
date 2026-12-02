@@ -12,7 +12,7 @@ source = "https://busybox.net/downloads/busybox-1.36.1.tar.bz2"
 checksum = "b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314"
 use_qemu = false
 type = "raw"
-build_deps = ["base-devel"]
+build_deps = ["make"]
 # Arch-agnostic: the cross toolchain + CROSS_COMPILE come from the
 # c-toolchain capability, resolved for whatever device arch consumes
 # busybox (aarch64, armv7h, ...). No hardcoded triple.

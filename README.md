@@ -7,13 +7,13 @@ flavor marker lives here as a `package.toml` under `base/`, `device/`, or
 `blueprints/`. The Peacock CLI builds the manifests into `.feather` archives;
 the feather package manager (`ftr`) installs them on-device; PRP's
 `prp-install` drives the same flow to install the base and the selected
-flavor. Flavor-native L2 packages live under `native/` and are built for the
-flavor's own package manager in that distro's CI by
-`tools/build-native-arch.sh` (Arch) and `tools/build-native-alpine.sh`
-(Alpine); genmirror only hosts the signed output. Each flavor selects which
-of those packages its rootfs gets in `flavors/<flavor>/native-packages.toml`;
-`tools/install-native-packages.sh` installs the selection with the flavor's
-package manager (Alpine first).
+flavor.
+
+> **2026-12-02:** the native Arch/Alpine L2 package lane was removed. The
+> `native/` specs, `tools/build-native-*.sh`, `tools/install-native-packages.sh`,
+> and the native genmirror tree no longer exist. Base packages and device
+> ports are built only as `.feather` packages in the bwrap sandbox against a
+> PeacockOS feather rootfs.
 
 This repo is **manifests + declarative blueprints** — no Go, no C. Build logic
 lives in `PeacockProject/Peacock`; on-device install logic in
@@ -30,14 +30,14 @@ long as it stays back-compat.
     ├── device/<name>/package.toml    per-device kernels, firmware, fixups
     ├── device/<name>/device.toml     boot params (Android header offsets)
     ├── compat/<runtime>/package.toml /compat/<runtime>/ rootfs shims
-    ├── flavors/<flavor>/aliases.toml per-build-flavor build_deps translation
-    ├── native/<flavor>/<pkg>.toml    native L2 package specs (flavor PM repos)
+    ├── flavors/<flavor>/aliases.toml guest native dependency maps (not base builds)
     └── blueprints/<flavor>/          install.toml + configure.toml + scripts
         │
         ▼
-   Peacock (the CLI) reads manifests, builds them in a chroot, and produces
-   .feather archives (build-packages) or a bootable image (build). PRP fetches
-   the signed .feathers + blueprints from genmirror and installs on-device.
+   Peacock (the CLI) reads manifests, builds them in a bwrap sandbox over a
+   minimal PeacockOS rootfs, and produces .feather archives (build-packages) or
+   a bootable image (build). PRP fetches the signed .feathers + blueprints from
+   genmirror and installs on-device.
 ```
 
 Sibling repos:
@@ -82,7 +82,7 @@ prereqs are on the Peacock CLI side (see `Peacock/README.md`).
 
 ```
 peacock-ports/
-├── base/                       45 manifests: base-layer packages + flavor markers
+├── base/                       90 manifests: base-layer packages + flavor markers
 │   ├── peacock-base/             metapackage (layout=meta): base dependency set
 │   ├── peacock-init/             PID 1 supervisor; enters the flavor, supervises ftr-agent
 │   ├── peacock-init-wrapper/     prebuilt initramfs /init wrapper
@@ -92,7 +92,10 @@ peacock-ports/
 │   ├── flavor-arch/, flavor-alpine/, flavor-debian/   flavor markers (meta)
 │   ├── init-openrc/, init-systemd/                    init metapackages (meta)
 │   ├── bash/, busybox/, openrc/, sddm/, udev-openrc/, ...   base userland
-│   └── …                         toolchain and platform helpers
+│   ├── linux-headers{,-6.16.3,-7.2.rc2}/   versioned UAPI headers + pin
+│   ├── binutils/, glibc/, gcc/, gmp/, mpfr/, mpc/, isl/, zstd/, musl/
+│   ├── cross-gcc-{aarch64,armv7,x86_64}/   freestanding kernel cross compilers
+│   └── musl-cross-{aarch64,armv7,x86_64}/  self-contained musl cross toolchains
 │
 ├── device/                     30 manifests: per-device kernels, bootloaders, fix-ups
 │   ├── oppo-a16/                 device.toml + device package (MTK MT6765)
@@ -117,27 +120,16 @@ peacock-ports/
 │   │   └── *.sh                  signed action scripts
 │   └── SCHEMA.md                 blueprint schema reference
 │
-├── flavors/                    per-flavor aliases + native L2 selections
-│   ├── <flavor>/aliases.toml    build_deps + [native] runtime dependency maps
-│   └── <flavor>/native-packages.toml  native L2 selection (base/desktop groups)
-│
-├── native/                     native L2 package specs (flavor PM repos)
-│   ├── README.md                 layout + conventions
-│   ├── arch/<pkg>.toml           Arch metadata; payload stays in the port
-│   └── alpine/<pkg>.toml         Alpine metadata; payload stays in the port
+├── flavors/                    per-flavor guest dependency metadata
+│   └── <flavor>/aliases.toml    guest [native] runtime dependency maps
 │
 ├── lib/build/                  shared build harness
 │   ├── default.sh                prepare/build/check/package contract
-│   └── autotools.sh, make.sh, kernel.sh, bootloader.sh, raw.sh
+│   └── autotools.sh, make.sh, kernel.sh, bootloader.sh, cross.sh, raw.sh
 │
 ├── tools/                      one-shot migration + CI + publish scripts
 │   ├── phase1-migrate.py         idempotent pass adding [install] to ports
 │   ├── phase1-verify.py          parse + validate every manifest
-│   ├── build-native-arch.sh      build + sign an Arch L2 package from a port
-│   ├── build-native-alpine.sh    build + sign an Alpine L2 package from a port
-│   ├── native_packages.py        read/validate flavors/<flavor>/native-packages.toml
-│   ├── native_deps.py            resolve [native] dependency maps for producers
-│   ├── install-native-packages.sh install a flavor's selected native L2 packages
 │   ├── pack-flavor-base.sh       bootstrap + pack a flavor-<name>-base feather
 │   ├── mirror-flavor-rootfs.sh   mirror a distro rootfs + print its digest
 │   ├── publish-blueprints.sh     sign + publish blueprints to genmirror
@@ -162,42 +154,51 @@ declares an install layout in `[install].layout`:
 | `compat` | `/compat/<runtime>` | feather — alternate-runtime rootfs |
 | `meta` | no files; dependencies/hooks only | feather — metapackage |
 
-The tree currently holds 77 manifests under `base/`, `device/`, and `compat/`
-(46 base, 30 device, 1 compat), plus the `tools/apk-tools` build-env port.
-70 use `layout = "system"`, 6 use `layout = "meta"` (the `peacock-base`,
-`init-*`, and `flavor-*` metapackages), and `compat/glibc` is the only
-`layout = "compat"` port. No `layout = "app"` ports have landed yet — the
+The tree currently holds 121 manifests under `base/`, `device/`, and `compat/`
+(90 base, 30 device, 1 compat), plus the `tools/apk-tools` build-env port.
+111 use `layout = "system"`, 9 use `layout = "meta"` (the `peacock-base`,
+`peacock-runtime`, `peacock-live`, `linux-headers`, `init-*`, and `flavor-*`
+metapackages), and `compat/glibc` is the only `layout = "compat"` port. No `layout = "app"` ports have landed yet — the
 schema is reserved for Phase 5. `layout = "peacock"` was retired when the
 base became the root filesystem; platform packages now use `layout = "system"`
 and install at their final path. See `SCHEMA.md`'s "Worked examples" section.
 
-## Flavors
+## Flavors and libc
 
-Two different "flavor" axes live in this repo:
+`libc` is the base build axis. A base package declares
+`[package].libc = "glibc"` (the default) or `"musl"`; the value selects the
+compiler family from `toolchains.toml`. Both are normal packages in the same
+per-arch `peacock` repository. There is no build-flavor alias translation in
+the base path: `build_deps` are PeacockOS package names that ftr installs into
+the sandbox overlay immediately before the build. The shared `peacock-build`
+rootfs supplies only ftr, glibc, and POSIX basics; every other tool a port
+invokes must be declared (autotools ports declare `gcc`, `make`, and `gawk`;
+make-only ports declare `gcc` and `make`).
 
-1. **Build flavors** (`flavors/<flavor>/aliases.toml`) map a port's canonical
-   `build_deps` entry (an Arch package name today) to the right package name
-   in each distro build chroot. When the Peacock CLI runs
-   `peacock build --flavor debian`, it translates each port's `build_deps`
-   through `flavors/debian/aliases.toml` before invoking `apt-get install`.
-   `flavors/arch/aliases.toml` is the canonical identity map. The same file's
-   `[native]` table maps the canonical runtime dependency names used by native
-   L2 specs (`native/<flavor>/`) to that flavor's packages; an empty value
-   drops the dependency.
-2. **Guest flavors** (`blueprints/<flavor>/`) are the distros installed under
-   `/flavors/<flavor>` and entered by `peacock-init`. Blueprints exist for
-   Arch, Debian, Alpine, Fedora, Kali, openSUSE, and Void; `blueprints/index.toml`
-   is the served flavor list. `peacock bootstrap-flavor` currently produces
-   rootfs trees for Arch, Debian, and Alpine.
+The toolchain is flat under `base/`. UAPI headers are versioned
+(`linux-headers-6.16.3`, `linux-headers-7.2.rc2`) and built from the matching
+kernel source; the exact-name `linux-headers` metapackage pins the native
+toolchain to one of them, and `gcc` depends on it. Kernel ports advertise
+`linux`, `linux-prp`, and
+`linux-headers` virtuals at their own version, but install no headers.
+`cross-gcc-<arch>` are freestanding kernel cross compilers (no target libc);
+`musl-cross-<arch>` carry a self-contained musl sysroot and provide the
+unqualified `musl-gcc`/`musl-g++` wrappers only for the repository's own
+architecture. See `Peacock/docs/design/peacockos-build-environment.md` section 5.1
+and `SCHEMA.md` for the full contract.
 
-   Each flavor also declares which native L2 packages its rootfs should get in
-   `flavors/<flavor>/native-packages.toml` (groups `base` and `desktop`). The
-   signed install/OOBE blueprints carry the native repo + key in their
-   `[native]` table, and the flavor's package manager installs that selection
-   on device. `tools/install-native-packages.sh` is the host-side build/test
-   equivalent. This is separate from the `[native]` dependency map above: the
-   selection names Peacock packages, while the map translates their native
-   dependencies. Native packages are never delivered through feather.
+Guest flavors (`blueprints/<flavor>/`) are the distros installed under
+`/flavors/<flavor>` and entered by `peacock-init`. Blueprints exist for Arch,
+Debian, Alpine, Fedora, Kali, openSUSE, and Void; `blueprints/index.toml` is
+the served flavor list. `peacock bootstrap-flavor` currently produces rootfs
+trees for Arch, Debian, and Alpine.
+
+The former native L2 package selection (`flavors/<flavor>/native-packages.toml`
+plus `native/<flavor>/` specs) was removed on 2026-12-02. Guest flavors now
+receive only the base `.feather` layer and their own distro packages.
+`flavors/<flavor>/aliases.toml` remains as guest metadata: its `[native]`
+table maps canonical runtime dependency names to that flavor's packages. It is
+not read by the base build path.
 
    Guest flavors share the base's `peacock-admin` GID (5000). `peacock-init`
    starts `ftr-agent` on L1 and copies `peacock-install` into the flavor, so a
@@ -231,12 +232,7 @@ for this repo.
 `install.toml` rootfs tarball instead); `tools/mirror-flavor-rootfs.sh`
 mirrors a distro rootfs tarball onto genmirror and prints the URL + digest for
 a flavor's `install.toml`; `tools/publish-blueprints.sh` signs and publishes
-the blueprint tree. `tools/install-native-packages.sh` installs the packages
-selected in `flavors/<flavor>/native-packages.toml` with the flavor's own
-package manager for host-side builds and tests; on device, the signed
-blueprint's `[native]` table + stage do the same inside the flavor.
-`tools/native_packages.py --check` validates every selection against its
-`native/<flavor>/` spec.
+the blueprint tree.
 
 ## License
 

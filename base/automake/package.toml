@@ -1,0 +1,16 @@
+[package]
+name = "automake"
+version = "1.18.1"
+pkgrel = "2"
+description = "GNU Automake"
+depends = ["autoconf", "perl"]
+
+[install]
+layout = "system"
+
+[build]
+source = "https://ftpmirror.gnu.org/gnu/automake/automake-1.18.1.tar.xz"
+checksum = "168aa363278351b89af56684448f525a5bce5079d0b6842bd910fdd3f1646887"
+type = "autotools"
+configure_args = "--disable-nls"
+build_deps = ["gcc", "make", "autoconf", "perl", "gawk", "diffutils"]

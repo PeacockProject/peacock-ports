@@ -1,0 +1,20 @@
+[package]
+name = "glibc"
+version = "2.42"
+pkgrel = "2"
+description = "GNU C Library: native PeacockOS libc, dynamic loader, headers, and locale archive"
+libc = "glibc"
+
+[install]
+layout = "system"
+
+[build]
+use_qemu = false
+source = "https://ftpmirror.gnu.org/gnu/glibc/glibc-2.42.tar.xz"
+checksum = "d1775e32e4628e64ef930f435b67bb63af7599acb6be2b335b9f19f16509f17f"
+type = "raw"
+capabilities = ["c-toolchain"]
+# gcc is a normal declared build_dep: the sandbox installs the published gcc
+# with ftr before the build. The one-time host bootstrap ignores missing
+# build_deps and uses the host compiler, so publication order stays acyclic.
+build_deps = ["gcc", "make", "binutils", "linux-headers", "bison", "perl", "gawk", "python", "gettext", "texinfo", "diffutils"]

@@ -1,0 +1,20 @@
+[package]
+name = "curl"
+version = "8.23.0"
+pkgrel = "3"
+description = "Command-line URL transfer tool and libcurl (OpenSSL, zlib, CA bundle)"
+depends = ["openssl", "zlib", "ca-certificates"]
+
+[install]
+layout = "system"
+
+[build]
+use_qemu = false
+source = "https://curl.se/download/curl-8.23.0.tar.xz"
+checksum = "8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5"
+type = "autotools"
+capabilities = ["c-toolchain"]
+configure_args = "--disable-static --disable-ldap --disable-ldaps --disable-manual --disable-docs --enable-ipv6 --with-openssl --with-zlib --without-libpsl --without-brotli --without-zstd --without-nghttp2 --without-ngtcp2 --without-nghttp3 --without-libidn2 --without-libssh2 --with-ca-bundle=/etc/ssl/certs/ca-certificates.crt --with-ca-path=/etc/ssl/certs"
+build_deps = ["gcc", "make", "pkgconf", "openssl", "zlib", "ca-certificates", "findutils", "gawk", "diffutils"]
+# Cross builds link libcurl against the target OpenSSL and zlib.
+build_dep_sysroot = ["openssl", "zlib"]

@@ -1,0 +1,14 @@
+[package]
+name = "zstd"
+version = "1.5.7"
+pkgrel = "2"
+description = "Zstandard compression library and tools (GCC zstd debug-info prerequisite)"
+
+[install]
+layout = "system"
+
+[build]
+source = "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz"
+checksum = "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3"
+type = "raw"
+build_deps = ["gcc", "make", "gawk", "diffutils"]

@@ -1,49 +1,58 @@
-# Build-capability toolchain resolution.
+# Libc-keyed build-capability resolution.
 #
 # Ports declare abstract capabilities (e.g. capabilities = ["c-toolchain"])
-# plus a target_arch, instead of naming distro-specific toolchain packages.
-# Peacock resolves each capability per (build mode × target arch × flavor)
-# using the tables below, with plan-time fail-fast on unsupported combos.
+# plus an optional target_arch. Peacock resolves each capability from the
+# package's [package].libc ("glibc" default, or "musl") and the build mode
+# (native or cross).
 #
-# See Peacock/docs/design/toolchain-capabilities.md for the full design.
+# There are no Arch, Debian, Alpine, or other distro package names here.
+# Every entry names a normal PeacockOS package from the per-arch repo.
 #
-# Substitution tokens usable in any package string:
-#   {triple}  — the GNU triple from [triples] (CROSS_COMPILE + Arch/Fedora names)
-#   {debarch} — the Debian/Ubuntu arch tag from [debarch] (crossbuild-essential-*)
+# See Peacock/docs/design/peacockos-build-environment.md for the design.
 #
-# Principle: prefer the distro's own meta-package / group (Debian's
-# crossbuild-essential-*, build-essential; Arch's base-devel group;
-# Alpine's build-base) so the distro maintains its contents. Enumerate
-# individual packages only where the distro has no meta (Arch cross).
+# Substitution tokens usable in a package string:
+#   {triple} — the GNU triple from [triples.<libc>]
+#   {arch}   — the port arch: aarch64, armv7, or x86_64
 
-# GNU triple per arch. Source of truth for CROSS_COMPILE and for distros
-# whose package names are triple-based (Arch, Fedora).
-[triples]
+# GNU triples per libc per target arch. Source of truth for CROSS_COMPILE.
+[triples.glibc]
 aarch64 = "aarch64-linux-gnu"
 armv7h  = "arm-linux-gnueabihf"
 x86_64  = "x86_64-pc-linux-gnu"
 
-# Debian/Ubuntu arch tags, for their crossbuild-essential-<debarch> metas.
-[debarch]
-aarch64 = "arm64"
-armv7h  = "armhf"
+[triples.musl]
+aarch64 = "aarch64-linux-musl"
+armv7h  = "arm-linux-musleabihf"
+x86_64  = "x86_64-linux-musl"
 
-# --- c-toolchain: a C/C++ compiler + binutils for the target ---
+# --- glibc ---------------------------------------------------------------
+# Native builds use the compiler installed in the shared peacock-build
+# rootfs. Cross builds (device kernels) use the PeacockOS cross compiler.
 
-# Native (qemu / host==target): native toolchain in the TARGET chroot.
-[capabilities.c-toolchain.native.arch]
-packages = ["base-devel"]
-[capabilities.c-toolchain.native.debian]
-packages = ["build-essential"]
-[capabilities.c-toolchain.native.alpine]
-packages = ["build-base"]
+[libc.glibc.native.c-toolchain]
+packages = ["gcc"]
 
-# Cross: the distro's blessed cross toolchain, in the HOST chroot.
-[capabilities.c-toolchain.cross.arch]
-# Arch has no cross meta-package — enumerate the triple-named packages.
-packages = ["{triple}-gcc", "{triple}-binutils"]
-[capabilities.c-toolchain.cross.debian]
-# Debian maintains the contents of this meta; we just name it.
-packages = ["crossbuild-essential-{debarch}"]
-[capabilities.c-toolchain.cross.alpine]
-unsupported = "Alpine ships no linux-gnu cross toolchain; build this port with use_qemu = true"
+[libc.glibc.native.cxx-toolchain]
+packages = ["gcc"]
+
+[libc.glibc.cross.c-toolchain]
+packages = ["cross-gcc-{arch}"]
+
+[libc.glibc.cross.cxx-toolchain]
+packages = ["cross-gcc-{arch}"]
+
+# --- musl ----------------------------------------------------------------
+# Static recovery/initramfs tools always use the matching musl cross
+# compiler, even when the target arch is the build host's arch.
+
+[libc.musl.native.c-toolchain]
+packages = ["musl-cross-{arch}"]
+
+[libc.musl.native.cxx-toolchain]
+packages = ["musl-cross-{arch}"]
+
+[libc.musl.cross.c-toolchain]
+packages = ["musl-cross-{arch}"]
+
+[libc.musl.cross.cxx-toolchain]
+packages = ["musl-cross-{arch}"]

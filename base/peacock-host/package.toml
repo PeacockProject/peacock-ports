@@ -1,0 +1,18 @@
+[package]
+name = "peacock-host"
+version = "0.1.0"
+pkgrel = "2"
+description = "Statically linked Peacock build orchestration CLI (build-packages, rootfs build/sign/verify). Built from the vendored Peacock source in the sandbox with the repo's go package; CGO disabled."
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+# The trimmed, vendored Peacock source tree is shipped as a single aux tarball
+# because the build harness copies only top-level port files into the sandbox.
+# prepare() extracts it; build() compiles ./cmd/peacock with CGO disabled, so
+# no C toolchain is needed and the result is a static binary.
+source = ""
+checksum = ""
+build_deps = ["go", "tar", "gzip"]

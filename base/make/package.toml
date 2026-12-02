@@ -1,6 +1,7 @@
 [package]
 name = "make"
 version = "4.4.1"
+pkgrel = "3"
 description = "GNU make utility (Arch version)"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
@@ -8,8 +9,9 @@ description = "GNU make utility (Arch version)"
 layout = "system"
 
 [build]
-source = "https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz"
-checksum = ""
+build_deps = ["gcc", "make", "gawk"]
+source = "https://ftpmirror.gnu.org/gnu/make/make-4.4.1.tar.gz"
+checksum = "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3"
 type = "autotools"
 configure_args = "--without-guile"
 # No build.sh: the autotools type extracts, ./configure --prefix=/usr

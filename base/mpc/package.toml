@@ -1,0 +1,15 @@
+[package]
+name = "mpc"
+version = "1.3.1"
+description = "GNU complex floating-point library (GCC build prerequisite)"
+depends = ["gmp", "mpfr"]
+
+[install]
+layout = "system"
+
+[build]
+source = "https://ftpmirror.gnu.org/gnu/mpc/mpc-1.3.1.tar.gz"
+checksum = "ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8"
+type = "autotools"
+configure_args = "--with-gmp=/usr --with-mpfr=/usr --enable-shared --disable-static"
+build_deps = ["gcc", "make", "gmp", "mpfr", "gawk"]

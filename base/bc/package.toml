@@ -8,6 +8,7 @@ description = "Arbitrary precision calculator language (Arch version)"
 layout = "system"
 
 [build]
-source = "https://ftp.gnu.org/gnu/bc/bc-1.08.2.tar.gz"
+build_deps = ["gcc", "make", "gawk"]
+source = "https://ftpmirror.gnu.org/gnu/bc/bc-1.08.2.tar.gz"
 checksum = ""
 type = "autotools"

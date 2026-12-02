@@ -1,0 +1,18 @@
+[package]
+name = "peacock-live"
+version = "0.1.0"
+description = "PeacockOS x86_64 live desktop package set (X11/XFCE + installer). Every dependency is a normal PeacockOS source port."
+libc = "glibc"
+depends = [
+  "peacock-runtime", "peacock-base",
+  "xorg-server", "xfce4", "gtk3", "webkit2gtk",
+  "peacock-installer", "peacock-live-session",
+  "parted", "e2fsprogs", "dosfstools", "rsync",
+  "grub", "firmware-linux",
+]
+
+[install]
+layout = "meta"
+
+[build]
+type = "raw"

@@ -8,6 +8,7 @@ description = "Static pbsplash with tfblib for initramfs testing"
 layout = "system"
 
 [build]
+build_deps = ["gcc", "make", "cmake"]
 use_qemu = false
 cross_compile = "arm-linux-gnueabihf-"
 type = "raw"

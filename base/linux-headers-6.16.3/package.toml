@@ -1,0 +1,19 @@
+[package]
+name = "linux-headers-6.16.3"
+version = "6.16.3"
+description = "Linux 6.16.3 UAPI headers (msm8953-mainline tree) for glibc and PeacockOS userland"
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+source = "https://github.com/msm8953-mainline/linux/archive/v6.16.3-r0.tar.gz"
+checksum = "f84c20e6dd6acf205fe1b64632a00d66307cc4676f5dc9b1d5ff7fe7867e2b1e"
+# headers_install needs make plus a C compiler for scripts/unifdef. gcc is
+# installed by ftr in the sandbox; the host bootstrap ignores the missing
+# build_dep and uses the host compiler before the published gcc exists.
+build_deps = ["gcc", "make", "perl"]
+
+[provides]
+linux-headers = "6.16.3"

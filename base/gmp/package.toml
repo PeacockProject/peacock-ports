@@ -1,0 +1,17 @@
+[package]
+name = "gmp"
+version = "6.3.0"
+pkgrel = "2"
+description = "GNU multiple precision arithmetic library (GCC build prerequisite)"
+
+[install]
+layout = "system"
+
+[build]
+use_qemu = false
+source = "https://ftpmirror.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz"
+checksum = "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898"
+type = "autotools"
+capabilities = ["c-toolchain"]
+configure_args = "--enable-shared --disable-static"
+build_deps = ["gcc", "make", "m4", "gawk", "diffutils", "texinfo"]

@@ -1,0 +1,15 @@
+[package]
+name = "diffutils"
+version = "3.12"
+pkgrel = "2"
+description = "GNU diff, cmp, and sdiff"
+
+[install]
+layout = "system"
+
+[build]
+build_deps = ["gcc", "make", "gawk", "texinfo"]
+source = "https://ftpmirror.gnu.org/gnu/diffutils/diffutils-3.12.tar.xz"
+checksum = "7c8b7f9fc8609141fdea9cece85249d308624391ff61dedaf528fcb337727dfd"
+type = "autotools"
+configure_args = "--disable-nls"

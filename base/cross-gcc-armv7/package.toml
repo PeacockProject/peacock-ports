@@ -1,0 +1,14 @@
+[package]
+name = "cross-gcc-armv7"
+version = "15.2.0"
+description = "Freestanding arm-linux-gnueabihf binutils + GCC for PeacockOS armv7 kernels and bootloaders (no target libc)"
+depends = ["glibc", "gmp", "mpfr", "mpc", "isl", "zstd"]
+
+[install]
+layout = "system"
+
+[build]
+source = "https://ftpmirror.gnu.org/gnu/binutils/binutils-2.44.tar.xz"
+checksum = "ce2017e059d63e67ddb9240e9d4ec49c2893605035cd60e92ad53177f4377237"
+type = "cross"
+build_deps = ["make", "binutils", "gcc", "gmp", "mpfr", "mpc", "isl", "zstd", "curl", "bison", "flex", "m4", "perl", "gawk", "diffutils", "findutils", "texinfo"]

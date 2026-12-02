@@ -1,16 +1,27 @@
 [package]
 name = "feather"
 version = "0.2.2"
-description = "feather (ftr) — the Peacock package manager + on-device trust keyring, plus ftr-agent (the privileged L1 install broker) and peacock-install (its unprivileged L2 client). Built fully static against musl via zig cc so PRP, the installer, and the base can sync/install/verify packages with no glibc. Lets Peacock build feather with feather."
+pkgrel = "3"
+description = "feather (ftr) — the Peacock package manager + on-device trust keyring, plus ftr-agent (the privileged L1 install broker) and peacock-install (its unprivileged L2 client). Built fully static against musl with the PeacockOS musl cross toolchain so PRP, the installer, and the base can sync/install/verify packages with no glibc. Lets Peacock build feather with feather."
+libc = "musl"
 
 [install]
 layout = "system"
 
 [build]
-source = "https://github.com/PeacockProject/feather/archive/refs/heads/main.tar.gz"
-checksum = ""
+use_qemu = false
+build_deps = ["make", "patch"]
+source = "https://github.com/PeacockProject/feather/archive/3356b2c35543d13501b017ea9d1dc9f11cd56abd.tar.gz"
+checksum = "828d80073762be36560b8d6d13dccf7fa321bf9ea9c84c1a6dbb4ddb121d6f8b"
 type = "raw"
-build_deps = ["base-devel", "zig"]
-# c-toolchain only resolves the consuming device's $ARCH; the actual compile is
-# zig cc against musl (static, no glibc cross toolchain) — same as util-linux-prp.
+# Two fixes ride on the pinned upstream commit:
+#   db-exact-name.patch    resolve a DB package name by manifest, not by
+#                          directory prefix (linux-headers used to shadow
+#                          linux-headers-6.16.3).
+#   root-relative-db.patch record installed paths relative to the tree root
+#                          and teach `ftr remove --root` about staged trees,
+#                          so a rootfs DB survives relocation.
+patches = "db-exact-name.patch root-relative-db.patch"
+# libc = "musl" + c-toolchain resolves the native musl cross compiler from the
+# normal repository (musl-cross-<arch>). No zig and no distro toolchain.
 capabilities = ["c-toolchain"]

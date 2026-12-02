@@ -1,0 +1,15 @@
+[package]
+name = "cmake"
+version = "4.5.1"
+pkgrel = "3"
+description = "Cross-platform build system generator"
+depends = ["openssl", "gcc"]
+
+[install]
+layout = "system"
+
+[build]
+build_deps = ["gcc", "make", "openssl", "gawk", "diffutils"]
+source = "https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1.tar.gz"
+checksum = "a79bf33cbe05686fdf79c2bbbcfe5e8e62ad16d3d540fa737cbedfeed41fb69e"
+type = "raw"

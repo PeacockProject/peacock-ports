@@ -10,7 +10,7 @@ layout = "system"
 [build]
 source = "https://github.com/PeacockProject/peacock-mkinitfs/archive/refs/heads/main.tar.gz"
 checksum = ""
-build_deps = ["base-devel", "go", "coreutils"]
+build_deps = ["go", "coreutils"]
 use_qemu = false
 cross_compile = ""
 type = "raw"

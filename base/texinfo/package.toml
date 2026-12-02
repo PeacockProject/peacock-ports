@@ -1,0 +1,16 @@
+[package]
+name = "texinfo"
+version = "7.2"
+pkgrel = "3"
+description = "GNU Texinfo: makeinfo, install-info, and info"
+depends = ["ncurses", "perl"]
+
+[install]
+layout = "system"
+
+[build]
+source = "https://ftpmirror.gnu.org/gnu/texinfo/texinfo-7.2.tar.xz"
+checksum = "0329d7788fbef113fa82cb80889ca197a344ce0df7646fe000974c5d714363a6"
+type = "autotools"
+configure_args = "--disable-nls"
+build_deps = ["gcc", "make", "ncurses", "perl", "gawk", "diffutils", "findutils"]

@@ -1,5 +1,5 @@
 # apk-tools — Alpine's package manager (`apk`), built as a host build-env tool
-# for the self-hosting PeacockOS build base (Track F). Lets the alpine flavor
+# for the native PeacockOS build base (Track F). Lets the alpine flavor
 # bootstrap inside the build base instead of relying on host/AUR apk.
 #
 # Dynamic glibc build: apk runs INSIDE the (glibc) build base, so no musl-static
@@ -18,4 +18,4 @@ checksum = ""
 type = "raw"
 target_arch = "x86_64"
 use_qemu = false
-build_deps = ["base-devel", "zlib", "openssl", "zstd", "scdoc", "linux-api-headers"]
+build_deps = ["gcc", "make", "zlib", "openssl", "zstd", "scdoc", "linux-headers"]

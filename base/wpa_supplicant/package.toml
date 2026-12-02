@@ -7,10 +7,11 @@ description = "WPA/WPA2 supplicant + wpa_cli for PRP recovery Wi-Fi. Static-musl
 layout = "system"
 
 [build]
+use_qemu = false
 source = "https://w1.fi/releases/wpa_supplicant-2.10.tar.gz"
 checksum = ""
 type = "raw"
-build_deps = ["base-devel", "zig", "pkgconf"]
+build_deps = ["make", "zig", "pkgconf"]
 # libnl provides the static libnl-3.a / libnl-genl-3.a + headers + .pc that the
 # nl80211 driver links against (cf. lvm2 consuming util-linux's libblkid.a).
 build_dep_packages = ["libnl"]

@@ -1,0 +1,15 @@
+[package]
+name = "mpfr"
+version = "4.2.2"
+description = "GNU multiple precision floating-point library (GCC build prerequisite)"
+depends = ["gmp"]
+
+[install]
+layout = "system"
+
+[build]
+source = "https://ftpmirror.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.xz"
+checksum = "b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01"
+type = "autotools"
+configure_args = "--with-gmp=/usr --enable-shared --disable-static"
+build_deps = ["gcc", "make", "gmp", "gawk"]

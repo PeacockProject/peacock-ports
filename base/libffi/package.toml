@@ -1,0 +1,14 @@
+[package]
+name = "libffi"
+version = "3.4.8"
+description = "Portable foreign function interface library"
+
+[install]
+layout = "system"
+
+[build]
+build_deps = ["gcc", "make", "gawk"]
+source = "https://github.com/libffi/libffi/releases/download/v3.4.8/libffi-3.4.8.tar.gz"
+checksum = "bc9842a18898bfacb0ed1252c4febcc7e78fa139fd27fdc7a3e30d9d9356119b"
+type = "autotools"
+configure_args = "--disable-docs --disable-static"

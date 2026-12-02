@@ -1,0 +1,17 @@
+[package]
+name = "pkgconf"
+version = "2.5.1"
+description = "pkg-config implementation and library"
+
+[install]
+layout = "system"
+
+[build]
+build_deps = ["gcc", "make", "gawk"]
+source = "https://distfiles.ariadne.space/pkgconf/pkgconf-2.5.1.tar.xz"
+checksum = "cd05c9589b9f86ecf044c10a2269822bc9eb001eced2582cfffd658b0a50c243"
+type = "autotools"
+configure_args = "--with-pkg-config-dir=/usr/lib/pkgconfig:/usr/share/pkgconfig --with-system-libdir=/usr/lib --with-system-includedir=/usr/include"
+
+[provides]
+pkg-config = "2.5.1"

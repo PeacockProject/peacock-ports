@@ -8,10 +8,15 @@ description = "Miscellaneous system utilities (Arch version) — provides losetu
 layout = "system"
 
 [build]
+use_qemu = false
 source = "https://www.kernel.org/pub/linux/utils/util-linux/v2.41/util-linux-2.41.tar.gz"
 checksum = ""
 type = "autotools"
-build_deps = ["base-devel", "bash", "ncurses"]
+build_deps = ["make", "bash", "ncurses", "gawk"]
+# Consumed as a target build_dep_package by lvm2: its static libblkid.a must
+# match the consumer's arch. c-toolchain makes that follow the target even when
+# the consumer cross-compiles instead of using qemu.
+capabilities = ["c-toolchain"]
 # Standard autotools; legacy --prefix=$(pwd)/stage + cp staging is normalized to
 # /usr via DESTDIR=$pkgdir. Remaining flags are real configure args.
 configure_args = "--disable-makeinstall-chown --disable-makeinstall-setuid --without-systemd --without-systemdsystemunitdir --without-python --disable-bash-completion --disable-rpath --disable-lsfd --enable-static-programs=losetup,blkid,partx,lsblk,mount,umount"

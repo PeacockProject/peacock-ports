@@ -1,0 +1,17 @@
+[package]
+name = "go"
+version = "1.26.5"
+description = "Go 1.26.5 toolchain built from source in the sandbox. Installs /usr/lib/go plus /usr/bin/go and /usr/bin/gofmt."
+depends = ["glibc"]
+
+[install]
+layout = "system"
+
+[build]
+source = "https://go.dev/dl/go1.26.5.src.tar.gz"
+checksum = "495be4bc87176ac567392e5b4116abd98466d33d7b49d41e764ccc6976b2dc42"
+type = "raw"
+# go-bootstrap is the official binary seed; it is installed by ftr into the
+# sandbox overlay, not taken from the host. The C compiler is only used for
+# cgo and the runtime/cgo pieces, as in an upstream Go source build.
+build_deps = ["go-bootstrap", "gcc", "binutils", "bash", "coreutils", "sed", "grep", "gawk"]

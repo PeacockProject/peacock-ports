@@ -1,0 +1,18 @@
+[package]
+name = "xz"
+version = "5.8.1"
+description = "XZ Utils: xz, lzma, and liblzma"
+
+[install]
+layout = "system"
+
+[build]
+use_qemu = false
+build_deps = ["gcc", "make", "gawk"]
+# tukaani.org returns 403 to non-browser clients; GitHub hosts the same
+# official release tarball (checksum unchanged).
+source = "https://github.com/tukaani-project/xz/releases/download/v5.8.1/xz-5.8.1.tar.xz"
+checksum = "0b54f79df85912504de0b14aec7971e3f964491af1812d83447005807513cd9e"
+type = "autotools"
+capabilities = ["c-toolchain"]
+configure_args = "--disable-nls --disable-doc"

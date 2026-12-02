@@ -1,0 +1,41 @@
+[package]
+name = "gcc"
+version = "15.2.0"
+pkgrel = "5"
+description = "GNU Compiler Collection: native C and C++ compiler, libgcc, and libstdc++"
+libc = "glibc"
+# linux-headers is a runtime dependency, not just a build dependency: glibc's
+# installed headers include <linux/limits.h> and friends, so every C compile
+# needs the kernel UAPI headers even though gcc itself links no libselinux.
+depends = ["binutils", "glibc", "gmp", "mpfr", "mpc", "isl", "zstd", "linux-headers"]
+
+[install]
+layout = "system"
+
+[build]
+source = "https://ftpmirror.gnu.org/gnu/gcc/gcc-15.2.0/gcc-15.2.0.tar.xz"
+checksum = "438fd996826b0c82485a29da03a72d71d6e3541a83ec702df4271f6fe025d24e"
+type = "raw"
+# The sandbox installs the published gcc with ftr before this rebuild. The
+# one-time host bootstrap ignores missing build_deps and uses the host
+# compiler, so the self-reference stays acyclic.
+build_deps = [
+  "gcc",
+  "make",
+  "binutils",
+  "linux-headers",
+  "gmp",
+  "mpfr",
+  "mpc",
+  "isl",
+  "zstd",
+  "bison",
+  "flex",
+  "m4",
+  "perl",
+  "gawk",
+  "diffutils",
+  "findutils",
+  "file",
+  "texinfo",
+]

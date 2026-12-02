@@ -1,15 +1,18 @@
 [package]
 name = "perl"
 version = "5.42.0"
-description = "Highly capable, feature-rich programming language (Arch version)"
+pkgrel = "2"
+description = "Highly capable, feature-rich programming language"
+depends = ["libxcrypt"]
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
 [install]
 layout = "system"
 
 [build]
+build_deps = ["gcc", "make", "perl", "libxcrypt", "gawk", "diffutils"]
 source = "https://www.cpan.org/src/5.0/perl-5.42.0.tar.xz"
-checksum = ""
+checksum = "73cf6cc1ea2b2b1c110a18c14bbbc73a362073003893ffcedc26d22ebdbdd0c3"
 type = "raw"
 # perl's ./Configure is not autotools; ./build.sh configures with
 # -Dprefix=/usr, then installs into $pkgdir via DESTDIR.

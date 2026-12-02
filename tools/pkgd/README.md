@@ -1,0 +1,499 @@
+# pkgd — authenticated genmirror rebuild endpoint
+
+`pkgd` lets a maintainer trigger a rebuild of a genmirror repository by sending
+a literal HTTP `UPDATE` request to a package URL. It authenticates the caller
+against Authentik, checks membership in `peacock-maintainers`, and writes a job
+to a small SQLite queue. A host-side worker (`pkg-worker`) claims jobs one at a
+time, builds and signs the artifacts, and publishes them back into the static
+tree served by Caddy.
+
+The container never builds anything and never has access to a signing key. It
+only authorises, validates the target path, and enqueues.
+
+> **2026-12-02:** the Arch/ALARM `feather-jail` lane and the native Arch/Alpine
+> package producers were removed. Every build now runs in the bwrap sandbox
+> against a normalized PeacockOS feather rootfs; `pkgd` accepts only feather
+> repository paths.
+
+```
+maintainer ──UPDATE──▶ Caddy ──▶ pkgd (container) ──▶ SQLite queue
+                                                        │
+                                      pkg-worker (host) │
+                                                        ▼
+                                  bwrap sandbox (feather rootfs)
+                                                        │
+                                                        ▼
+                                  rsync --delay-updates ──▶ live genmirror tree
+```
+
+## Layout
+
+This directory contains the source of the three daemon/worker files:
+
+| File | Role |
+| --- | --- |
+| `pkgd.py` | HTTP daemon: Authentik auth, path validation, job enqueue/status. |
+| `worker.py` | Host-side queue consumer: build, sign, publish. |
+| `jobqueue.py` | Shared SQLite schema and queue operations. |
+
+`pkg-worker` and `pkg-worker.initd` are the host wrapper and OpenRC unit used
+on `lijiang_ts`. They are examples: adjust paths if the deployment layout
+changes.
+
+## HTTP API
+
+All authenticated endpoints require an Authentik **API token**:
+
+```http
+Authorization: Bearer <token>
+```
+
+### Trigger a rebuild
+
+```http
+UPDATE /<channel>/<arch>/[package]
+```
+
+Examples:
+
+```sh
+# Rebuild one archive
+curl -X UPDATE -H "Authorization: Bearer $TOKEN" \
+  https://genmirror.peacockos.org/stable/aarch64/peacock-oobe-0.2.3-1-aarch64.feather
+
+# Reindex only (empty target)
+curl -X UPDATE -H "Authorization: Bearer $TOKEN" \
+  https://genmirror.peacockos.org/stable/aarch64/
+```
+
+A feather target ending in `.feather` (or `.feather.sig`) rebuilds that
+archive. A feather directory, `index.toml`, `index.toml.sig`, or an empty
+target rebuilds no package and only regenerates/signs the index.
+
+Supported channels are `peacock`, `stable`, and `testing`; supported build
+arches are `aarch64` and `x86_64`.
+
+### Status and health
+
+```http
+GET /_update/health
+GET /_update/whoami
+GET /_update/jobs[?limit=N&status=queued|running|succeeded|failed]
+GET /_update/jobs/<uuid>[?log=1]
+```
+
+`/_update/health` is unauthenticated so Caddy/Compose can probe it. The other
+`/_update/*` endpoints require a token and group membership. Job records
+include `status_url`, timestamps, the requesting user, the result JSON, and
+(when `log=1`) the tail of the job log.
+
+### Response codes
+
+| Code | Meaning |
+| --- | --- |
+| `202` | New job queued. |
+| `200` | An identical queued/running job already exists; returned with `deduplicated: true`. |
+| `401` | Missing, invalid, expired, or non-API token. |
+| `403` | Valid token, but the user is not in `peacock-maintainers`. |
+| `404` | Path does not match a feather repository layout. |
+| `422` | Unsupported channel or target type. |
+| `503` | Authentik is unreachable. |
+
+Jobs for the same `(kind, flavor, channel, arch, target)` are deduplicated
+while queued or running. Builds are serialized by the single worker.
+
+## Authentication
+
+`pkgd` validates tokens with:
+
+```http
+GET http://authentik-server:9000/api/v3/core/users/me/
+Authorization: Bearer <token>
+```
+
+It then checks that the returned `user.groups[]` contains
+`peacock-maintainers` (group UUID `29efe3cf-6c0f-4de1-b627-1bed5bf9c185`).
+
+Create tokens in the Authentik admin UI under **Directory → Tokens**. The
+token **must** be created with `intent = "api"`. Authentik's model default is
+`verification`, and those tokens are rejected by `/users/me/` with `401`.
+
+If a token is created from the Django shell, set the intent explicitly:
+
+```python
+from authentik.core.models import Token, User
+
+user = User.objects.get(username="Emre")
+token = Token.objects.create(
+    user=user,
+    identifier="pkgd-emre",
+    intent="api",
+    description="genmirror UPDATE endpoint",
+)
+print(token.key)
+```
+
+Positive and forbidden auth results are cached for 60 seconds
+(`PKGD_AUTH_CACHE_SECONDS`). Invalid tokens are never cached. After deleting a
+token, restart `pkgd` (or wait out the TTL) before expecting `401`.
+
+## Host deployment
+
+### Paths on `lijiang_ts`
+
+| Path | Purpose |
+| --- | --- |
+| `/home/tiel/sda1/peacock-build` | Build root (`PKGD_ROOT`). |
+| `/home/tiel/sda1/peacock-build/service` | Deployed `pkgd.py`, `worker.py`, `jobqueue.py`; mounted read-only at `/app` in the container. |
+| `/home/tiel/sda1/peacock-build/bin` | `ftr`, `peacock`, and the `pkg-worker` wrapper. |
+| `/home/tiel/sda1/peacock-build/repo/peacock-ports` | Working checkout (`PEACOCK_PORTS_DIR`). |
+| `/home/tiel/sda1/peacock-build/state/pkgd.sqlite` | Shared job queue (`PKGD_DB`). |
+| `/home/tiel/sda1/peacock-build/state/logs` | Per-job logs. |
+| `/home/tiel/sda1/peacock-build/state/pkg-worker.log` | Worker service log. |
+| `/home/tiel/sda1/peacock-build/out` | Staging trees; published from here. |
+| `/home/tiel/sda1/peacock-build/keys` | Signing keys; never commit. |
+| `/home/tiel/sda1/peacock-build/feather` | Feather build staging root (`PKGD_FEATHER_ROOT`). |
+| `/home/tiel/sda1/peacock-build/feather/peacock` | Feather work dir (`PKGD_FEATHER_WORK`); keeps the literal `/peacock/` segment and is the sandbox `work_dir`. |
+| `/home/tiel/sda1/peacock-build/peacock-var/rootfs-feather/aarch64` | Installed aarch64 feather rootfs. |
+| `/home/tiel/sda1/peacock-build/peacock-var/rootfs-feather/x86_64` | Installed x86_64 feather rootfs (host-arch cross builds). |
+| `/home/tiel/sda1/peacock-build/state/peacock-sandbox.json` | Peacock config for sandbox builds; the worker rewrites it with `work_dir=FEATHER_WORK`. |
+| `/home/tiel/sda1/peacock-services/caddy/config/genmirror` | Live Caddy tree (`PKGD_LIVE`). |
+| `/home/tiel/sda1/peacock-services/stack` | Compose stack and Caddyfile. |
+
+`PKGD_FEATHER_WORK` must contain a literal `/peacock/` segment because Peacock
+rejects work dirs that do not. The deployment uses
+`/home/tiel/sda1/peacock-build/feather/peacock`.
+
+### Build dependencies
+
+A feather build installs the port's declared `build_deps` with the rootfs's
+own `/usr/bin/ftr` immediately before the build script runs. The rootfs
+`/etc/feather/feather.conf` and keyring are the only repository and trust
+authority; there is no separate build-dependency repository, URL, name, or
+pubkey flag. Installs land in the per-build overlay, never in the rootfs
+lower. `build_dep_packages` (local PeacockOS ports) are still built
+recursively in their own sandboxes and installed as `.feather` artifacts. See
+`Peacock/docs/design/peacockos-build-environment.md` section 9.2.
+
+### Container
+
+`pkgd` runs on the Compose `web` network as uid/gid `1000:1000`, with a
+read-only root filesystem and only the service source plus `/state` mounted:
+
+```yaml
+pkgd:
+  image: docker.io/library/python:3.13-alpine
+  restart: unless-stopped
+  networks: [web]
+  user: "1000:1000"
+  read_only: true
+  environment:
+    PYTHONDONTWRITEBYTECODE: "1"
+    PKGD_DB: /state/pkgd.sqlite
+    AUTHENTIK_URL: http://authentik-server:9000
+    PKGD_GROUP: peacock-maintainers
+    PKGD_GROUP_ID: 29efe3cf-6c0f-4de1-b627-1bed5bf9c185
+    PKGD_LISTEN: 0.0.0.0:8080
+  volumes:
+    - /home/tiel/sda1/peacock-build/service:/app:ro
+    - /home/tiel/sda1/peacock-build/state:/state
+  tmpfs:
+    - /tmp:size=16m
+  command: ["python3", "/app/pkgd.py"]
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/_update/health >/dev/null || exit 1"]
+    interval: 15s
+    timeout: 5s
+    retries: 4
+    start_period: 5s
+  depends_on: [authentik-server]
+```
+
+Run Compose from `/home/tiel/sda1/peacock-services/stack` with `sudo`; `.env`
+is root-only.
+
+### Caddy
+
+The `UPDATE` method and `/_update/*` must reach `pkgd` **before** the static
+file server. `route` preserves directive order:
+
+```caddyfile
+genmirror.peacockos.org {
+	route {
+		@update method UPDATE
+		reverse_proxy @update pkgd:8080
+
+		@pkgd path /_update/*
+		reverse_proxy @pkgd pkgd:8080
+
+		root * /config/genmirror
+		file_server browse
+	}
+}
+```
+
+All normal `GET` requests continue to be served from the live tree. Validate
+and reload Caddy after editing:
+
+```sh
+cd /home/tiel/sda1/peacock-services/stack
+sudo docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile
+sudo docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+```
+
+### Worker
+
+Install the wrapper and unit, then enable the service:
+
+```sh
+install -m 0755 pkg-worker /home/tiel/sda1/peacock-build/bin/pkg-worker
+sudo install -m 0755 pkg-worker.initd /etc/init.d/pkg-worker
+sudo rc-update add pkg-worker default
+sudo /etc/init.d/pkg-worker start
+```
+
+The worker runs as `tiel`, not root. The chroot producers invoke `sudo` for
+bind mounts, ownership fixes, and `chroot`; that account therefore needs the
+appropriate passwordless sudo rules.
+
+Sandbox rollout is controlled by the wrapper environment:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PKGD_SANDBOX` | `1` in the installed wrapper | Use the bwrap path for eligible feather builds. Set `0` to force the jail (rollback). |
+| `PKGD_SANDBOX_ROOTFS_DIR` | `$ROOT/peacock-var/rootfs` | Base dir containing `<host-arch>/` and `aarch64/` rootfs artifacts. |
+| `PKGD_SANDBOX_CONFIG` | `$ROOT/state/peacock-sandbox.json` | Peacock config written at startup with `work_dir=$PKGD_FEATHER_WORK`. |
+
+The worker refuses to start with sandbox enabled if either rootfs artifact or
+the generated config is missing. It also prefers the normalized rootfs trees
+as jail lowers when they exist; the original chroots remain the fallback. Run
+the worker unit tests after changing selection logic:
+
+```sh
+cd peacock-ports/tools/pkgd
+python3 -m unittest -v test_worker.py
+```
+
+Deploying a source change:
+
+```sh
+install -m 0644 pkgd.py worker.py jobqueue.py \
+  /home/tiel/sda1/peacock-build/service/
+install -m 0755 pkg-worker /home/tiel/sda1/peacock-build/bin/pkg-worker
+sudo docker compose restart pkgd
+sudo /etc/init.d/pkg-worker restart
+```
+
+The worker opens the queue directly, so `pkgd` and `pkg-worker` must see the
+same `pkgd.sqlite`. The container sees it as `/state/pkgd.sqlite`; the host
+sees `/home/tiel/sda1/peacock-build/state/pkgd.sqlite`.
+
+## Signing keys
+
+Keys live only on the build host under `/home/tiel/sda1/peacock-build/keys`.
+They are never mounted into `pkgd`, and must never be committed.
+
+| Artifact | Key | Notes |
+| --- | --- | --- |
+| Feather repo/package | `keys/genmirror/genmirror.sec` | Public key `genmirror.pub`; `ftr` reports key id `AB68740F45487FFA`. |
+| Rootfs (per arch) | `keys/rootfs-aarch64/rootfs.key`, `keys/rootfs-x86_64/rootfs.key` | Never mounted into a build sandbox; only `peacock rootfs sign` uses them. |
+
+`ftr-sign` signatures are accepted by `ftr` (use `ftr sync` / `ftr install` to
+verify). The `minisign` CLI rejects them with `Unsupported signature
+algorithm`; that is expected.
+
+## Build prerequisites and quirks
+
+- **No distro chroots.** The Arch/ALARM and Alpine chroots, pacman keyrings,
+  and `feather-jail` wrapper were removed on 2026-12-02. The worker requires
+  only the two feather rootfs artifacts and `bin/peacock-feather`.
+- Builds time out after 7200 seconds (`PKGD_BUILD_TIMEOUT`); the worker polls
+  every 2 seconds (`PKGD_POLL_SECONDS`). On startup, jobs left `running` by a
+  previous worker process are marked failed so they do not block the active
+  uniqueness rule.
+
+## Sandbox builds (bwrap)
+
+Every build runs in an unprivileged `bwrap` sandbox over a normalized,
+digest-checked feather rootfs. There is no flavor switch and no jail fallback;
+the worker requires both rootfs artifacts at startup.
+
+Ports with `build_dep_packages` stay on the sandbox path: Peacock builds each
+local dependency recursively in its own sandbox and overlays the resulting
+`.feather` onto the consumer. The worker logs the rootfs and staged dependency
+list in the job log.
+
+```
+pkg-worker (tiel)
+  └─ peacock-feather --config state/peacock-sandbox.json build-packages --sandbox
+       ├─ build_dep_packages (one recursive sandbox each)
+       │    └─ .feather installed into the consumer overlay upper
+       └─ bwrap (user, PID, mount, IPC, UTS; --share-net)
+            ├─ overlay rootfs (writes -> feather/peacock/sandbox/build-*/)
+            ├─ /work = feather/peacock/build (per-build dirs only)
+            ├─ build_deps installed by rootfs ftr, then build script
+            └─ no host /usr, /etc, chroot, sudo, or signing keys
+```
+
+Rootfs selection follows Peacock's qemu decision:
+
+| Build | Rootfs |
+| --- | --- |
+| cross (`use_qemu=false`, or a `cross_compile` prefix) | `rootfs/<host-arch>` (`x86_64` on `lijiang_ts`) |
+| qemu (`use_qemu=true`, or a foreign target on auto) | `rootfs/<target-arch>` (`aarch64`) |
+
+The sandbox needs `bwrap` 0.13.1 or newer (`--overlay-src`/`--overlay`),
+unprivileged user namespaces, and overlayfs with `userxattr` support.
+
+### Dependency staging
+
+For a port with `build_dep_packages`, the pipeline prepares dependencies
+before starting the consumer:
+
+1. Resolve the local port (or the parent kernel port for a `-prp`
+   subpackage).
+2. Pick the dependency arch: explicit `target_arch` wins; a `c-toolchain`
+   target artifact follows the consuming target; everything else follows the
+   consuming build chroot.
+3. Reuse the cached `.feather` if present, otherwise build the dependency in
+   its own sandbox (recursively staging its own dependencies first) and package
+   it into `feather/peacock/packages/<arch>/`.
+4. Resolve the dependency rootfs by chroot arch. The worker passes the
+   consumer rootfs; Peacock reuses it when its manifest arch matches, otherwise
+   it uses the sibling `rootfs/<dep-arch>` artifact. A missing sibling fails
+   the job.
+5. Install each dependency `.feather` into the consumer's overlay by running
+   `ftr install --root / --apps-prefix /apps --compat-prefix /compat
+   --data-prefix /data` inside the same sandbox, with the artifact and the
+   static `ftr` binary bound read-only and
+   `FTR_DB_ROOT=/var/lib/feather`. `--root` only covers
+   `layout = "system"`, so the layout prefixes pin non-system dependencies to
+   the layout the sandbox root exposes. Package hooks run inside the sandbox,
+   not on the host. Relative usr-merge links (`bin`, `sbin`, `lib`, `lib64`)
+   are seeded into the overlay first so package files land in the merged
+   `/usr` tree instead of shadowing rootfs symlinks.
+
+`Builder.BuildPackageInSandbox` rejects a dependency-bearing package unless
+the pipeline marks the dependencies as staged; this prevents a silent build
+without its `build_dep_packages`.
+
+The consumer's build invocation never runs a distro package manager. The
+rootfs feather DB (lower plus overlay upper) is the installed-package
+authority, and missing declared dependencies are installed with the rootfs
+ftr into the same overlay. The rootfs lower is never modified.
+
+### Rootfs artifacts
+
+The worker consumes the installed feather rootfs artifacts under
+`peacock-var/rootfs-feather/{aarch64,x86_64}`. They are built with
+`peacock rootfs build` from the public signed repository, not from a distro
+chroot, and are checked at worker startup. See
+`Peacock/docs/design/peacockos-build-environment.md` sections 21.1 and 21.2.
+
+Dependency architecture is explicit: an entry's own `target_arch` wins; a
+`c-toolchain` target artifact follows the consuming target; everything else
+follows the consuming build chroot (host tools in a cross build, unmarked
+target libraries in a qemu build). A dependency that needs a chroot the
+consumer does not provide fails instead of silently building host-arch
+objects. This is what gives an aarch64 `lvm2` an aarch64 `libblkid.a` from its
+`util-linux` build dep, and an aarch64 `wpa_supplicant` an aarch64 `libnl`
+from its `libnl` build dep.
+
+The sandbox does not expose the original chroots, host `/usr` or `/etc`, the
+rootfs artifact directory, the package store, the sandbox state, or any
+signing key. A `file://` repository named by the rootfs config is bound
+read-only at the same absolute path so the rootfs ftr can install build
+dependencies. The genmirror key is used by the worker after the sandbox
+exits. Only `<work>/build` is writable on the host; build writes land in the
+per-build overlay and are discarded, and the rootfs lower is never modified.
+
+Residual risks are documented in `Peacock/docs/design/build-components.md`:
+the sandbox shares the host network for dependency downloads, the shared
+`/work` build root is writable across builds, and the rootfs provider is
+trusted infrastructure.
+Rollback: deploy the previous `worker.py` and previous rootfs artifact. The
+removed Arch/ALARM chroots and `feather-jail` are not a supported fallback.
+
+### Validated rollout (2026-11-29)
+
+- `peacock-splash` (sandbox, cross, x86_64 rootfs) and `peacock-fb-logger`
+  (sandbox, qemu, aarch64 rootfs) built and published.
+- `wpa_supplicant` (`build_dep_packages: libnl`) ran through the sandbox,
+  recursively built `libnl`, overlaid it onto the consumer, and published.
+  Both resulting binaries are statically linked aarch64 ELF.
+- A throwaway work tree with no cached `libnl` forced a fresh recursive
+  dependency build; it succeeded and left no sandbox state dirs behind.
+- Overlay usr-merge seeding was validated with unit tests and a synthetic
+  `.feather` writing through `/sbin` and `/lib`.
+- A synthetic dependency with a `pre-install.sh` hook confirmed hooks run
+  inside the sandbox: the hook wrote to the overlay (the consumer build saw
+  it) and its host-path write left no host file.
+- `lvm2` (`build_dep_packages: util-linux`) was validated earlier through the
+  jail, built an aarch64 util-linux static archive and `dmsetup.static`, then
+  signed, indexed, and published.
+- `ftr sync` plus `ftr install --root` verified the live index and the lvm2
+  artifact with the genmirror key (`AB68740F45487FFA`).
+- Both rootfs artifacts still pass `peacock rootfs verify`; sandbox builds did
+  not modify them.
+
+### Final review validation (2026-11-30)
+
+- The writable bind is now only `<work>/build`, not the whole host work tree.
+  A synthetic `bind-probe` package confirmed `/work` contains only its build
+  dir: `rootfs`, `packages`, `sandbox`, `logs`, and `distro-cache` are absent,
+  no write-through reached the host, and the per-build sandbox state dir was
+  empty afterwards.
+- The cross-build `ARCH` fix was validated with `peacock-init` for aarch64
+  (`use_qemu=false`) against the x86_64 rootfs. The log reported `ARCH=arm64`
+  and `GOARCH=arm64`; `files/sbin/peacock-init` in the artifact is a
+  statically linked ELF64 AArch64 executable.
+- The deployed binary (SHA-256 `c9a820a3…`) carries both fixes. A direct
+  sandbox `wpa_supplicant` build completed with the bind-only binary
+  (`50ec60d6…`) and left no sandbox state. Full verification still matches both rootfs digests
+  (`244b4035…`, `80374cf8…`).
+
+## Publishing
+
+The worker stages into `out/` seeded from the live tree (excluding `*.bak*`),
+builds, signs, and publishes with `rsync --delay-updates`:
+
+1. Package files and public keys first.
+2. The index and its signature last.
+
+That ordering prevents clients from seeing an index that references files
+which have not landed yet. Old package files and `.bak-*` copies may remain in
+the live tree; they are excluded from the staging copy and are not indexed.
+Native indexes are regenerated by their producers; the feather index is
+regenerated with `ftr index` and signed with `ftr-sign`.
+
+## Operations
+
+```sh
+# Container and queue health
+sudo docker compose ps pkgd
+curl -fsS https://genmirror.peacockos.org/_update/health
+
+# Worker status and log
+sudo /etc/init.d/pkg-worker status
+tail -f /home/tiel/sda1/peacock-build/state/pkg-worker.log
+
+# Queue counts / recent jobs (needs a maintainer token)
+curl -H "Authorization: Bearer $TOKEN" \
+  https://genmirror.peacockos.org/_update/jobs?limit=10
+```
+
+Per-job logs are written to
+`/home/tiel/sda1/peacock-build/state/logs/job-<id>-<uuid>.log`; the API returns
+the tail with `?log=1`.
+
+To empty the queue during maintenance, stop `pkg-worker` first, delete the
+rows (or the database), and restart the worker. The daemon recreates the
+schema on startup.
+
+## Security notes
+
+- The `pkgd` container is read-only, runs unprivileged, and sees no keys.
+- The worker is not network-reachable; it only polls the local queue and makes
+  outbound build/download connections.
+- Do not make `ftr` setuid or give it file capabilities.
+- Do not commit signing keys, build state, tokens, or the SQLite queue.

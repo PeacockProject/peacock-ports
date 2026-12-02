@@ -1,13 +1,16 @@
 [package]
 name = "gettext"
 version = "0.22.5"
-description = "GNU gettext runtime and tools (Arch version)"
+pkgrel = "2"
+description = "GNU gettext runtime and tools"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
 [install]
 layout = "system"
 
 [build]
-source = "https://ftp.gnu.org/gnu/gettext/gettext-0.22.5.tar.gz"
-checksum = ""
+build_deps = ["gcc", "make", "gawk", "diffutils", "texinfo"]
+source = "https://ftpmirror.gnu.org/gnu/gettext/gettext-0.22.5.tar.gz"
+checksum = "ec1705b1e969b83a9f073144ec806151db88127f5e40fe5a94cb6c8fa48996a0"
 type = "autotools"
+configure_args = "--disable-nls --disable-java --without-emacs --disable-openmp"

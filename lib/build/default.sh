@@ -19,6 +19,17 @@
 peacock_msg() { printf '>>> %s\n' "$*"; }
 peacock_die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+# GNU build triple for the machine running the build (the sandbox/chroot
+# host). Cross ports pass it to configure as --build so --host is unambiguous.
+_peacock_build_triple() {
+  case "$(uname -m)" in
+    aarch64 | arm64) printf '%s' aarch64-linux-gnu ;;
+    armv7l | armv7h | armhf) printf '%s' arm-linux-gnueabihf ;;
+    x86_64 | amd64) printf '%s' x86_64-pc-linux-gnu ;;
+    *) printf '%s' "$(uname -m)-linux-gnu" ;;
+  esac
+}
+
 # peacock_extract <archive> — unpack into the current dir, stripping the
 # leading top-level dir (override per-port with $strip).
 peacock_extract() {
@@ -91,10 +102,24 @@ peacock_tidy() {
     fi
     if [ -n "$STRIPBIN" ]; then
       peacock_msg "strip ($pkgname) via $STRIPBIN"
+      # Detect ELF by its magic bytes. Do not use file(1): the minimal build
+      # rootfs does not carry it, and a missing `file` silently makes this
+      # loop strip nothing. Fail loudly if a required tool is absent; the
+      # builder installs findutils for every build, so this should not fire.
+      command -v find >/dev/null 2>&1 || peacock_die "strip: find not found (missing findutils)"
+      command -v od >/dev/null 2>&1 || peacock_die "strip: od not found (missing coreutils)"
       find "$pkgdir" -type f 2>/dev/null | while IFS= read -r f; do
-        case "$(LC_ALL=C file -b "$f" 2>/dev/null)" in
-          *ELF*) "$STRIPBIN" --strip-unneeded "$f" 2>/dev/null || true ;;
-        esac
+        magic=$(LC_ALL=C od -An -tx1 -N4 "$f" 2>/dev/null | tr -d ' \n')
+        if [ "$magic" = "7f454c46" ]; then
+          "$STRIPBIN" --strip-unneeded "$f" 2>/dev/null || true
+          # Cross toolchains contain both host tools and target payload.
+          # The selected strip fails on the other machine's ELF, so also try
+          # the native strip when a different tool was selected. Each strip
+          # only understands its own architecture.
+          if [ "$STRIPBIN" != "strip" ] && command -v strip >/dev/null 2>&1; then
+            strip --strip-unneeded "$f" 2>/dev/null || true
+          fi
+        fi
       done
     else
       peacock_msg "strip: no strip tool found, skipping"

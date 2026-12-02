@@ -1,4 +1,4 @@
-# Arch flavor build-deps alias table.
+# Arch flavor build-dependency alias table.
 #
 # Canonical baseline: peacock-ports manifests have always been written using
 # Arch package names for build_deps, so this table is an identity map. Every

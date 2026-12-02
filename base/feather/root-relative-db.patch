@@ -1,0 +1,228 @@
+diff --git a/src/cmd_remove.c b/src/cmd_remove.c
+index 3d2b4c7..3104396 100644
+--- a/src/cmd_remove.c
++++ b/src/cmd_remove.c
+@@ -37,12 +37,13 @@
+ 
+ static void print_help(void)
+ {
+-	printf("Usage: ftr remove <pkg-name>...\n");
++	printf("Usage: ftr remove [--root <path>] <pkg-name>...\n");
+ 	printf("\n");
+ 	printf("Remove one or more installed packages.\n");
+ 	printf("\n");
+ 	printf("Options:\n");
+-	printf("  -h, --help   show this help\n");
++	printf("  --root <path>  remove files from a staged tree instead of /\n");
++	printf("  -h, --help     show this help\n");
+ }
+ 
+ /* Spawn `sh <script>` with FEATHER_* env vars set. Returns 0 on
+@@ -102,8 +103,8 @@ static void prune_parents(const char *path)
+ 	free(dup);
+ }
+ 
+-/* Remove a single installed package by name. */
+-static int remove_one(const char *name)
++/* Remove a single installed package by name from `root` (NULL means /). */
++static int remove_one(const char *root, const char *name)
+ {
+ 	char *version = NULL;
+ 	ftr_db_entry entry;
+@@ -127,11 +128,11 @@ static int remove_one(const char *name)
+ 		return -1;
+ 	}
+ 
+-	/* Heuristic: FEATHER_PREFIX for hooks is the leading "/<dir>"
+-	 * of the first recorded file, e.g. "/peacock" for paths like
+-	 * "usr/bin/foo". Used for env, not for any real path
+-	 * arithmetic. */
+-	if (entry.n_files > 0) {
++	/* FEATHER_PREFIX for hooks: the staging root when --root is used,
++	 * otherwise the leading "/<dir>" of the first recorded file. */
++	if (root && *root) {
++		guess_prefix = strdup(root);
++	} else if (entry.n_files > 0) {
+ 		const char *p = entry.files[0];
+ 		const char *slash = strchr(p, '/');
+ 		size_t n = slash ? (size_t)(slash - p) : strlen(p);
+@@ -158,7 +159,7 @@ static int remove_one(const char *name)
+ 	 * empty dirs in the common case. */
+ 	for (i = entry.n_files; i > 0; i--) {
+ 		const char *rel = entry.files[i - 1];
+-		char *abs = path_join(2, "/", rel);
++		char *abs = path_join(2, (root && *root) ? root : "/", rel);
+ 		struct stat st;
+ 
+ 		if (!abs) {
+@@ -222,6 +223,7 @@ int cmd_remove(int argc, char **argv)
+ {
+ 	int i;
+ 	int targets = 0;
++	const char *root = NULL;
+ 
+ 	for (i = 1; i < argc; i++) {
+ 		const char *a = argv[i];
+@@ -229,6 +231,14 @@ int cmd_remove(int argc, char **argv)
+ 			print_help();
+ 			return 0;
+ 		}
++		if (strcmp(a, "--root") == 0) {
++			if (i + 1 >= argc) {
++				err_log("remove: --root needs an argument");
++				return 2;
++			}
++			root = argv[++i];
++			continue;
++		}
+ 		if (a[0] == '-' && a[1] != '\0') {
+ 			err_log("remove: unknown option '%s'", a);
+ 			return 2;
+@@ -238,7 +248,7 @@ int cmd_remove(int argc, char **argv)
+ 
+ 	for (; i < argc; i++) {
+ 		targets++;
+-		if (remove_one(argv[i]) != 0) {
++		if (remove_one(root, argv[i]) != 0) {
+ 			return 1;
+ 		}
+ 	}
+diff --git a/src/install.c b/src/install.c
+index 5cd9959..65a516c 100644
+--- a/src/install.c
++++ b/src/install.c
+@@ -186,9 +186,12 @@ static int symlink_target_escapes(const char *suffix, const char *target)
+ 
+ /* Recursively walk `files_root/suffix`, replicating into
+  * `prefix/suffix`. Every produced installed path (relative to the
+- * filesystem root, leading '/' stripped) gets appended to `pv`. */
++ * filesystem root, leading '/' stripped) gets appended to `pv`.
++ * `record_prefix` is the target path prefix for the DB: staging paths
++ * supplied with --root/--apps-prefix/--compat-prefix never enter it. */
+ static int walk_overlay(const char *files_root, const char *suffix,
+-                        const char *prefix, pathvec *pv)
++                        const char *prefix, const char *record_prefix,
++                        pathvec *pv)
+ {
+ 	char *src = path_join(2, files_root, suffix);
+ 	char *dst = path_join(2, prefix, suffix);
+@@ -240,7 +243,7 @@ static int walk_overlay(const char *files_root, const char *suffix,
+ 				return -1;
+ 			}
+ 			rc = walk_overlay(files_root, next_suffix,
+-			                  prefix, pv);
++			                  prefix, record_prefix, pv);
+ 			free(next_suffix);
+ 			if (rc != 0) {
+ 				closedir(d);
+@@ -285,10 +288,19 @@ static int walk_overlay(const char *files_root, const char *suffix,
+ 		return -1;
+ 	}
+ 
+-	/* Record the resulting path. Skip the synthetic root dir
+-	 * (suffix == "") so the DB doesn't "own" the prefix itself. */
++	/* Record the target path. Skip the synthetic root dir
++	 * (suffix == "") so the DB doesn't "own" the prefix itself. The
++	 * DB always stores paths relative to the installed tree root, so
++	 * a staging prefix passed on the command line is not recorded. */
+ 	if (suffix && *suffix) {
+-		const char *p = dst;
++		char *rec = path_join(2, record_prefix, suffix);
++		const char *p;
++		if (!rec) {
++			err_log("install: out of memory");
++			free(src); free(dst);
++			return -1;
++		}
++		p = rec;
+ 		while (*p == '/') {
+ 			p++;
+ 		}
+@@ -296,11 +308,13 @@ static int walk_overlay(const char *files_root, const char *suffix,
+ 			char *copy = strdup(p);
+ 			if (!copy || pathvec_push(pv, copy) != 0) {
+ 				free(copy);
++				free(rec);
+ 				err_log("install: out of memory");
+ 				free(src); free(dst);
+ 				return -1;
+ 			}
+ 		}
++		free(rec);
+ 	}
+ 
+ 	free(src); free(dst);
+@@ -322,10 +336,12 @@ int ftr_install_local(const char *archive_path,
+ 	char *pre_hook = NULL;
+ 	char *post_hook = NULL;
+ 	char *resolved_prefix = NULL; /* heap copy for app/compat layouts */
++	char *resolved_record_prefix = NULL; /* target prefix for the DB */
+ 	char *sig_path = NULL;        /* "<archive>.sig" — may be absent */
+ 	ftr_manifest m;
+ 	char err[512];
+ 	const char *prefix;
++	const char *record_prefix = "/";
+ 	pathvec pv;
+ 	int rc = -1;
+ 	int sig_verified = 0;
+@@ -456,11 +472,13 @@ int ftr_install_local(const char *archive_path,
+ 		                   ? opts->apps_prefix
+ 		                   : ftr_layout_default_prefix(FTR_LAYOUT_APP);
+ 		resolved_prefix = path_join(2, base, m.name);
+-		if (!resolved_prefix) {
++		resolved_record_prefix = path_join(2, "/apps", m.name);
++		if (!resolved_prefix || !resolved_record_prefix) {
+ 			err_log("install: out of memory");
+ 			goto out;
+ 		}
+ 		prefix = resolved_prefix;
++		record_prefix = resolved_record_prefix;
+ 		break;
+ 	}
+ 	case FTR_LAYOUT_COMPAT: {
+@@ -474,11 +492,13 @@ int ftr_install_local(const char *archive_path,
+ 		       ? opts->compat_prefix
+ 		       : ftr_layout_default_prefix(FTR_LAYOUT_COMPAT);
+ 		resolved_prefix = path_join(2, base, m.runtime);
+-		if (!resolved_prefix) {
++		resolved_record_prefix = path_join(2, "/compat", m.runtime);
++		if (!resolved_prefix || !resolved_record_prefix) {
+ 			err_log("install: out of memory");
+ 			goto out;
+ 		}
+ 		prefix = resolved_prefix;
++		record_prefix = resolved_record_prefix;
+ 		break;
+ 	}
+ 	case FTR_LAYOUT_SYSTEM:
+@@ -487,10 +507,13 @@ int ftr_install_local(const char *archive_path,
+ 		 * files/boot/zImage -> <root>/boot/zImage. */
+ 		if (opts && opts->root && *opts->root) {
+ 			prefix = opts->root;
++			record_prefix = "/";
+ 		} else if (m.prefix && *m.prefix) {
+ 			prefix = m.prefix;
++			record_prefix = m.prefix;
+ 		} else {
+ 			prefix = ftr_layout_default_prefix(FTR_LAYOUT_SYSTEM);
++			record_prefix = "/";
+ 		}
+ 		break;
+ 	case FTR_LAYOUT_META:
+@@ -520,7 +543,7 @@ int ftr_install_local(const char *archive_path,
+ 	}
+ 
+ 	if (m.layout != FTR_LAYOUT_META) {
+-		if (walk_overlay(files_root, "", prefix, &pv) != 0) {
++		if (walk_overlay(files_root, "", prefix, record_prefix, &pv) != 0) {
+ 			goto out;
+ 		}
+ 		if (pv.n > 1) {
+@@ -576,6 +599,7 @@ out:
+ 	free(pre_hook);
+ 	free(post_hook);
+ 	free(resolved_prefix);
++	free(resolved_record_prefix);
+ 	free(sig_path);
+ 	if (tmpdir) {
+ 		(void)rm_rf(tmpdir);

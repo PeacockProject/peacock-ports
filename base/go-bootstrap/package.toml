@@ -1,0 +1,17 @@
+[package]
+name = "go-bootstrap"
+version = "1.26.5"
+description = "Official upstream Go 1.26.5 binary distribution used only as the self-hosting seed for the source-built go package. Installs under /usr/lib/go-bootstrap and provides no /usr/bin/go."
+
+[install]
+layout = "system"
+
+[build]
+source = "https://go.dev/dl/go1.26.5.linux-amd64.tar.gz"
+checksum = "5c2c3b16caefa1d968a94c1daca04a7ca301a496d9b086e17ad77bb81393f053"
+type = "raw"
+# No build_deps: the tarball is an already-built toolchain. This package is
+# deliberately not part of the shared rootfs; it exists so a future `go`
+# rebuild has a self-hosting seed that is installed by ftr like any other
+# build dependency.
+build_deps = []

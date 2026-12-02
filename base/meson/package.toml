@@ -1,0 +1,14 @@
+[package]
+name = "meson"
+version = "1.12.1"
+description = "High productivity build system"
+depends = ["python"]
+
+[install]
+layout = "system"
+
+[build]
+source = "https://github.com/mesonbuild/meson/archive/refs/tags/1.12.1.tar.gz"
+checksum = "64731a3a08ae94837e480f866cb1a2be9b12b9010899317f1db097ce5281a52a"
+type = "raw"
+build_deps = ["python"]

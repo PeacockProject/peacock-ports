@@ -7,10 +7,11 @@ description = "Lean static-musl util-linux subset for PRP recovery — full fdis
 layout = "system"
 
 [build]
+use_qemu = false
 source = "https://www.kernel.org/pub/linux/utils/util-linux/v2.41/util-linux-2.41.tar.gz"
 checksum = ""
 type = "raw"
-build_deps = ["base-devel", "zig"]
+build_deps = ["make", "zig"]
 # c-toolchain only resolves the consuming device's $ARCH; the actual compile is
 # zig cc against musl (static, no hardcoded triple, no glibc cross toolchain).
 capabilities = ["c-toolchain"]

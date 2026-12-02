@@ -1,0 +1,17 @@
+[package]
+name = "musl"
+version = "1.2.5"
+description = "musl libc source, headers, and host-native static/dynamic target tree under /usr/lib/musl"
+# This package is built with the native glibc toolchain; its payload targets
+# musl. The libc field selects the build compiler, not the payload ABI, so it
+# stays glibc or the port would depend on the musl-cross toolchain it helps
+# validate.
+
+[install]
+layout = "system"
+
+[build]
+source = "https://www.musl-libc.org/releases/musl-1.2.5.tar.gz"
+checksum = "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
+type = "raw"
+build_deps = ["gcc", "make"]

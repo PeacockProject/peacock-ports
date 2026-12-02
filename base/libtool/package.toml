@@ -1,0 +1,16 @@
+[package]
+name = "libtool"
+version = "2.5.4"
+pkgrel = "4"
+description = "GNU libtool"
+depends = ["m4", "findutils"]
+
+[install]
+layout = "system"
+
+[build]
+source = "https://ftpmirror.gnu.org/gnu/libtool/libtool-2.5.4.tar.xz"
+checksum = "f81f5860666b0bc7d84baddefa60d1cb9fa6fceb2398cc3baca6afaa60266675"
+type = "autotools"
+configure_args = "--disable-nls"
+build_deps = ["gcc", "make", "m4", "gawk", "diffutils", "findutils"]

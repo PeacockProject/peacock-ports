@@ -1,0 +1,16 @@
+[package]
+name = "binutils"
+version = "2.44"
+pkgrel = "3"
+description = "GNU binutils: assembler, linker, archiver, and ELF utilities for the native PeacockOS target"
+
+[install]
+layout = "system"
+
+[build]
+source = "https://ftpmirror.gnu.org/gnu/binutils/binutils-2.44.tar.xz"
+checksum = "ce2017e059d63e67ddb9240e9d4ec49c2893605035cd60e92ad53177f4377237"
+type = "raw"
+# Deliberately no gcc build_dep: the bootstrap publication builds binutils with
+# the host compiler. Once published, the shared rootfs supplies gcc.
+build_deps = ["gcc", "make", "gawk", "diffutils"]

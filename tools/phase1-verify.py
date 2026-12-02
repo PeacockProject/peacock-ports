@@ -10,6 +10,10 @@ For every package.toml under base/, device/, and compat/:
   4. Scans [build].script and the port's *.sh files for explicit
      $pkgdir/<top-level> paths, plus [install].files, and rejects
      top-level paths that do not belong to the layout.
+  5. Confirms [package].libc is absent (default glibc) or one of
+     glibc/musl, and rejects retired binary repacks under base/.
+  6. Validates toolchains.toml is libc-keyed, has glibc/musl triples
+     for the supported arches, and names no retired distro packages.
 
 layout=system stages a full root tree (usr/, etc/, boot/, ...) and
 feather overlays it at / (or --root). The retired /peacock tree is not
@@ -32,6 +36,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 VALID_LAYOUTS = {"system", "app", "compat", "meta"}
+VALID_LIBCS = {"glibc", "musl"}
 
 # The FHS root tree. A system-layout stage mirrors this at the root.
 FHS_TOP_LEVEL = {
@@ -74,6 +79,18 @@ LAYOUT_TOP_LEVEL = {
 
 PKGDIR_RE = re.compile(r"\$\{?pkgdir\}?/([A-Za-z0-9_.@+-]+)")
 
+TARGET_ARCHES = {"aarch64", "armv7h", "x86_64"}
+BUILD_MODES = {"native", "cross"}
+
+# Package names that belonged to the retired distro-flavor toolchain
+# matrix. A PeacockOS toolchain entry is a normal package from the
+# per-arch repo.
+RETIRED_TOOLCHAIN_PACKAGES = {
+    "base-devel",
+    "build-essential",
+    "build-base",
+}
+
 
 def find_manifests() -> list[Path]:
     return sorted(
@@ -81,6 +98,146 @@ def find_manifests() -> list[Path]:
         + list((REPO_ROOT / "device").glob("*/package.toml"))
         + list((REPO_ROOT / "compat").glob("*/package.toml"))
     )
+
+
+def check_package_schema(rel: Path, data: dict, failures: list[str]) -> None:
+    """Validate the Phase 1 package identity fields.
+
+    libc is the only build axis: absent means glibc, and only glibc/musl
+    are accepted. Distro-package binary repacks are retired for base
+    ports; build dependencies are normal PeacockOS source ports.
+    """
+    pkg = data.get("package", {})
+    if not isinstance(pkg, dict):
+        failures.append(f"{rel}: [package] must be a table")
+        return
+
+    libc = pkg.get("libc", "glibc")
+    if not isinstance(libc, str) or libc not in VALID_LIBCS:
+        failures.append(
+            f"{rel}: [package].libc = {libc!r}, expected one of {sorted(VALID_LIBCS)} "
+            "(absent defaults to glibc)"
+        )
+
+    if rel.parts[0] == "base":
+        build = data.get("build", {})
+        if isinstance(build, dict) and build.get("type") == "binary":
+            failures.append(
+                f"{rel}: [build].type = \"binary\" is retired for base ports; "
+                "build from source and name normal PeacockOS packages in build_deps"
+            )
+
+
+def check_toolchains(failures: list[str], declared_caps: dict[str, set[str]]) -> None:
+    """Validate the libc-keyed toolchain contract.
+
+    The file is data, not a port manifest, but it is part of the Phase 1
+    schema: a stale distro key or an unknown capability id must fail the
+    lint instead of surfacing at build time.
+    """
+    rel = Path("toolchains.toml")
+    try:
+        data = tomllib.loads((REPO_ROOT / rel).read_text())
+    except OSError as exc:
+        failures.append(f"{rel}: cannot read: {exc}")
+        return
+    except tomllib.TOMLDecodeError as exc:
+        failures.append(f"{rel}: TOML parse error: {exc}")
+        return
+
+    for legacy in ("capabilities", "debarch"):
+        if legacy in data:
+            failures.append(
+                f"{rel}: [{legacy}] is retired; use [libc.<libc>.<mode>.<capability>]"
+            )
+
+    triples = data.get("triples")
+    if not isinstance(triples, dict):
+        failures.append(f"{rel}: missing [triples] table")
+    else:
+        for libc in sorted(VALID_LIBCS):
+            table = triples.get(libc)
+            if not isinstance(table, dict):
+                failures.append(f"{rel}: missing [triples.{libc}] table")
+                continue
+            for arch in sorted(TARGET_ARCHES):
+                triple = table.get(arch)
+                if not isinstance(triple, str) or not triple.strip():
+                    failures.append(
+                        f"{rel}: [triples.{libc}].{arch} must be a non-empty string"
+                    )
+
+    libc_root = data.get("libc")
+    if not isinstance(libc_root, dict):
+        failures.append(f"{rel}: missing [libc] table")
+        return
+
+    for libc in sorted(VALID_LIBCS):
+        modes = libc_root.get(libc)
+        if not isinstance(modes, dict):
+            failures.append(f"{rel}: missing [libc.{libc}] table")
+            continue
+        for mode in sorted(BUILD_MODES):
+            cells = modes.get(mode)
+            if not isinstance(cells, dict):
+                failures.append(f"{rel}: missing [libc.{libc}.{mode}] table")
+                continue
+            for cap, cell in sorted(cells.items()):
+                where = f"[libc.{libc}.{mode}.{cap}]"
+                if not isinstance(cell, dict):
+                    failures.append(f"{rel}: {where} must be a table")
+                    continue
+                unknown = set(cell) - {"packages", "unsupported"}
+                if unknown:
+                    failures.append(
+                        f"{rel}: {where} has unknown key(s) {', '.join(sorted(unknown))}"
+                    )
+                packages = cell.get("packages")
+                unsupported = cell.get("unsupported")
+                if packages is not None and unsupported is not None:
+                    failures.append(
+                        f"{rel}: {where} must set either packages or unsupported, not both"
+                    )
+                    continue
+                if unsupported is not None:
+                    if not isinstance(unsupported, str) or not unsupported.strip():
+                        failures.append(
+                            f"{rel}: {where}.unsupported must be a non-empty string"
+                        )
+                    continue
+                if not isinstance(packages, list) or not packages:
+                    failures.append(
+                        f"{rel}: {where} needs a non-empty packages array or unsupported"
+                    )
+                    continue
+                for pkg in packages:
+                    if not isinstance(pkg, str) or not pkg.strip():
+                        failures.append(
+                            f"{rel}: {where}.packages entries must be non-empty strings"
+                        )
+                        continue
+                    if "{debarch}" in pkg:
+                        failures.append(
+                            f"{rel}: {where} uses retired token {{debarch}} in {pkg!r}"
+                        )
+                    if (
+                        pkg in RETIRED_TOOLCHAIN_PACKAGES
+                        or pkg.startswith("crossbuild-essential-")
+                    ):
+                        failures.append(
+                            f"{rel}: {where} names retired distro package {pkg!r}"
+                        )
+
+        for cap in sorted(declared_caps.get(libc, set())):
+            present = any(
+                isinstance(modes.get(mode), dict) and cap in modes[mode]
+                for mode in BUILD_MODES
+            )
+            if not present:
+                failures.append(
+                    f"{rel}: capability {cap!r} is declared by a {libc} port "
+                    f"but missing from [libc.{libc}]"
+                )
 
 
 def check_prefix(rel: Path, data: dict, failures: list[str]) -> None:
@@ -183,6 +340,7 @@ def check_install_paths(rel: Path, manifest: Path, data: dict, failures: list[st
 def main() -> int:
     manifests = find_manifests()
     failures: list[str] = []
+    declared_caps: dict[str, set[str]] = {libc: set() for libc in VALID_LIBCS}
     parsed = 0
     for m in manifests:
         rel = m.relative_to(REPO_ROOT)
@@ -193,6 +351,14 @@ def main() -> int:
             failures.append(f"{rel}: TOML parse error: {exc}")
             continue
         parsed += 1
+        check_package_schema(rel, data, failures)
+        pkg = data.get("package", {})
+        build = data.get("build", {})
+        if isinstance(pkg, dict) and isinstance(build, dict):
+            libc = pkg.get("libc", "glibc")
+            caps = build.get("capabilities", [])
+            if libc in VALID_LIBCS and isinstance(caps, list):
+                declared_caps[libc].update(c for c in caps if isinstance(c, str))
         install = data.get("install")
         if not isinstance(install, dict):
             failures.append(f"{rel}: missing [install] table")
@@ -206,6 +372,8 @@ def main() -> int:
         check_prefix(rel, data, failures)
         check_install_paths(rel, m, data, failures)
 
+    check_toolchains(failures, declared_caps)
+
     print(f"parsed {parsed}/{len(manifests)} manifest(s) cleanly")
     if failures:
         print(f"\n{len(failures)} failure(s):")
@@ -213,8 +381,8 @@ def main() -> int:
             print(f"  - {f}")
         return 1
     print(
-        f"all {len(manifests)} manifest(s) have valid layout, prefix, "
-        "and top-level install paths"
+        f"all {len(manifests)} manifest(s) have valid layout, prefix, libc, "
+        "and top-level install paths; toolchains.toml is libc-keyed"
     )
     return 0
 

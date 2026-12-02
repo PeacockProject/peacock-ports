@@ -13,4 +13,4 @@ type = "raw"
 # c-toolchain only resolves the consuming device's $ARCH; the actual compile is
 # zig cc against musl (static, no glibc cross toolchain).
 capabilities = ["c-toolchain"]
-build_deps = ["base-devel", "curl", "perl", "zig"]
+build_deps = ["curl", "perl", "zig"]

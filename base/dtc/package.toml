@@ -1,0 +1,17 @@
+[package]
+name = "dtc"
+version = "1.8.1"
+pkgrel = "2"
+description = "Device Tree Compiler"
+
+[install]
+layout = "system"
+
+[build]
+build_deps = ["gcc", "make", "bison", "flex", "pkgconf", "gawk", "diffutils"]
+source = "https://www.kernel.org/pub/software/utils/dtc/dtc-1.8.1.tar.xz"
+checksum = "23526015a6f1550e0541a53fe7acea1b5a11e3697cdf3a3bdc076abc38f6045d"
+type = "raw"
+
+[provides]
+"libfdt.so" = "*"

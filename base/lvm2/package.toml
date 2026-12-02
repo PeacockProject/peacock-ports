@@ -10,7 +10,7 @@ layout = "system"
 [build]
 source = "https://mirrors.kernel.org/sourceware/lvm2/LVM2.2.03.40.tgz"
 checksum = ""
-build_deps = ["base-devel", "bash", "util-linux"]
+build_deps = ["gcc", "make", "bash", "util-linux"]
 # Our util-linux feather carries the STATIC libs (libblkid.a, libuuid.a) that
 # the distro util-linux omits. lvm2's --enable-static_link builds dmsetup.static
 # which links -lblkid statically, so without these the build fails ("cannot find

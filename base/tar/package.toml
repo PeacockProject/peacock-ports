@@ -1,0 +1,19 @@
+[package]
+name = "tar"
+version = "1.35"
+pkgrel = "2"
+description = "GNU tar"
+
+[install]
+layout = "system"
+
+[build]
+use_qemu = false
+build_deps = ["gcc", "make", "gawk"]
+source = "https://ftpmirror.gnu.org/gnu/tar/tar-1.35.tar.xz"
+checksum = "4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16"
+type = "autotools"
+capabilities = ["c-toolchain"]
+# PeacockOS ships no libselinux; linking it makes tar unloadable in the
+# minimal build rootfs (and every other rootfs without the host's libselinux).
+configure_args = "--disable-nls --without-selinux"

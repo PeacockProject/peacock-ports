@@ -1,0 +1,15 @@
+[package]
+name = "isl"
+version = "0.27"
+description = "Integer set library (GCC Graphite build prerequisite)"
+depends = ["gmp"]
+
+[install]
+layout = "system"
+
+[build]
+source = "https://libisl.sourceforge.io/isl-0.27.tar.xz"
+checksum = "6d8babb59e7b672e8cb7870e874f3f7b813b6e00e6af3f8b04f7579965643d5c"
+type = "autotools"
+configure_args = "--with-gmp-prefix=/usr --enable-shared --disable-static"
+build_deps = ["gcc", "make", "gmp", "gawk"]

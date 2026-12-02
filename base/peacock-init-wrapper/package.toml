@@ -10,7 +10,7 @@ layout = "system"
 source = ""
 checksum = ""
 use_qemu = false
-build_deps = ["base-devel", "go"]
+build_deps = ["go"]
 # Built for the consuming device arch via Go cross-compilation (CGO disabled, so
 # no C cross toolchain is used — c-toolchain only resolves $ARCH + satisfies the
 # cross-build guard). The Go source is vendored as aux files (main.go, go.mod).

@@ -1,0 +1,19 @@
+[package]
+name = "sed"
+version = "4.9"
+pkgrel = "2"
+description = "GNU stream editor"
+
+[install]
+layout = "system"
+
+[build]
+use_qemu = false
+build_deps = ["gcc", "make", "gawk"]
+source = "https://ftpmirror.gnu.org/gnu/sed/sed-4.9.tar.xz"
+checksum = "6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181"
+type = "autotools"
+capabilities = ["c-toolchain"]
+# PeacockOS ships no libselinux; linking it makes sed unloadable in the
+# minimal build rootfs (and every other rootfs without the host's libselinux).
+configure_args = "--disable-nls --without-selinux"
