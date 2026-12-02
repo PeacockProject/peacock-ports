@@ -35,6 +35,9 @@ build() {
     --disable-wtmpx
 
   # scp here is the bundled OpenSSH scp, so host-side `scp root@device:...` works.
+  # dropbear's Makefile races libtomcrypt.a/libtommath.a against the final link
+  # under -j (2022.83), so build the static archives serially first.
+  make -j1 libtomcrypt/libtomcrypt.a libtommath/libtommath.a
   make -j"${jobs:-1}" PROGRAMS="dropbear dropbearkey dbclient scp"
 }
 
