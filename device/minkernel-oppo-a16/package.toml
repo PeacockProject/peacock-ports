@@ -24,7 +24,7 @@ type = "bootloader"
 # PeacockOS package built with zig, and the C/C++ runtime libraries from gcc/
 # zlib/zstd/libxml2. The Makefile targets aarch64-none-elf itself; the cross
 # toolchain capability only satisfies the build planner and is not invoked.
-build_deps = ["make", "llvm", "mkbootimg", "gcc", "zlib", "zstd", "libxml2", "dtc", "python", "gzip", "coreutils"]
+build_deps = ["make", "llvm", "mkbootimg", "mkdtboimg", "gcc", "zlib", "zstd", "libxml2", "dtc", "python", "gzip", "coreutils"]
 use_qemu = false
 target_arch = "aarch64"
 capabilities = ["c-toolchain"]

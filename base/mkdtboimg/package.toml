@@ -1,0 +1,19 @@
+[package]
+name = "mkdtboimg"
+version = "9b70f59"
+description = "Android dt_table/DTBO image builder from AOSP libufdt (mkdtboimg.py)"
+# The tool is a Python 3 script and needs the packaged interpreter at runtime.
+depends = ["python"]
+
+[install]
+layout = "system"
+
+[build]
+# Pinned to AOSP system/libufdt main @ 9b70f594cf149c7c73989c78f03d210f8aa1c1f6.
+# The Gitiles directory archive is flat, so build.sh sets strip=0.
+source = "https://android.googlesource.com/platform/system/libufdt/+archive/9b70f594cf149c7c73989c78f03d210f8aa1c1f6/utils/src.tar.gz"
+checksum = "5e955e97cf89e9991ecceae70bb0b0212eedf3be83e1e27a6c5b8153c5558693"
+type = "raw"
+use_qemu = false
+target_arch = "x86_64"
+build_deps = ["python"]
