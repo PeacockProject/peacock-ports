@@ -9,10 +9,12 @@ depends = ["python"]
 layout = "system"
 
 [build]
-# Pinned to AOSP system/libufdt main @ 9b70f594cf149c7c73989c78f03d210f8aa1c1f6.
-# The Gitiles directory archive is flat, so build.sh sets strip=0.
-source = "https://android.googlesource.com/platform/system/libufdt/+archive/9b70f594cf149c7c73989c78f03d210f8aa1c1f6/utils/src.tar.gz"
-checksum = "5e955e97cf89e9991ecceae70bb0b0212eedf3be83e1e27a6c5b8153c5558693"
+# Vendored from AOSP system/libufdt @ 9b70f594cf149c7c73989c78f03d210f8aa1c1f6
+# (utils/src/mkdtboimg.py, sha256 04011264802cc566cb994b71344fd20e6f58363293e4ce80757b8176a165d7be).
+# Gitiles directory archives are generated on demand and not byte-stable, so
+# the script is committed here like peacock-splash's C sources.
+source = ""
+checksum = ""
 type = "raw"
 use_qemu = false
 target_arch = "x86_64"

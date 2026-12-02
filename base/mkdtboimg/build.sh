@@ -1,7 +1,7 @@
 # shellcheck shell=sh
-# mkdtboimg — AOSP's mkdtboimg.py. The Gitiles archive is a flat directory
-# (no top-level wrapper), unlike the release tarballs default_prepare expects.
-strip=0
+# mkdtboimg — AOSP's mkdtboimg.py, vendored in this port (Gitiles archives are
+# generated on demand and not byte-stable). There is no source tarball.
+prepare() { :; }
 
 build() {
   python3 -m py_compile mkdtboimg.py
