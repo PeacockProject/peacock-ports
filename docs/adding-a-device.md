@@ -268,13 +268,11 @@ drivers built in. There are two supported shapes:
   subpackage. `linux-xiaomi-daisy` does this with `config-prp`; the PRP kernel
   lands at `stage-prp/boot/zImage`.
 - **Separate port.** Add `linux-<name>-prp` and list it in the recovery
-  port's `build_dep_packages`. `linux-xiaomi-ginkgo-prp` is the in-tree
-  example, though ginkgo has no `prp-<device>` port: its recovery image is
-  built from `PRP/configs/xiaomi-ginkgo.env`, which sets `KERNEL_PACKAGE` to
-  the separate port. That port currently sources a local archive under
-  `$HOME/.local/var/peacock/...`; change `[build].source` to a public URL
-  before copying it. Prefer the subpackage form when both kernels come from
-  one source tree — one download, one toolchain.
+  port's `build_dep_packages`. `linux-xiaomi-ginkgo-prp` and
+  `prp-xiaomi-ginkgo` are the in-tree example: both source public commit-pinned
+  archives, and `PRP/configs/xiaomi-ginkgo.env` sets `KERNEL_PACKAGE` to the
+  separate port. Prefer the subpackage form when both kernels come from one
+  source tree — one download, one toolchain.
 
 ### 3.4 Bootloader
 

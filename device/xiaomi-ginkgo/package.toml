@@ -2,16 +2,17 @@
 name = "device-xiaomi-ginkgo"
 version = "1.0.0"
 description = "Xiaomi Redmi Note 8 (ginkgo) device package"
+# Runtime dependencies ftr installs with the device package (PRP install):
+# the mainline kernel and the vendor firmware blobs.
+depends = ["linux-xiaomi-ginkgo", "firmware-xiaomi-ginkgo"]
 
 [install]
 layout = "system"
 
 [build]
-# firmware-xiaomi-ginkgo ships no blobs: its post-install hook mounts the
-# device's own vendor/bluetooth/modem partitions and extracts them into
-# /lib/firmware. That works here because this package is installed ON the phone.
-# It is fail-soft — a wiped vendor partition leaves /lib/firmware empty and the
-# device still boots, just without modem, Wi-Fi, BT, video, touch or GPU.
+# firmware-xiaomi-ginkgo ships the extracted vendor blobs under /lib/firmware
+# and keeps the on-device extractor alongside them for ROM-specific pieces
+# (the Adreno zap shader is re-signed per ROM).
 dependencies = ["linux-firmware", "linux-xiaomi-ginkgo", "firmware-xiaomi-ginkgo"]
 dependencies_systemd = ["base"]
 dependencies_openrc = [

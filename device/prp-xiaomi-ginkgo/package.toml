@@ -1,0 +1,65 @@
+# PRP recovery boot.img for Xiaomi Redmi Note 8 (ginkgo / SM6125).
+# Builds the PRP recovery image (header-v2 boot.img with a separate DTB field)
+# and stages it at:
+#   /usr/share/peacock/recovery/prp-xiaomi-ginkgo-recovery.img
+#
+# ginkgo is not A/B and has a dedicated 64 MiB recovery partition. Qualcomm ABL
+# loads the image directly; there is no lk2nd split-boot step. The PRP rootfs is
+# monolithic, so the recovery image carries the kernel, initramfs and rootfs
+# together and there is no separate PRP_ROOTFS overlay.
+#
+# The PRP-trimmed kernel is the linux-xiaomi-ginkgo-prp port. It is a
+# build_dep_package: ftr installs it into this build chroot, putting the kernel
+# at /boot/zImage, the DTB at /boot/dtbs/qcom/ and the config at /boot/config.
+# busybox (static) likewise installs to /usr/bin/busybox.
+#
+# Pin source to the commit whose build-bootimg.sh splits the port's
+# concatenated Image.gz+DTB into the header-v2 kernel + dtb payloads, and whose
+# firmware precedence keeps the ramdisk firmware subset from the tarball.
+
+[package]
+name = "prp-xiaomi-ginkgo"
+version = "0.0.1"
+description = "PRP (Peacock Recovery Project) recovery boot.img for Xiaomi Redmi Note 8 (ginkgo / SM6125)"
+
+# Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
+[install]
+layout = "system"
+
+[build]
+# Pinned to the commit the ginkgo image was built from; a moving branch cannot
+# be checksum-verified.
+source = "https://github.com/PeacockProject/PRP/archive/433dc207d68547f21c91366af59fc48dc01cc1e1.tar.gz"
+checksum = "344284ee69c16b2cd359331735ce5dbb137d70e09607b3f617fa8c89b9a9e790"
+# zig: PRP cross-compiles its static musl initramfs binaries with `zig cc`.
+# curl is intentionally not declared: it is already present in the build
+# sandbox (pulled by base) and declaring it broke dependency installation.
+build_deps = [
+  "gcc",
+  "make",
+  "mkbootimg",
+  "python",
+  "cpio",
+  "gzip",
+  "coreutils",
+  "sed",
+  "file",
+  "zig",
+  "e2fsprogs",
+  "tar",
+  "findutils",
+  "gawk",
+]
+# Our own packages, ftr-installed into this build chroot before the build:
+# the PRP kernel (-> /boot/zImage), static busybox, splash assets, and the
+# dropbear binary PRP embeds in the recovery rootfs.
+build_dep_packages = ["linux-xiaomi-ginkgo-prp", "busybox", "peacock-splash", "dropbear"]
+type = "raw"
+# Image build in the x86_64 chroot, targeting aarch64. The kernel subpackage
+# and target payloads are cross-built for aarch64; PRP's own static binaries
+# use zig, so qemu is unnecessary.
+use_qemu = false
+target_arch = "aarch64"
+capabilities = ["c-toolchain"]
+# prepare() (default) extracts the pinned PRP archive (strip 1); ./build.sh
+# adapts the sandbox-specific assembly and runs PRP's make targets verbatim.

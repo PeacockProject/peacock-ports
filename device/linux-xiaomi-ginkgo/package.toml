@@ -1,6 +1,6 @@
 [package]
 name = "linux-xiaomi-ginkgo"
-version = "7.2.rc2.r0"
+version = "7.2.rc2.r1"
 description = "Mainline kernel for Xiaomi Redmi Note 8 (ginkgo / sm6125)"
 
 [install]
@@ -8,8 +8,8 @@ layout = "system"
 
 [build]
 type = "raw"
-source = "https://github.com/PeacockProject/linux_sm6125_ginkgo/archive/db3f159aa32c11688ee4873a6218ea113052fee6.tar.gz"
-checksum = "c62a7bd5701513c414eda3fb504f854433fc52c5a2aec30d500a06177e4deeba"
+source = "https://github.com/PeacockProject/linux_sm6125_ginkgo/archive/952a285a8b806a57acf329776babfc0ea08cd580.tar.gz"
+checksum = "c15bb17709f322a6cce699afdd559d2de1e6617564da95975d75da76047f79ea"
 build_deps = ["make", "bc", "dtc", "kmod", "cpio", "python", "perl", "openssl"]
 use_qemu = false
 # Cross toolchain + CROSS_COMPILE resolve from target_arch + the c-toolchain

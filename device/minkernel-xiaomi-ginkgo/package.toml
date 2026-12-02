@@ -1,0 +1,35 @@
+# MinKernel (mk) chainloader boot.img for Xiaomi Redmi Note 8 (ginkgo / SM6125).
+# Builds the kernel-less Android boot image containing the Qualcomm stage0
+# payload. Final artifact installed at:
+#   /usr/share/peacock/bootloaders/mk-ginkgo-boot.img
+#
+# stage0/qcom is a single ARM64 Linux-protocol payload that ABL starts directly;
+# there is no MediaTek kpayload. The boot image uses ginkgo's stock geometry:
+# 4 KiB pages, header v2, DTB at 0x01f00000. The DTB is vendored in MinKernel as
+# a flattened mainline FDT so the build is self-contained (no kernel headers).
+
+[package]
+name = "minkernel-xiaomi-ginkgo"
+version = "0.0.1"
+description = "MinKernel (mk) stage0 chainloader boot.img for Xiaomi Redmi Note 8 (ginkgo / SM6125)"
+
+# Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
+[install]
+layout = "system"
+
+[build]
+# Pinned to the commit that added the qcom bootimg path and ginkgo layout.
+source = "https://github.com/PeacockProject/MinKernel/archive/9972a799c445984abdf434d75a113dc8d74eb276.tar.gz"
+checksum = "7ca6db02ab13e7266f3b4e7d253d1d16f23cc139f818f89d19b67d8a06681e32"
+type = "bootloader"
+# Clang and lld come from the `llvm` package (host x86_64), mkbootimg from the
+# PeacockOS package built with zig, and the C/C++ runtime libraries from gcc/
+# zlib/zstd/libxml2. The Makefile targets aarch64-none-elf itself; the cross
+# toolchain capability only satisfies the build planner and is not invoked.
+build_deps = ["make", "llvm", "mkbootimg", "gcc", "zlib", "zstd", "libxml2", "python", "gzip", "coreutils"]
+use_qemu = false
+target_arch = "aarch64"
+capabilities = ["c-toolchain"]
+# Build via the bootloader type (lib/build/bootloader.sh); ./build.sh sets the
+# make target + output image. The ginkgo DTB is checked in, so no dtc/mkdtboimg
+# step runs here.

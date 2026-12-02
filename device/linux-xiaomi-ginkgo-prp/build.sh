@@ -98,11 +98,11 @@ make $MAKE_ARGS -j"$JOBS" Image.gz qcom/sm6125-xiaomi-ginkgo.dtb
 mkdir -p "$pkgdir/boot/dtbs/qcom"
 cp "$DTB_OUT" "$pkgdir/boot/dtbs/qcom/"
 
-# Qualcomm's ABL has no lk2nd on SM6125 and does not patch a DTB handed to it
-# separately, so the DTB rides APPENDED to the kernel. ABL finds it by matching
-# the qcom,msm-id / qcom,board-id the ginkgo DTS carries for this purpose.
-# prp/scripts/build-bootimg.sh therefore passes no --dtb and packs this zImage
-# as-is; keep the concatenation order (kernel first) if you touch this.
+# The port stages one `zImage` (Image.gz followed by the DTB) for simple
+# consumers. PRP's build-bootimg.sh splits that concatenation back into
+# Image.gz + dtb for the header-v2 boot image, matching stock ABL. Keep the
+# concatenation order (kernel first) if you touch this; the splitter finds the
+# final FDT magic.
 cat arch/arm64/boot/Image.gz "$DTB_OUT" > zImage
 
 cp zImage "$pkgdir/boot/zImage"
