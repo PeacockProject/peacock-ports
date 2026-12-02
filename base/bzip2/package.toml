@@ -1,0 +1,18 @@
+[package]
+name = "bzip2"
+version = "1.0.8"
+description = "bzip2 compression utilities and libbz2"
+
+[install]
+layout = "system"
+
+[build]
+# bzip2 ships a hand-written Makefile (no configure, no DESTDIR), so the port
+# overrides compile()/package(). tar -xj and busybox's .tar.bz2 source need the
+# binary; libbz2.a + bzlib.h keep the package usable as a build dep.
+source = "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz"
+checksum = "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269"
+type = "make"
+use_qemu = false
+build_deps = ["gcc", "make"]
+capabilities = ["c-toolchain"]

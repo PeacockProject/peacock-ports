@@ -101,7 +101,12 @@ default_build() {
   kernel_configure
   yes "" | _kmake olddefconfig
   _kmake -j"${jobs:-1}" Image.gz "${kernel_dtb}.dtb"
-  grep -q '^CONFIG_MODULES=y' .config 2>/dev/null && _kmake -j"${jobs:-1}" modules || true
+  # Do not mask a modules failure: modules_install consumes modules.builtin,
+  # which only a successful modules/modpost pass generates. A masked failure
+  # here just resurfaces as a confusing _modinst_ error later.
+  if grep -q '^CONFIG_MODULES=y' .config 2>/dev/null; then
+    _kmake -j"${jobs:-1}" modules
+  fi
   _kernel_stage "$pkgdir" modules
   peacock_msg "staged OS kernel -> $pkgdir/boot/zImage"
 
