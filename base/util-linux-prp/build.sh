@@ -33,6 +33,7 @@ build() {
     --without-readline --without-ncurses --without-ncursesw --without-tinfo --without-slang \
     --without-systemd --without-systemdsystemunitdir --without-python \
     --without-udev --without-cryptsetup \
+    --disable-liblastlog2 \
     --disable-nls --disable-rpath --disable-bash-completion --disable-asciidoc \
     --disable-pylibmount --disable-makeinstall-chown --disable-makeinstall-setuid
 
