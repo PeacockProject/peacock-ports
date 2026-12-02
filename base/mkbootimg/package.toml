@@ -7,6 +7,6 @@ description = "osm0sis portable mkbootimg/unpackbootimg — assemble Android boo
 layout = "system"
 
 [build]
-build_deps = ["make", "zig"]
+build_deps = ["make", "zig", "binutils"]
 type = "raw"
 source = "https://github.com/osm0sis/mkbootimg/archive/refs/heads/master.tar.gz"
