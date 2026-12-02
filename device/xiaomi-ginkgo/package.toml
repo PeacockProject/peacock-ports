@@ -10,6 +10,11 @@ depends = ["linux-xiaomi-ginkgo", "firmware-xiaomi-ginkgo"]
 layout = "system"
 
 [build]
+type = "raw"
+# Meta package: the inline script only echoes. Build in the host x86_64
+# sandbox rather than pulling in a foreign rootfs.
+use_qemu = false
+target_arch = "aarch64"
 # firmware-xiaomi-ginkgo ships the extracted vendor blobs under /lib/firmware
 # and keeps the on-device extractor alongside them for ROM-specific pieces
 # (the Adreno zap shader is re-signed per ROM).
