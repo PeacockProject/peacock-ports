@@ -11,8 +11,12 @@ layout = "system"
 # under vendor/ and the tracked out-of-tree symlinks now point at that copy,
 # so the archive builds without android_kernel_modules_oppo_mt6765. Pinned to
 # an immutable commit archive (branch oppo/mt6765_r_11.1.4_a16).
-source = "https://github.com/PeacockProject/android_kernel_oppo_mt6765/archive/2710aff51131f899d4fb0a71e619bbc86842a9a5.tar.gz"
-checksum = "cdc9929831e8a9a2cbb8226f08df5f30bfa97fdfb501191199ec37eb44655d58"
+#
+# fc86fef adds in-tree build support (-I$(src) for every directory, matching
+# the vendor's O=out build) and restores the kernel-4.19 -> . helper symlink
+# used by the OPLUS charger/slabtrace headers.
+source = "https://github.com/PeacockProject/android_kernel_oppo_mt6765/archive/fc86fef7be050d1726646e0e526cc8da19a3da20.tar.gz"
+checksum = "57075ca23be6306455c9efbf8ad3f642a30dd288b24d0031fa37bdfccaa2d953"
 type = "kernel"
 build_deps = ["gcc", "make", "bc", "bison", "flex", "dtc", "kmod", "cpio", "python", "perl", "openssl", "gawk", "diffutils"]
 use_qemu = false
