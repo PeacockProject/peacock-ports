@@ -10,7 +10,7 @@
 #
 #   ./tools/mirror-flavor-rootfs.sh debian https://…/rootfs.tar.xz [expected-sha256]
 #
-# Env: GENMIRROR_HOST (default lijiang_ts), GENMIRROR_ROOT, CHANNEL (stable), ARCH (aarch64),
+# Env: GENMIRROR_HOST (default lijiang_ts), GENMIRROR_ROOT, CHANNEL (edge), ARCH (aarch64),
 #      GENMIRROR_URL (https://genmirror.peacockos.org), CACHE_DIR.
 set -euo pipefail
 
@@ -18,7 +18,7 @@ ID="${1:-}"; SRC_URL="${2:-}"; EXPECT="${3:-}"
 [ -n "$ID" ] && [ -n "$SRC_URL" ] || { sed -n '2,18p' "${BASH_SOURCE[0]}"; exit 2; }
 
 HOST="${GENMIRROR_HOST:-lijiang_ts}"
-CHANNEL="${CHANNEL:-stable}"
+CHANNEL="${CHANNEL:-edge}"
 ARCH="${ARCH:-aarch64}"
 GM_ROOT="${GENMIRROR_ROOT:-/home/tiel/sda1/peacock-services/caddy/config/genmirror}"
 GM_URL="${GENMIRROR_URL:-https://genmirror.peacockos.org}"

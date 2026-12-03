@@ -69,16 +69,16 @@ Examples:
 ```sh
 # Rebuild one archive
 curl -X UPDATE -H "Authorization: Bearer $TOKEN" \
-  https://genmirror.peacockos.org/peacock/aarch64/zig-0.15.2-1-x86_64.feather
+  https://genmirror.peacockos.org/edge/aarch64/zig-0.15.2-1-x86_64.feather
 
 # Build the port's current version even if no archive exists yet
 curl -X UPDATE -H "Authorization: Bearer $TOKEN" \
   -d '{"ref":"'$GITHUB_SHA'"}' \
-  https://genmirror.peacockos.org/peacock/aarch64/prp-oppo-a16
+  https://genmirror.peacockos.org/edge/aarch64/prp-oppo-a16
 
 # Reindex only (empty target)
 curl -X UPDATE -H "Authorization: Bearer $TOKEN" \
-  https://genmirror.peacockos.org/peacock/aarch64/
+  https://genmirror.peacockos.org/edge/aarch64/
 ```
 
 A feather target ending in `.feather` (or `.feather.sig`) rebuilds that
@@ -89,10 +89,11 @@ rebuilds no package and only regenerates/signs the index.
 
 When the package name starts with `prp-` or `minkernel-`, the worker also runs
 `tools/publish-images.py` after publishing the feather archive, refreshing the
-signed `/peacock/images/` tree.
+signed `/edge/images/` tree.
 
-Supported channels are `peacock`, `stable`, and `testing`; supported build
-arches are `aarch64` and `x86_64`.
+The only active device channel is `edge`; the old `peacock` and `stable`
+trees remain read-only legacy. Supported build arches are `aarch64` and
+`x86_64`.
 
 ### Status and health
 

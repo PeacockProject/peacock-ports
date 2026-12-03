@@ -31,7 +31,7 @@ title  = "openSUSE Tumbleweed base install"
 # path is pruned/rotated and would 404 within days (see tools/mirror-flavor-rootfs.sh).
 # The bytes — and therefore the sha256 — are identical to upstream's published checksum.
 #   upstream: https://images.linuxcontainers.org/images/opensuse/tumbleweed/arm64/default/20260731_04%3A20/rootfs.tar.xz
-url    = "https://genmirror.peacockos.org/flavors/stable/aarch64/opensuse-base.tar.xz"
+url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/opensuse-base.tar.xz"
 sha256 = "f72b5d7c291f96a22c32d78eb98a823f82475bdaeda1524cf1b3be1e47a1d6f8"
 
 [[stage]]

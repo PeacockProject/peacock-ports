@@ -537,7 +537,7 @@ tools/publish-images.py
 ```
 
 They appear under
-`https://genmirror.peacockos.org/peacock/images/{prp,mk}/<device>/current/`.
+`https://genmirror.peacockos.org/edge/images/{prp,mk}/<device>/current/`.
 See [`publishing-images.md`](./publishing-images.md) for the layout and
 verification commands.
 

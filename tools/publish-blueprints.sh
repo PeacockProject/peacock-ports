@@ -15,7 +15,7 @@
 #   GENMIRROR_PUB   public key, for the post-publish verification
 #   GENMIRROR_HOST  ssh host              (default lijiang_ts)
 #   GENMIRROR_DIR   blueprints dir on the host
-#   CHANNEL         stable|testing        (default stable)
+#   CHANNEL         edge|testing          (default edge)
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,7 +24,7 @@ SIGN="${FTR_SIGN:-$REPO_ROOT/../feather/tools/ftr-sign}"
 SEC="${GENMIRROR_SEC:-$HOME/.local/var/peacock/genmirror-keys/genmirror.sec}"
 PUB="${GENMIRROR_PUB:-$HOME/.local/var/peacock/genmirror-keys/genmirror.pub}"
 HOST="${GENMIRROR_HOST:-lijiang_ts}"
-CHANNEL="${CHANNEL:-stable}"
+CHANNEL="${CHANNEL:-edge}"
 DEST="${GENMIRROR_DIR:-/home/tiel/sda1/peacock-services/caddy/config/genmirror/blueprints}/$CHANNEL"
 COMMENT="${SIGN_COMMENT:-peacock blueprints}"
 

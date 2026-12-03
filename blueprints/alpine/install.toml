@@ -23,7 +23,7 @@ title  = "Alpine base install"
 # path is pruned/rotated and would 404 within days (see tools/mirror-flavor-rootfs.sh).
 # The bytes — and therefore the sha256 — are identical to upstream's published checksum.
 #   upstream: https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/aarch64/alpine-minirootfs-3.24.1-aarch64.tar.gz
-url    = "https://genmirror.peacockos.org/flavors/stable/aarch64/alpine-base.tar.gz"
+url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/alpine-base.tar.gz"
 sha256 = "f55a90f69052c5bd6f92cb09a8f47065970830b194c917a006fb94028e721259"
 
 [[stage]]

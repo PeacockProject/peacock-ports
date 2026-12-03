@@ -1,14 +1,14 @@
 # Publishing device images
 
 The live genmirror tree exposes flashable PRP recovery and MinKernel (`mk`)
-images under `/peacock/images/`. The same files are payloads of the signed
+images under `/edge/images/`. The same files are payloads of the signed
 `prp-*` and `minkernel-*` feather packages; the publisher extracts them so a
 user can download an image without installing the package.
 
 ## Layout
 
 ```
-https://genmirror.peacockos.org/peacock/images/
+https://genmirror.peacockos.org/edge/images/
   index.toml
   index.toml.sig
   README.md
@@ -42,7 +42,7 @@ cd peacock-ports
 tools/publish-images.py
 ```
 
-It reads `<live>/peacock/<arch>/index.toml`, verifies each archive against the
+It reads `<live>/edge/<arch>/index.toml`, verifies each archive against the
 index (sha256 and size), extracts the image from
 `/usr/share/peacock/{recovery,bootloaders}/`, and publishes it with checksum,
 signature, metadata, a `current` link, and a rebuilt signed index.
@@ -51,12 +51,14 @@ Useful flags:
 
 ```sh
 tools/publish-images.py --dry-run          # list what would be published
+tools/publish-images.py --channel edge     # package channel (default: edge)
 tools/publish-images.py --arch aarch64     # limit architectures
 tools/publish-images.py --live /path       # alternate genmirror root
 ```
 
-Defaults: `--live` comes from `PKGD_LIVE`, the signing key from
-`PKGD_GENMIRROR_SEC`, and the signer from `FTR_SIGN`. The tool is idempotent
+Defaults: `--live` comes from `PKGD_LIVE`, `--channel` from `PKGD_CHANNEL`
+(or `edge`), the signing key from `PKGD_GENMIRROR_SEC`, and the signer from
+`FTR_SIGN`. The tool is idempotent
 and takes an exclusive lock, so it is safe to rerun.
 
 The pkg-worker now calls the publisher automatically after it publishes a

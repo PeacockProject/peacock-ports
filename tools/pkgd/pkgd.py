@@ -4,7 +4,7 @@
 Maintainers send a literal ``UPDATE`` request to a package URL:
 
     curl -X UPDATE -H "Authorization: Bearer <authentik-token>" \\
-        https://genmirror.peacockos.org/peacock/aarch64/
+        https://genmirror.peacockos.org/edge/aarch64/
 
 The request is authenticated against Authentik's ``/api/v3/core/users/me/``
 endpoint and the caller must be a member of ``peacock-maintainers``.  A valid
@@ -46,7 +46,10 @@ AUTH_CACHE_SECONDS = int(os.environ.get("PKGD_AUTH_CACHE_SECONDS", "60"))
 MAX_BODY = int(os.environ.get("PKGD_MAX_BODY", "4096"))
 LISTEN = os.environ.get("PKGD_LISTEN", "0.0.0.0:8080")
 
-CHANNELS = {"peacock", "stable", "testing"}
+# One active device channel. The old peacock/stable trees stay on disk as
+# read-only legacy so already-flashed images keep working, but pkgd only
+# accepts new work for edge.
+CHANNELS = {"edge"}
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
 TARGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]{0,254}$")
 PACKAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._+-]{0,127}$")

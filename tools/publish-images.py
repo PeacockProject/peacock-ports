@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Publish PRP and MinKernel images from the signed feather repos.
 
-Scans ``<live>/peacock/<arch>/index.toml`` for ``prp-*`` and ``minkernel-*``
-packages, verifies each archive against the signed index (sha256 + size),
-extracts the image payload, and publishes it as::
+Scans ``<live>/<channel>/<arch>/index.toml`` (channel defaults to ``edge``) for
+``prp-*`` and ``minkernel-*`` packages, verifies each archive against the signed
+index (sha256 + size), extracts the image payload, and publishes it as::
 
-    peacock/images/<kind>/<device>/<version>/<image>.img
-    peacock/images/<kind>/<device>/<version>/<image>.img.sha256
-    peacock/images/<kind>/<device>/<version>/<image>.img.sig
-    peacock/images/<kind>/<device>/<version>/image.toml
-    peacock/images/<kind>/<device>/current -> <version>
+    edge/images/<kind>/<device>/<version>/<image>.img
+    edge/images/<kind>/<device>/<version>/<image>.img.sha256
+    edge/images/<kind>/<device>/<version>/<image>.img.sig
+    edge/images/<kind>/<device>/<version>/image.toml
+    edge/images/<kind>/<device>/current -> <version>
 
 ``kind`` is ``prp`` or ``mk``; ``device`` is the package name without the
 ``prp-`` / ``minkernel-`` prefix. The tree also gets a signed
@@ -90,10 +90,12 @@ def kind_for(name: str) -> tuple[str, str, str] | None:
     return None
 
 
-def load_arch_indexes(live: Path, arches: list[str]) -> list[tuple[str, Path, dict]]:
+def load_arch_indexes(
+    live: Path, arches: list[str], channel: str
+) -> list[tuple[str, Path, dict]]:
     result = []
     for arch in arches:
-        index_path = live / "peacock" / arch / "index.toml"
+        index_path = live / channel / arch / "index.toml"
         if not index_path.is_file():
             print(f"skip {arch}: no index.toml", file=sys.stderr)
             continue
@@ -331,6 +333,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", default=os.environ.get("PKGD_LIVE", DEFAULT_LIVE))
     parser.add_argument(
+        "--channel", default=os.environ.get("PKGD_CHANNEL", "edge"),
+        help="package channel to publish from (default: edge)",
+    )
+    parser.add_argument(
         "--arch", action="append", choices=ARCHES,
         help="limit to an architecture (repeatable; default: all)",
     )
@@ -345,7 +351,7 @@ def main() -> int:
     args = parser.parse_args()
 
     live = Path(args.live)
-    images_root = live / "peacock" / "images"
+    images_root = live / args.channel / "images"
     sign_bin = Path(args.sign_bin)
     sign_key = Path(args.sign_key)
     arches = args.arch or list(ARCHES)
@@ -357,7 +363,7 @@ def main() -> int:
             raise SystemExit(f"sign key not found: {sign_key}")
         images_root.mkdir(parents=True, exist_ok=True)
 
-    indexes = load_arch_indexes(live, arches)
+    indexes = load_arch_indexes(live, arches, args.channel)
     entries = []
     for arch, arch_dir, data in indexes:
         for entry in data.get("package", []):

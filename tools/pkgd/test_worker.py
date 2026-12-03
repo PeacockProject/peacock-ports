@@ -163,7 +163,7 @@ class QueueRefTest(unittest.TestCase):
         return self.jobqueue.enqueue(
             kind="feather",
             flavor="",
-            channel="peacock",
+            channel="edge",
             arch="x86_64",
             target="zig",
             requested_by="test",

@@ -27,11 +27,6 @@ prepare() {
   sed -i 's|^KERNEL_IMAGE=.*|KERNEL_IMAGE="/boot/zImage"|' configs/oppo-a16.env
   sed -i 's|^KERNEL_CONFIG=.*|KERNEL_CONFIG="/boot/config"|' configs/oppo-a16.env
 
-  # The live signed repo is the `peacock` channel; the upstream default
-  # (`stable`) is not populated.
-  grep -q '^GENMIRROR_CHANNEL=' configs/oppo-a16.env || \
-    printf '\n# Live signed package channel (upstream default stable is empty).\nGENMIRROR_CHANNEL="peacock"\n' >> configs/oppo-a16.env
-
   # PRP smoke-tests the cross-built busybox by executing it, which needs
   # qemu-aarch64. The x86_64 image chroot does not carry qemu; the busybox
   # build dep is already a verified static aarch64 ELF, so fall back to a

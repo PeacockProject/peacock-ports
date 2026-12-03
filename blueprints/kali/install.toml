@@ -31,7 +31,7 @@ title  = "Kali base install"
 # path is pruned/rotated and would 404 within days (see tools/mirror-flavor-rootfs.sh).
 # The bytes — and therefore the sha256 — are identical to upstream's published checksum.
 #   upstream: https://images.linuxcontainers.org/images/kali/current/arm64/default/20260731_17%3A24/rootfs.tar.xz
-url    = "https://genmirror.peacockos.org/flavors/stable/aarch64/kali-base.tar.xz"
+url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/kali-base.tar.xz"
 sha256 = "a1600081310ffa1d995663c44a54ec2d01ac2852f1a0848f3790d380be4046b9"
 
 [[stage]]

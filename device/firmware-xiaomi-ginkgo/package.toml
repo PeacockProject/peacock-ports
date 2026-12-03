@@ -23,7 +23,7 @@ layout = "system"
 
 [build]
 type = "raw"
-source = "https://genmirror.peacockos.org/firmware/stable/aarch64/ginkgo-firmware.tar.gz"
+source = "https://genmirror.peacockos.org/firmware/edge/aarch64/ginkgo-firmware.tar.gz"
 checksum = "2dec2ce05ad0a2897c65a18a033e01bc1d5fbb1dec062f2f65efd15b6e971afa"
 build_deps = ["coreutils"]
 # Pure file staging: nothing is compiled or executed. Build in the host x86_64

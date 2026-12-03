@@ -26,7 +26,7 @@ title  = "Void Linux base install"
 # path is pruned/rotated and would 404 within days (see tools/mirror-flavor-rootfs.sh).
 # The bytes — and therefore the sha256 — are identical to upstream's published checksum.
 #   upstream: https://repo-default.voidlinux.org/live/20250202/void-aarch64-ROOTFS-20250202.tar.xz
-url    = "https://genmirror.peacockos.org/flavors/stable/aarch64/void-base.tar.xz"
+url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/void-base.tar.xz"
 sha256 = "01a30f17ae06d4d5b322cd579ca971bc479e02cc284ec1e5a4255bea6bac3ce6"
 
 [[stage]]

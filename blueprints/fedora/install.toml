@@ -32,7 +32,7 @@ title  = "Fedora base install"
 # path is pruned/rotated and would 404 within days (see tools/mirror-flavor-rootfs.sh).
 # The bytes — and therefore the sha256 — are identical to upstream's published checksum.
 #   upstream: https://images.linuxcontainers.org/images/fedora/43/arm64/default/20260730_22%3A03/rootfs.tar.xz
-url    = "https://genmirror.peacockos.org/flavors/stable/aarch64/fedora-base.tar.xz"
+url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/fedora-base.tar.xz"
 sha256 = "95b441be909c81099e421050f5cfc729bee08f1096ebf1f3f4a1117df3fbf7fa"
 
 [[stage]]

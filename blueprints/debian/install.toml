@@ -30,7 +30,7 @@ title  = "Debian base install"
 # path is pruned/rotated and would 404 within days (see tools/mirror-flavor-rootfs.sh).
 # The bytes — and therefore the sha256 — are identical to upstream's published checksum.
 #   upstream: https://images.linuxcontainers.org/images/debian/trixie/arm64/default/20260731_05%3A24/rootfs.tar.xz
-url    = "https://genmirror.peacockos.org/flavors/stable/aarch64/debian-base.tar.xz"
+url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/debian-base.tar.xz"
 sha256 = "746a2622f47ad2c5aa657c4789beb143b044d208b2f830c71f71821deb10cee1"
 
 [[stage]]

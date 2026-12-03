@@ -10,11 +10,6 @@
 prepare() {
   default_prepare
 
-  # The live signed repo is the `peacock` channel; the upstream default
-  # (`stable`) is not populated.
-  grep -q '^GENMIRROR_CHANNEL=' configs/xiaomi-daisy.env || \
-    printf '\n# Live signed package channel (upstream default stable is empty).\nGENMIRROR_CHANNEL="peacock"\n' >> configs/xiaomi-daisy.env
-
   # PRP smoke-tests the cross-built busybox by executing it, which needs
   # qemu-aarch64. The x86_64 image chroot does not carry qemu; the busybox
   # build dep is already a verified static aarch64 ELF, so fall back to a
