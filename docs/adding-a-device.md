@@ -308,8 +308,22 @@ image at `stage/usr/share/peacock/bootloaders/`. mk is a kernel-less Android
 boot image flashed into the recovery/boot slot; it stages the real kernel
 from fastboot or a known partition.
 
-**Qualcomm: `device/lk2nd-<soc>/`.** lk2nd images are SoC-wide: one image
-auto-detects the device at runtime via DT probing. A new device on an
+**Qualcomm (daisy/MSM8953): `device/minkernel-xiaomi-daisy/`.** MinKernel
+also supports Qualcomm through the same `type = "bootloader"` flow. The qcom
+stage0 tree is shared with SM6125, so the port passes both the SoC family and
+the device name:
+
+```sh
+make_target="bootimg-nokernel SOC=qcom DEVICE=daisy"
+image="out/bootimg/mk-daisy-boot.img"
+artifact="mk-daisy-boot.img"
+```
+
+mk is flashed to the boot partition; ABL loads it as the boot image and mk
+chainloads the kernel from the nested Peacock `peacock_boot` partition.
+
+**Qualcomm (other): `device/lk2nd-<soc>/`.** lk2nd images are SoC-wide: one
+image auto-detects the device at runtime via DT probing. A new device on an
 already-supported SoC usually needs no new bootloader port, only `soc` in
 `device.toml` and (if the device is not in lk2nd's DT bundle yet) a DTS entry
 in the lk2nd fork. The port pattern is:
@@ -434,7 +448,7 @@ kernel from fastboot or a known partition.
 device/
 ├── xiaomi-daisy/
 │   ├── device.toml         aarch64, soc=msm8953, xorg_force_vt1=true
-│   ├── package.toml        device-xiaomi-daisy: kernel + firmware + lk2nd
+│   ├── package.toml        device-xiaomi-daisy: kernel + firmware + mk
 │   ├── build.sh            daisy seat-init / SDDM / Xorg files
 │   └── status.toml         curated public status
 ├── linux-xiaomi-daisy/
@@ -442,9 +456,9 @@ device/
 │   ├── config              OS kernel config
 │   ├── config-prp          PRP-trimmed kernel config
 │   └── build.sh            DTS fixups, Image.gz + DTB, modules, pass 2
-├── lk2nd-msm8953/
-│   ├── package.toml        type="bootloader", lk2nd fork source
-│   └── build.sh            make lk2nd-msm8953
+├── minkernel-xiaomi-daisy/
+│   ├── package.toml        type="bootloader", MinKernel source
+│   └── build.sh            bootimg-nokernel SOC=qcom DEVICE=daisy
 ├── prp-xiaomi-daisy/
 │   ├── package.toml        PRP source; build_dep_packages includes
 │   │                       linux-xiaomi-daisy-prp + busybox
@@ -455,10 +469,11 @@ device/
     └── package.toml        GPU firmware
 ```
 
-The qcom boot story: flash `lk2nd-msm8953.img` to the boot partition (or the
-`lk2nd` partition on A/B split-boot layouts). lk2nd takes over from the stock
-primary bootloader, auto-detects daisy via DT, and chainloads the kernel from
-the nested Peacock `BOOT` partition or drops to its built-in fastboot.
+The qcom boot story: flash `mk-daisy-boot.img` to the boot partition. ABL
+loads mk as the boot image, and mk finds the nested Peacock `BOOT` partition,
+reads extlinux, and chainloads the kernel; its built-in fastboot stays
+available from the menu. `lk2nd-msm8953` remains available for other msm8953
+devices.
 
 `linux-xiaomi-daisy` is one port that produces two kernels: the full OS
 kernel (`config`, staged as `zImage`) and the PRP-trimmed recovery kernel

@@ -2,7 +2,7 @@
 # Schema + pipeline: see ../STATUS.md. Values: works | partial | broken | untested.
 # Build/flash geometry lives in device.toml, NOT here.
 #
-# Verified so far: bootloader (lk2nd), PRP recovery (SSH + touch), and boot through to
+# Verified so far: bootloader (MinKernel), PRP recovery (SSH + touch), and boot through to
 # the XFCE desktop with working touch. NOTHING else has been tested -> "untested".
 
 [device]
