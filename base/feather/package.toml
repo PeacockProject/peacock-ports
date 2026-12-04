@@ -1,7 +1,7 @@
 [package]
 name = "feather"
-version = "0.2.2"
-pkgrel = "4"
+version = "0.3.0"
+pkgrel = "1"
 description = "feather (ftr) — the Peacock package manager + on-device trust keyring, plus ftr-agent (the privileged L1 install broker) and peacock-install (its unprivileged L2 client). Built fully static against musl with the PeacockOS musl cross toolchain so PRP, the installer, and the base can sync/install/verify packages with no glibc. Lets Peacock build feather with feather."
 libc = "musl"
 
@@ -11,17 +11,12 @@ layout = "system"
 [build]
 use_qemu = false
 build_deps = ["make", "patch"]
-source = "https://github.com/PeacockProject/feather/archive/3356b2c35543d13501b017ea9d1dc9f11cd56abd.tar.gz"
-checksum = "828d80073762be36560b8d6d13dccf7fa321bf9ea9c84c1a6dbb4ddb121d6f8b"
+source = "https://github.com/PeacockProject/feather/archive/5b1014ce5d8be4222441d5487382b6877fcc1f25.tar.gz"
+checksum = "20260851f0653c1126efac636a09f76c9ba42a59fc0511e69e2b6d556ea23fc8"
 type = "raw"
-# Two fixes ride on the pinned upstream commit:
-#   db-exact-name.patch    resolve a DB package name by manifest, not by
-#                          directory prefix (linux-headers used to shadow
-#                          linux-headers-6.16.3).
-#   root-relative-db.patch record installed paths relative to the tree root
-#                          and teach `ftr remove --root` about staged trees,
-#                          so a rootfs DB survives relocation.
-patches = "db-exact-name.patch root-relative-db.patch"
+# 5b1014c includes the DB manifest-name lookup, root-relative file lists,
+# `ftr remove --root`, and the implemented `ftr flavor`; the two patches the
+# previous pin carried now live upstream.
 # libc = "musl" + c-toolchain resolves the native musl cross compiler from the
 # normal repository (musl-cross-<arch>). No zig and no distro toolchain.
 capabilities = ["c-toolchain"]
