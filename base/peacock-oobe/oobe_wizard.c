@@ -73,6 +73,11 @@ static struct {
     // background configure.toml fetch (NEVER block the LVGL thread on the network)
     pid_t fetch_pid;
     lv_timer_t *fetch_timer;
+    // fetch retry/backoff: a DHCP or mirror hiccup right after association must not strand the user
+    // on "couldn't reach setup" for the whole session.
+    int fetch_tries;
+    int fetch_retry_pending;
+    lv_timer_t *fetch_retry_timer;
     // Whether the configure blueprint was actually fetched+parsed. If it never loaded (offline,
     // fetch failed) the OOBE accomplished nothing real, so we exit non-zero → peacock-init does NOT
     // mark .done and re-runs the OOBE next boot instead of bricking into an unconfigured flavor.
@@ -91,20 +96,32 @@ static void render_page(void);
 static void start_fetch_if_needed(void);
 static void render_network(void);
 static void fetch_poll_cb(lv_timer_t *t);
+static void set_footer(bool show_back, const char *next_txt, bool footer_visible);
 
-/* "online" = any non-loopback interface is up with an IPv4 address. Cheap + local; covers
- * connect-on-boot, ethernet/RNDIS, and an in-OOBE wifi connect. */
+/* "online" = an IPv4 default route exists via a real network link. A bare "any interface has an
+ * IP" check is wrong on PeacockOS: the RNDIS debug gadget (usb0, 172.16.42.1) is up on every
+ * boot and looked like internet, so the one-shot blueprint fetch fired before Wi-Fi associated
+ * and never retried. Parse /proc/net/route: destination 00000000, RTF_UP|RTF_GATEWAY, and skip
+ * the usb* gadget / loopback. Covers connect-on-boot Wi-Fi and an in-OOBE connect. */
 static int net_is_online(void) {
-    struct ifaddrs *ifa, *p;
+    FILE *f = fopen("/proc/net/route", "r");
+    if(!f) return 0;
+    char line[256];
     int online = 0;
-    if(getifaddrs(&ifa) != 0) return 0;
-    for(p = ifa; p; p = p->ifa_next) {
-        if(!p->ifa_addr || p->ifa_addr->sa_family != AF_INET) continue;
-        if(p->ifa_flags & IFF_LOOPBACK) continue;
-        if(!(p->ifa_flags & IFF_UP)) continue;
+    if(!fgets(line, sizeof line, f)) { fclose(f); return 0; } /* header */
+    while(fgets(line, sizeof line, f)) {
+        char iface[64];
+        unsigned long dest, gw, flags;
+        if(sscanf(line, "%63s %lx %lx %lx", iface, &dest, &gw, &flags) != 4) continue;
+        (void)gw;
+        if(dest != 0) continue;                        /* not a default route */
+        if(!(flags & 0x1)) continue;                   /* RTF_UP */
+        if(!(flags & 0x2)) continue;                   /* RTF_GATEWAY */
+        if(strncmp(iface, "usb", 3) == 0) continue;    /* RNDIS debug gadget, not internet */
+        if(strncmp(iface, "lo", 2) == 0) continue;
         online = 1; break;
     }
-    freeifaddrs(ifa);
+    fclose(f);
     return online;
 }
 
@@ -112,6 +129,7 @@ static void wizard_close(void) {
     if(W.prog_timer) { lv_timer_del(W.prog_timer); W.prog_timer = NULL; }
     if(W.net_gate_timer) { lv_timer_del(W.net_gate_timer); W.net_gate_timer = NULL; }
     if(W.fetch_timer) { lv_timer_del(W.fetch_timer); W.fetch_timer = NULL; }
+    if(W.fetch_retry_timer) { lv_timer_del(W.fetch_retry_timer); W.fetch_retry_timer = NULL; }
     if(W.fetch_pid > 0) { int st; kill(W.fetch_pid, SIGTERM); waitpid(W.fetch_pid, &st, 0); W.fetch_pid = 0; }
     if(W.apply_fd >= 0) { close(W.apply_fd); W.apply_fd = -1; }
     if(W.apply_pid > 0) { int st; kill(W.apply_pid, SIGTERM); waitpid(W.apply_pid, &st, 0); W.apply_pid = 0; }
@@ -257,6 +275,10 @@ static void render_stage_fields(const bp_stage *st) {
 }
 /* Returns 0 to block advancing (validation failed). Passwords go to secrets, not the store. */
 static int capture_stage_fields(void) {
+    int changed = 0;
+    const bp_stage *cur_stage = NULL;
+    if(W.page >= FIRST_STAGE_PAGE && W.page < PAGE_CONFIRM())
+        cur_stage = W.ord[W.page - FIRST_STAGE_PAGE];
     for(int i = 0; i < W.n_bp_w; i++) {
         const bp_field *f = W.bp_f[i];
         char val[256] = "";
@@ -271,10 +293,16 @@ static int capture_stage_fields(void) {
             for(int s = 0; s < W.n_sec; s++) if(!strcmp(W.sec_k[s], f->key)) { found = s; break; }
             if(found < 0 && W.n_sec < 8) { found = W.n_sec++; snprintf(W.sec_k[found], sizeof W.sec_k[found], "%s", f->key); }
             if(found >= 0) snprintf(W.sec_v[found], sizeof W.sec_v[found], "%s", val);
+            changed = 1; /* passwords are never stored, so we cannot compare — re-run the stage */
         } else {
+            const char *old = bp_answers_get(W.ans, f->key);
+            if(!old || strcmp(old, val) != 0) changed = 1;
             bp_answers_set(W.ans, f->key, val);
         }
     }
+    /* If the user actually edited a stage after an earlier partial apply, mark it pending so the
+     * retry re-applies the new answer instead of skipping it as already done. */
+    if(changed && cur_stage && cur_stage->id) bp_set_stage_status(W.ans, cur_stage->id, "pending");
     return 1;
 }
 
@@ -309,13 +337,16 @@ static void net_gate_tick(lv_timer_t *t) {
     }
     int online = net_is_online() || prp_net_ui_connected();
     if(online) start_fetch_if_needed();
-    int fetch_done = (W.net_kicked_fetch && W.fetch_pid == 0);
+    int fetch_done = (W.net_kicked_fetch && W.fetch_pid == 0 && !W.fetch_retry_pending);
 
     const char *msg; const char *next_txt = "Continue"; int show_next = 1;
     if(W.bp_ready) {
         msg = "Connected. Your setup is ready.";
     } else if(!online) {
         msg = "Connect to Wi-Fi to download your setup.";
+        show_next = 0;
+    } else if(W.fetch_retry_pending) {
+        msg = "Couldn't reach setup — retrying…";
         show_next = 0;
     } else if(!fetch_done) {
         msg = "Connected — loading your setup…";
@@ -421,7 +452,11 @@ static void apply_finish(int ok) {
     if(W.prog_timer) { lv_timer_del(W.prog_timer); W.prog_timer = NULL; }
     if(ok) { W.page = PAGE_DONE(); render_page(); return; }
     wlog("");
-    wlog("Setup hit a snag. It will retry on the next boot.");
+    wlog("Setup hit a snag. Tap Retry to try again, or Back to change answers.");
+    if(W.title) lv_label_set_text(W.title, "Setup hit a snag");
+    /* Keep the progress page and expose Retry/Back; the completed stages are persisted, so a retry
+     * resumes at the stage that failed instead of redoing account/hostname/etc. */
+    set_footer(true, "Retry", true);
 }
 
 static void parse_apply_line(char *line) {
@@ -463,15 +498,31 @@ static void apply_poll(lv_timer_t *t) {
     }
 }
 
-static void start_real_apply(void) {
+static int start_real_apply(void) {
+    /* Never exec with a missing --base/--pubkey: fork/exec argv strings are pointers, and a NULL
+     * entry silently truncates the argument list (the applier then prints usage and exits 2). */
+    if(!W.bp_ready || !W.ans) { wlog("FAILED: setup blueprint not loaded"); return 0; }
+    if(!W.cfg.blueprint_local &&
+       (!W.cfg.blueprint_base_url || !W.cfg.blueprint_pubkey)) {
+        wlog("FAILED: no blueprint source configured");
+        return 0;
+    }
     bp_answers_save(W.ans, OOBE_ANSWERS);
-    int fds[2];
-    if(pipe(fds) != 0) { wlog("FAILED: pipe()"); return; }
+    signal(SIGPIPE, SIG_IGN); /* a child that dies early must not kill the wizard on the secret write */
+    int fds[2], sfds[2];
+    if(pipe(fds) != 0) { wlog("FAILED: pipe()"); return 0; }
+    if(pipe(sfds) != 0) { close(fds[0]); close(fds[1]); wlog("FAILED: secret pipe()"); return 0; }
     pid_t pid = fork();
-    if(pid < 0) { close(fds[0]); close(fds[1]); wlog("FAILED: fork()"); return; }
+    if(pid < 0) {
+        close(fds[0]); close(fds[1]); close(sfds[0]); close(sfds[1]);
+        wlog("FAILED: fork()"); return 0;
+    }
     if(pid == 0) {
         dup2(fds[1], 1); dup2(fds[1], 2);
         close(fds[0]); close(fds[1]);
+        /* Secrets arrive on fd 3 as key=value lines, never in argv. */
+        if(sfds[0] != 3) { if(dup2(sfds[0], 3) < 0) _exit(126); close(sfds[0]); }
+        close(sfds[1]);
         char *argv[48]; int ac = 0;
         argv[ac++] = "peacock-oobe"; argv[ac++] = "--apply";
         argv[ac++] = "--kind"; argv[ac++] = "oobe";
@@ -483,21 +534,30 @@ static void start_real_apply(void) {
             argv[ac++] = "--pubkey"; argv[ac++] = (char *)W.cfg.blueprint_pubkey;
         }
         argv[ac++] = "--answers"; argv[ac++] = OOBE_ANSWERS;
-        static char sbuf[8][200];
-        for(int i = 0; i < W.n_sec && ac < 44; i++) {
-            snprintf(sbuf[i], sizeof sbuf[i], "%s=%s", W.sec_k[i], W.sec_v[i]);
-            argv[ac++] = "--secret"; argv[ac++] = sbuf[i];
-        }
+        argv[ac++] = "--secret-fd"; argv[ac++] = "3";
         argv[ac] = NULL;
         execvp("peacock-oobe", argv);
         _exit(127);
     }
     close(fds[1]);
+    close(sfds[0]);
+    if(W.n_sec > 0) {
+        FILE *sf = fdopen(sfds[1], "w");
+        if(sf) {
+            for(int i = 0; i < W.n_sec; i++) fprintf(sf, "%s=%s\n", W.sec_k[i], W.sec_v[i]);
+            fclose(sf);
+        } else {
+            close(sfds[1]);
+        }
+    } else {
+        close(sfds[1]);
+    }
     (void)fcntl(fds[0], F_SETFL, O_NONBLOCK);
     W.apply_fd = fds[0];
     W.apply_pid = pid;
     W.ilen = 0;
     W.prog_timer = lv_timer_create(apply_poll, 150, NULL);
+    return 1;
 }
 
 static const char *k_mock[] = {
@@ -545,7 +605,7 @@ static void render_progress(void) {
     W.apply_pid = 0;
     if(peacock_oobe_present()) {
         wlog("Applying your setup…");
-        start_real_apply();
+        if(!start_real_apply()) { wizard_close(); exit(75); } /* nothing applied → retry next boot */
     } else {
         W.prog_timer = lv_timer_create(mock_timer_cb, 600, NULL);
     }
@@ -589,12 +649,20 @@ static int capture_page(void) {
 static void next_cb(lv_event_t *e) {
     (void)e;
     if(!capture_page()) return; /* validation failed — stay */
+    if(W.page == PAGE_PROGRESS()) {
+        /* Only reachable after apply_finish(0) exposed the Retry button. */
+        if(W.apply_fd < 0) render_page();
+        return;
+    }
     if(W.page == PAGE_NETWORK) {
-        /* Gate: advance only once the blueprint is loaded (online + fetched), or when online but
-         * the fetch failed (→ stages stay empty → exit 75 → retry next boot). Offline stays put. */
+        /* Gate: advance only once the blueprint is loaded. Never walk into empty stage pages: with
+         * no blueprint n_stages is 0, and the apply would launch without even a --base (the old
+         * bug exec'd a truncated argv → usage + exit 2 → "Setup hit a snag"). No blueprint means
+         * nothing real was configured, so exit 75 and let peacock-init retry next boot. */
         int online = net_is_online() || prp_net_ui_connected();
-        int fetch_done = (W.net_kicked_fetch && W.fetch_pid == 0);
+        int fetch_done = (W.net_kicked_fetch && W.fetch_pid == 0 && !W.fetch_retry_pending);
         if(!(W.bp_ready || (online && fetch_done))) return;
+        if(!W.bp_ready) { wizard_close(); exit(75); }
         W.page++; render_page(); return;
     }
     if(W.page == PAGE_CONFIRM()) { W.page = PAGE_PROGRESS(); render_page(); return; }
@@ -643,9 +711,37 @@ static void render_page(void) {
     style_btn(W.next, W.next_lbl, W.page == PAGE_CONFIRM());
 }
 
-/* Poll the background configure.toml fetch (started in prp_oobe_show). Loads the blueprint + stage
- * count when the child finishes; never blocks. Re-renders if still on the welcome so the page math
- * picks up the now-known stage count. */
+/* Poll the background configure.toml fetch (started in start_fetch_if_needed). Loads the blueprint
+ * + stage count when the child finishes; never blocks. Failed attempts are retried with backoff
+ * (5s, 10s, 15s) before the gate offers "Continue anyway". */
+static void fetch_spawn(void) {
+    if(!(W.cfg.blueprint_base_url && W.cfg.blueprint_pubkey)) return; /* nothing to fetch */
+    W.fetch_tries++;
+    W.fetch_pid = fork();
+    if(W.fetch_pid == 0) {
+        char url[700], err[256];
+        snprintf(url, sizeof url, "%s/configure.toml", W.cfg.blueprint_base_url);
+        _exit(bp_fetch_verify(url, W.cfg.blueprint_pubkey, "/tmp/oobe-configure.toml", err, sizeof err) == 0 ? 0 : 1);
+    }
+    if(W.fetch_pid < 0) { W.fetch_pid = 0; return; } /* gate retries below */
+    if(!W.fetch_timer) W.fetch_timer = lv_timer_create(fetch_poll_cb, 200, NULL);
+}
+
+#define OOBE_FETCH_MAX_TRIES 4
+static void fetch_retry_cb(lv_timer_t *t) {
+    lv_timer_del(t);
+    W.fetch_retry_timer = NULL;
+    W.fetch_retry_pending = 0;
+    fetch_spawn();
+}
+
+static void fetch_schedule_retry(void) {
+    if(W.fetch_tries >= OOBE_FETCH_MAX_TRIES) return; /* final failure: let the gate offer Continue */
+    W.fetch_retry_pending = 1;
+    if(W.fetch_retry_timer) lv_timer_del(W.fetch_retry_timer);
+    W.fetch_retry_timer = lv_timer_create(fetch_retry_cb, 5000 * W.fetch_tries, NULL);
+}
+
 static void fetch_poll_cb(lv_timer_t *t) {
     if(W.fetch_pid <= 0) { lv_timer_del(t); W.fetch_timer = NULL; return; }
     int st;
@@ -654,26 +750,27 @@ static void fetch_poll_cb(lv_timer_t *t) {
     if(WIFEXITED(st) && WEXITSTATUS(st) == 0) {
         char err[256];
         W.bp = bp_load("/tmp/oobe-configure.toml", err, sizeof err);
-        if(W.bp) { W.n_stages = (int)bp_phase_order(W.bp, BP_PHASE_OOBE, W.ord); W.bp_ready = 1; }
+        if(W.bp) {
+            W.n_stages = (int)bp_phase_order(W.bp, BP_PHASE_OOBE, W.ord);
+            W.bp_ready = 1;
+            if(W.page <= PAGE_NETWORK) render_page();
+            return;
+        }
     }
-    if(W.page == 0) render_page();
+    fetch_schedule_retry();
+    if(W.page <= PAGE_NETWORK) render_page();
 }
 
-/* Fork the configure.toml fetch+verify in a child (so the LVGL thread never blocks) and start the
- * poll timer. One-shot (guarded by net_kicked_fetch); called by the network gate once online. With
- * no base URL there's nothing to fetch — mark it kicked so the gate lets the user continue (→ the
- * OOBE exits non-zero and retries next boot rather than dead-ending). */
+/* Fork the configure.toml fetch+verify in a child (so the LVGL thread never blocks). With no base
+ * URL there's nothing to fetch — mark it kicked so the gate lets the user continue (→ the OOBE
+ * exits non-zero and retries next boot rather than dead-ending). */
 static void start_fetch_if_needed(void) {
     if(W.bp || W.bp_ready || W.net_kicked_fetch) return;
     W.net_kicked_fetch = 1;
     if(!(W.cfg.blueprint_base_url && W.cfg.blueprint_pubkey)) return;
-    W.fetch_pid = fork();
-    if(W.fetch_pid == 0) {
-        char url[700], err[256];
-        snprintf(url, sizeof url, "%s/configure.toml", W.cfg.blueprint_base_url);
-        _exit(bp_fetch_verify(url, W.cfg.blueprint_pubkey, "/tmp/oobe-configure.toml", err, sizeof err) == 0 ? 0 : 1);
-    }
-    if(W.fetch_pid > 0 && !W.fetch_timer) W.fetch_timer = lv_timer_create(fetch_poll_cb, 200, NULL);
+    W.fetch_tries = 0;
+    fetch_spawn();
+    if(W.fetch_pid == 0) fetch_schedule_retry();
 }
 
 void prp_oobe_show(const oobe_cfg_t *cfg) {
