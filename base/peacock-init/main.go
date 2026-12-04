@@ -676,6 +676,12 @@ func startFlavor(root, initPath string, useNS bool) (*exec.Cmd, error) {
 		// flavor-ready signal (/run/peacock/flavor-ready) would never reach the
 		// base, timing the flavor out.
 		script := "busybox mount --make-rslave / 2>/dev/null; " +
+			// A stale procfs/sysfs inherited from a manual chroot (or left by a
+			// crashed OOBE) would hide the fresh mounts the flavor init makes and
+			// feed it the base's PIDs. Detach them before carrying the rbind
+			// across pivot_root; /dev and /run are ours and stay.
+			"busybox umount -l " + root + "/proc 2>/dev/null; " +
+			"busybox umount -l " + root + "/sys 2>/dev/null; " +
 			"busybox mount --rbind " + root + " " + root + " 2>/dev/null; " +
 			"cd " + root + " && busybox mkdir -p oldroot && busybox pivot_root . oldroot || exit 71; " +
 			"cd / ; busybox umount -l /oldroot 2>/dev/null || umount -l /oldroot 2>/dev/null; " +
