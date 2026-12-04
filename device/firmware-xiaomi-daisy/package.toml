@@ -1,6 +1,7 @@
 [package]
 name = "firmware-xiaomi-daisy"
 version = "9ae200b57743"
+pkgrel = "2"
 description = "Firmware blobs for Xiaomi Mi A2 Lite (daisy)"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
@@ -11,6 +12,9 @@ layout = "system"
 source = "https://github.com/alikates/firmware-xiaomi-daisy/archive/9ae200b57743088f83a6f2b02a6b7ce4596a77d6.tar.gz"
 checksum = "05b8e1e198512f8768d4f024525daa01bdbe7fc3dcf265f612e95f160e19c334"
 type = "raw"
+# File-only port: stages blobs, never executes target code. Build on the
+# host-arch rootfs instead of pulling an aarch64 rootfs for qemu.
+use_qemu = false
 build_deps = ["coreutils"]
 # prepare() (default) extracts the firmware tarball (strip 1); package() stages
 # the daisy GPU zap blobs into $pkgdir.

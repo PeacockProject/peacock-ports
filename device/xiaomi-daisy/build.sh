@@ -11,9 +11,11 @@ package() {
       "$pkgdir/etc/sddm.conf.d" \
       "$pkgdir/etc/runlevels/boot" \
       "$pkgdir/etc/runlevels/default" \
+      "$pkgdir/etc/peacock/network" \
       "$pkgdir/usr/local/share/xsessions" \
       "$pkgdir/usr/local/share/wayland-sessions" \
-      "$pkgdir/usr/bin"
+      "$pkgdir/usr/bin" \
+      "$pkgdir/usr/lib/peacock"
 
   cat > "$pkgdir/usr/bin/peacock-daisy-seat-init" <<'EOF'
 #!/bin/sh
@@ -97,5 +99,103 @@ Section "InputClass"
     Driver "libinput"
     Option "CalibrationMatrix" "3.841 0 -0.0075 0 1.811 -0.0075 0 0 1"
 EndSection
+EOF
+
+  # --- Wi-Fi MAC policy -----------------------------------------------------
+  # daisy's wcn36xx has no DT local-mac-address; mac80211 leaves wlan0 at
+  # 00:00:00:00:00:00 and IFF_UP fails with EADDRNOTAVAIL. The real per-device
+  # address is vendor NV data in the persist partition. peacock-net invokes
+  # this hook before bringing the interface up; if persist is wiped, derive a
+  # stable locally-administered address from the eMMC CID.
+  #
+  # Every external tool goes through static busybox: the base deliberately has
+  # no dynamic loader at OOBE time, so util-linux mount/umount (dynamic) fail
+  # to exec and a bare `mount` silently degrades to the CID fallback MAC.
+  cat > "$pkgdir/usr/lib/peacock/wifi-mac" <<'WIFIMAC'
+#!/bin/sh
+set -u
+iface="${1:-wlan0}"
+
+# peacock-net already self-heals the applet links before calling this, but
+# keep the hook usable on its own.
+[ -x /usr/sbin/peacock-busybox-links ] && /usr/sbin/peacock-busybox-links 2>/dev/null || true
+
+cur=$(/usr/bin/busybox cat "/sys/class/net/$iface/address" 2>/dev/null || true)
+case "$cur" in
+	""|00:00:00:00:00:00) ;;
+	*) exit 0 ;;
+esac
+
+normalize_mac() {
+	mac=$(printf '%s' "${1:-}" | /usr/bin/busybox tr 'A-F' 'a-f' | /usr/bin/busybox tr -d '[:space:]')
+	case "$mac" in
+		??:??:??:??:??:??) hex=$(printf '%s' "$mac" | /usr/bin/busybox tr -d ':') ;;
+		??-??-??-??-??-??) hex=$(printf '%s' "$mac" | /usr/bin/busybox tr -d '-') ;;
+		????????????) hex="$mac" ;;
+		*) return 1 ;;
+	esac
+	[ ${#hex} -eq 12 ] || return 1
+	case "$hex" in
+		*[!0-9a-f]*) return 1 ;;
+		000000000000|ffffffffffff) return 1 ;;
+		[0-9a-f][13579bdf]*) return 1 ;;
+	esac
+	printf '%s' "$hex" | /usr/bin/busybox sed 's/../&:/g; s/:$//'
+}
+
+mac_from_file() {
+	[ -r "$1" ] || return 1
+	hex=$(/usr/bin/busybox xxd -p -s "${2:-0}" -l 6 "$1" 2>/dev/null | /usr/bin/busybox tr -d '\n')
+	[ ${#hex} -eq 12 ] || return 1
+	normalize_mac "$hex"
+}
+
+# daisy persist is a small ext4 partition; the A/B slots are p49/p50. Prefer
+# udev/by-name links when present, then the fixed slots.
+mnt=/run/peacock/persist
+/usr/bin/busybox mkdir -p "$mnt" 2>/dev/null || true
+dev=""
+for d in /dev/disk/by-partlabel/persist /dev/block/by-name/persist /dev/mmcblk0p49 /dev/mmcblk0p50; do
+	[ -b "$d" ] || continue
+	dev=$(/usr/bin/busybox readlink -f "$d" 2>/dev/null || printf '%s' "$d")
+	break
+done
+
+mac=""
+mounted=0
+if [ -n "$dev" ]; then
+	if /usr/bin/busybox mount -o ro "$dev" "$mnt" 2>/dev/null; then
+		mounted=1
+	else
+		mp=$(/usr/bin/busybox grep -m1 "^$dev " /proc/mounts 2>/dev/null | /usr/bin/busybox cut -d' ' -f2)
+		[ -n "$mp" ] && { mnt=$mp; mounted=1; }
+	fi
+fi
+if [ "$mounted" = 1 ]; then
+	for f in wlan_bt/wlan.mac wlan_mac.bin; do
+		mac=$(mac_from_file "$mnt/$f" 0 2>/dev/null || true)
+		[ -n "$mac" ] && break
+	done
+	[ "$mnt" = /run/peacock/persist ] && /usr/bin/busybox umount "$mnt" 2>/dev/null || true
+fi
+
+if [ -z "$mac" ]; then
+	seed=$(/usr/bin/busybox tr -d '\000' < /sys/block/mmcblk0/device/cid 2>/dev/null || true)
+	[ -n "$seed" ] || seed=$(/usr/bin/busybox cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
+	[ -n "$seed" ] || exit 0
+	hex=$(printf '%s' "$seed" | /usr/bin/busybox sha256sum 2>/dev/null | /usr/bin/busybox cut -c1-10)
+	[ ${#hex} -eq 10 ] || exit 0
+	mac="02:$(printf '%s' "$hex" | /usr/bin/busybox sed 's/../&:/g; s/:$//')"
+fi
+
+[ -n "$mac" ] && /usr/bin/busybox ip link set dev "$iface" address "$mac" 2>/dev/null || true
+exit 0
+WIFIMAC
+  chmod 0755 "$pkgdir/usr/lib/peacock/wifi-mac"
+
+  # Module order is load-bearing: wcnss_ctrl before wcn36xx, and the PIL last
+  # (loading it boots WCNSS; the cold-boot handshake needs wcnss_ctrl up).
+  cat > "$pkgdir/etc/peacock/network/wifi-modules" <<'EOF'
+qrtr qrtr_smd qmi_helpers qcom_common qcom_pil_info qcom_sysmon wcnss_ctrl cfg80211 libarc4 mac80211 wcn36xx qcom_wcnss_pil
 EOF
 }
