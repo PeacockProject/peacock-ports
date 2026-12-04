@@ -180,6 +180,25 @@ func TestActiveFlavor(t *testing.T) {
 	})
 }
 
+func TestPublishRuntimeFlavor(t *testing.T) {
+	save := runtimeFlavorFile
+	defer func() { runtimeFlavorFile = save }()
+	runtimeFlavorFile = filepath.Join(t.TempDir(), "run", "peacock", "active-flavor")
+
+	if err := publishRuntimeFlavor("arch"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(runtimeFlavorFile); err != nil || string(got) != "arch\n" {
+		t.Fatalf("runtime flavor = %q, err %v; want %q", got, err, "arch\n")
+	}
+	if err := publishRuntimeFlavor("void"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(runtimeFlavorFile); err != nil || string(got) != "void\n" {
+		t.Fatalf("runtime flavor overwrite = %q, err %v; want %q", got, err, "void\n")
+	}
+}
+
 func TestInstallFlavorClient(t *testing.T) {
 	save := flavorClientSrc
 	defer func() { flavorClientSrc = save }()

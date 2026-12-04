@@ -62,9 +62,10 @@ var (
 	// existing /run mountpoint, so the bind survives flavor boot. The flavor
 	// writes here when it reaches its default runlevel and the base watches
 	// for it.
-	readyFile        = "/run/peacock/flavor-ready"
-	activeFlavorFile = peacockConfigDir + "/active-flavor"
-	flavorsRoot      = "/flavors"
+	readyFile         = "/run/peacock/flavor-ready"
+	runtimeFlavorFile = "/run/peacock/active-flavor"
+	activeFlavorFile  = peacockConfigDir + "/active-flavor"
+	flavorsRoot       = "/flavors"
 
 	// ftr-agent is the privileged L1 package broker. It listens on a tmpfs
 	// socket under /run (already bind-mounted into the flavor) so it does not
@@ -175,6 +176,12 @@ func main() {
 	if !isDir(root) {
 		fatalf("active flavor %q has no rootfs at %s", flavor, root)
 	}
+	// /etc/peacock stays L1-only, but /run/peacock is bind-mounted into the
+	// guest. Publish the name there so tools inside the flavor (`ftr flavor`)
+	// do not need to infer it from the mount table.
+	if err := publishRuntimeFlavor(flavor); err != nil {
+		logf("warning: publish active flavor: %v", err)
+	}
 	useNS := namespacesSupported()
 	logf("active flavor: %s (%s); namespaces=%v", flavor, root, useNS)
 
@@ -241,7 +248,18 @@ func maybeRunOOBE(root string) {
 	cmd.Env = childEnv
 	cmd.Stdin = os.Stdin
 	cmd.Stdout, cmd.Stderr = kmsgW, kmsgW
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
+		logf("OOBE did not start: %v (entering flavor; will retry next boot)", err)
+		return
+	}
+	// Pick up double-forked helpers (pacman, curl, mkinitcpio, ...) while the
+	// OOBE runs. supervise() does not start until after flavor entry, so
+	// without this they sit as zombies for the whole install.
+	stopReaper := make(chan struct{})
+	go reapOrphansWhile(cmd.Process.Pid, stopReaper)
+	err := cmd.Wait()
+	close(stopReaper)
+	if err != nil {
 		logf("OOBE did not complete: %v (entering flavor; will retry next boot)", err)
 		return
 	}
@@ -447,6 +465,15 @@ func entryMode(useNS bool) string {
 	return "chroot"
 }
 
+// publishRuntimeFlavor writes the active flavor name under /run/peacock, which
+// is bind-mounted into the guest. The authority remains /etc/peacock.
+func publishRuntimeFlavor(flavor string) error {
+	if err := os.MkdirAll(filepath.Dir(runtimeFlavorFile), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(runtimeFlavorFile, []byte(flavor+"\n"), 0o644)
+}
+
 func activeFlavor() string {
 	if data, err := os.ReadFile(activeFlavorFile); err == nil {
 		if name := strings.TrimSpace(string(data)); name != "" {
@@ -469,11 +496,71 @@ func activeFlavor() string {
 	return ""
 }
 
+// reapOrphansWhile is PID 1's orphan reaper for long pre-flavor stages such as
+// the OOBE. The OOBE's own exit status must remain waitable for cmd.Wait, so
+// peek with WNOWAIT and stop as soon as that direct child changes state; reap
+// every other child (double-forked helpers reparented to PID 1).
+func reapOrphansWhile(keepPID int, stop <-chan struct{}) {
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		var ws syscall.WaitStatus
+		pid, err := syscall.Wait4(-1, &ws, syscall.WNOHANG|syscall.WNOWAIT, nil)
+		switch {
+		case err == syscall.EINTR:
+			continue
+		case err == syscall.ECHILD:
+			return
+		case err != nil:
+			time.Sleep(250 * time.Millisecond)
+			continue
+		}
+		if pid == 0 {
+			select {
+			case <-stop:
+				return
+			case <-time.After(250 * time.Millisecond):
+			}
+			continue
+		}
+		if pid == keepPID {
+			return // cmd.Wait owns this one
+		}
+		// The child has already changed state, so this cannot block.
+		_, _ = syscall.Wait4(pid, &ws, 0, nil)
+	}
+}
+
+// unmountStaleFlavorMounts detaches pseudo-filesystems left mounted under a
+// flavor root by an earlier manual chroot. A stale /proc bind is especially
+// dangerous: on the namespace path the flavor's init would inherit the base's
+// procfs, see the wrong PIDs, and can exit before it ever boots. MNT_DETACH
+// tears down submounts (/dev/pts, /dev/shm, ...) as well.
+func unmountStaleFlavorMounts(root string) error {
+	for _, rel := range []string{"proc", "sys", "dev/pts", "dev/shm", "dev", "run"} {
+		target := filepath.Join(root, rel)
+		if !isMountpoint(target) {
+			continue
+		}
+		if err := syscall.Unmount(target, syscall.MNT_DETACH); err != nil {
+			return fmt.Errorf("unmount stale %s: %w", target, err)
+		}
+		logf("unmounted stale flavor mount %s", target)
+	}
+	return nil
+}
+
 // stageFlavorRoot bind-mounts the base-owned trees plus /dev and /run into the
 // flavor root. /proc and /sys are bound only on the chroot path; the namespace
 // path mounts them fresh inside the namespace (a fresh /proc is REQUIRED there
 // so the flavor's init sees the namespace's PIDs).
 func stageFlavorRoot(root string, useNS bool) error {
+	if err := unmountStaleFlavorMounts(root); err != nil {
+		return err
+	}
 	bind := func(src, dst string) error {
 		if err := os.MkdirAll(dst, 0o755); err != nil {
 			return fmt.Errorf("mkdir %s: %w", dst, err)
