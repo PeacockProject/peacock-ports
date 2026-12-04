@@ -1,6 +1,6 @@
 [package]
 name = "feather"
-version = "0.3.0"
+version = "0.3.1"
 pkgrel = "1"
 description = "feather (ftr) — the Peacock package manager + on-device trust keyring, plus ftr-agent (the privileged L1 install broker) and peacock-install (its unprivileged L2 client). Built fully static against musl with the PeacockOS musl cross toolchain so PRP, the installer, and the base can sync/install/verify packages with no glibc. Lets Peacock build feather with feather."
 libc = "musl"
@@ -11,12 +11,12 @@ layout = "system"
 [build]
 use_qemu = false
 build_deps = ["make", "patch"]
-source = "https://github.com/PeacockProject/feather/archive/5b1014ce5d8be4222441d5487382b6877fcc1f25.tar.gz"
-checksum = "20260851f0653c1126efac636a09f76c9ba42a59fc0511e69e2b6d556ea23fc8"
+source = "https://github.com/PeacockProject/feather/archive/c8cd72bfa348f8efe871bbb53ac87cede040be50.tar.gz"
+checksum = "be7e90130c60e70ec036392ec3baa5432d6ee65b30a81a762ec5ba9f03fc39a8"
 type = "raw"
-# 5b1014c includes the DB manifest-name lookup, root-relative file lists,
-# `ftr remove --root`, and the implemented `ftr flavor`; the two patches the
-# previous pin carried now live upstream.
+# c8cd72b adds atomic file replacement (self-upgrade of a running ftr or
+# ftr-agent), manifest-based `ftr list` identities, and a VERSION-file build so
+# `ftr --version` tracks the package release.
 # libc = "musl" + c-toolchain resolves the native musl cross compiler from the
 # normal repository (musl-cross-<arch>). No zig and no distro toolchain.
 capabilities = ["c-toolchain"]
