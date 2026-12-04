@@ -1,6 +1,7 @@
 #!/bin/sh
 # peacock-netdbg — bring up USB RNDIS + a passwordless-root dropbear for headless debugging over
-# USB (ssh root@172.16.42.1). DEV ONLY: this is unauthenticated root over the USB gadget.
+# USB (ssh -p 2222 root@172.16.42.1). DEV ONLY: this is unauthenticated root over the USB gadget.
+# Dropbear listens on 2222, not 22, so an entered flavor's sshd can own the standard port.
 #
 # Device-agnostic: auto-detects the UDC and the gadget net interface, so it works on any device
 # whose kernel has USB gadget configfs (CONFIG_USB_CONFIGFS + USB_CONFIGFS_RNDIS). peacock-init
@@ -56,8 +57,8 @@ printf 'start 172.16.42.20\nend 172.16.42.100\ninterface %s\noption subnet 255.2
 $BB udhcpd -f /tmp/peacock-netdbg-udhcpd.conf >/dev/null 2>&1 &
 echo "udhcpd up"
 
-# Passwordless root so `ssh root@172.16.42.1` works non-interactively (dropbear -B).
+# Passwordless root so `ssh -p 2222 root@172.16.42.1` works non-interactively (dropbear -B).
 $BB sed -i 's#^root:[^:]*:#root::#' /etc/passwd 2>/dev/null
 if [ -f /etc/shadow ]; then $BB sed -i 's#^root:[^:]*:#root::#' /etc/shadow 2>/dev/null; else printf 'root::19000:0:99999:7:::\n' > /etc/shadow; fi
 [ -f /etc/dropbear/dropbear_rsa_host_key ] || { $BB mkdir -p /etc/dropbear; /usr/sbin/dropbearkey -t rsa -f /etc/dropbear/dropbear_rsa_host_key >/dev/null 2>&1; }
-/usr/sbin/dropbear -p 22 -B -r /etc/dropbear/dropbear_rsa_host_key && echo "dropbear up — ssh root@172.16.42.1"
+/usr/sbin/dropbear -p 2222 -B -r /etc/dropbear/dropbear_rsa_host_key && echo "dropbear up — ssh -p 2222 root@172.16.42.1"
