@@ -57,6 +57,15 @@ detect_iface() {
 	return 1
 }
 iface_up() { ip link set "$1" up 2>/dev/null || ifconfig "$1" up 2>/dev/null || true; }
+# Optional per-device MAC policy. Some boards (daisy's wcn36xx) have no DT
+# local-mac-address, so mac80211 leaves the interface at 00:00:00:00:00:00 and
+# IFF_UP fails with EADDRNOTAVAIL. A device package may ship
+# /usr/lib/peacock/wifi-mac <iface> to apply a real/stably-derived address
+# before the interface is brought up. Must be idempotent; never fatal.
+apply_device_mac() {
+	[ -x /usr/lib/peacock/wifi-mac ] || return 0
+	/usr/lib/peacock/wifi-mac "$1" >/dev/null 2>&1 || true
+}
 ipof() { ip -4 addr show "$1" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1; }
 dhcp() {
 	busybox udhcpc -i "$1" -s /usr/share/udhcpc/default.script -n -q -t 8 -T 2 >/dev/null 2>&1 \
@@ -65,7 +74,7 @@ dhcp() {
 # Ensure a wpa_supplicant control instance is up on $1, creating a minimal config (ctrl_interface +
 # update_config so wpa_cli can add/save networks) if none exists yet.
 ensure_wpa() {
-	iface="$1"; iface_up "$iface"
+	iface="$1"; apply_device_mac "$iface"; iface_up "$iface"
 	if ! wpa_cli -i "$iface" status >/dev/null 2>&1; then
 		mkdir -p "$WPA_CTRL" "$NETDIR"
 		if [ ! -f "$CONF" ]; then

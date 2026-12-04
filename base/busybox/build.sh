@@ -32,8 +32,14 @@ build() {
 
 package() {
   echo "Staging busybox -> /usr/bin/busybox ..."
-  mkdir -p "$pkgdir/usr/bin" "$pkgdir/usr/sbin"
+  mkdir -p "$pkgdir/usr/bin" "$pkgdir/usr/sbin" "$pkgdir/bin"
   install -m 0755 busybox "$pkgdir/usr/bin/busybox"
+
+  # /bin/sh must exist before any #!/bin/sh helper can run. The install-time
+  # helper (peacock-busybox-links) itself needs /bin/sh, so relying on it to
+  # create the shell is circular when busybox is installed late. Ship the
+  # symlink with the package so the base is bootable as soon as it lands.
+  ln -sf /usr/bin/busybox "$pkgdir/bin/sh"
 
   # peacock-busybox-links: create /usr/bin/<applet> -> busybox for every busybox
   # applet that has NO real binary yet. Must run AFTER the whole base is installed
