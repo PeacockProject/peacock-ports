@@ -9,6 +9,7 @@
 #include <string.h>
 #include <signal.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #include <ifaddrs.h>
 #include <netinet/in.h>
@@ -328,23 +329,82 @@ static void net_wifi_btn_cb(lv_event_t *e) {
     prp_net_ui_show(W.cfg.screen_w, W.cfg.screen_h, W.cfg.scale_pct, NULL);
 }
 
-/* Poll connectivity while on the network page: once online, kick the blueprint fetch; reflect the
- * state in the status line and gate the footer's Continue button (hidden until we can proceed). */
+/* Poll connectivity while on the network page: once online AND the clock is
+ * valid, kick the blueprint fetch; reflect the daemons' state in the status
+ * line and gate the footer's Continue button. peacock-net and peacock-ntp run
+ * asynchronously, so this page can open while Wi-Fi is still associating or
+ * NTP is still landing. */
+#define NETD_STATE "/run/peacock/netd.state"
+#define TIMED_STATE "/run/peacock/timed.state"
+
+/* TLS verification needs a real date. With no writable RTC the base starts at
+ * 1970 and peacock-ntp sets the clock; 2024-01-01 is a safe floor. */
+static int clock_is_valid(void) {
+    return time(NULL) >= (time_t)1704067200;
+}
+
+/* Read one key=value line from a daemon's atomically-replaced state file. */
+static int read_state_file(const char *path, const char *key, char *out, size_t cap) {
+    FILE *f = fopen(path, "r");
+    if(!f) return 0;
+    char line[256];
+    size_t klen = strlen(key);
+    int found = 0;
+    while(fgets(line, sizeof line, f)) {
+        if(strncmp(line, key, klen) != 0 || line[klen] != '=') continue;
+        char *v = line + klen + 1;
+        size_t n = strcspn(v, "\r\n");
+        if(n >= cap) n = cap - 1;
+        memcpy(out, v, n);
+        out[n] = '\0';
+        found = 1;
+        break;
+    }
+    fclose(f);
+    return found;
+}
+
+static int read_netd_state(const char *key, char *out, size_t cap) {
+    return read_state_file(NETD_STATE, key, out, cap);
+}
+
+/* Clock state moved to peacock-ntp's timed.state when NTP was split out of
+ * peacock-net. Bases from before the split reported time=synced inside
+ * netd.state, so fall back to that field when timed.state is absent. */
+static int read_time_state(char *out, size_t cap) {
+    if(read_state_file(TIMED_STATE, "state", out, cap)) return 1;
+    return read_netd_state("time", out, cap);
+}
+
 static void net_gate_tick(lv_timer_t *t) {
     (void)t;
     if(W.page != PAGE_NETWORK) {
         if(W.net_gate_timer) { lv_timer_del(W.net_gate_timer); W.net_gate_timer = NULL; }
         return;
     }
-    int online = net_is_online() || prp_net_ui_connected();
-    if(online) start_fetch_if_needed();
+    char phase[32] = "", tstate[32] = "";
+    int have_daemon = read_netd_state("phase", phase, sizeof phase);
+    read_time_state(tstate, sizeof tstate);
+    int daemon_online = have_daemon && strcmp(phase, "online") == 0;
+    int online = daemon_online || net_is_online() || prp_net_ui_connected();
+    int time_ok = clock_is_valid() || strcmp(tstate, "synced") == 0;
+    if(online && time_ok) start_fetch_if_needed();
     int fetch_done = (W.net_kicked_fetch && W.fetch_pid == 0 && !W.fetch_retry_pending);
 
     const char *msg; const char *next_txt = "Continue"; int show_next = 1;
     if(W.bp_ready) {
         msg = "Connected. Your setup is ready.";
     } else if(!online) {
-        msg = "Connect to Wi-Fi to download your setup.";
+        if(!strcmp(phase, "starting")) msg = "Starting the network…";
+        else if(!strcmp(phase, "connecting")) msg = "Connecting to saved Wi-Fi…";
+        else if(!strcmp(phase, "no-interface")) msg = "Wi-Fi hardware not found.";
+        else if(!strcmp(phase, "failed")) msg = "Couldn't connect — pick a network below.";
+        else msg = "Connect to Wi-Fi to download your setup.";
+        show_next = 0;
+    } else if(!time_ok) {
+        if(!strcmp(tstate, "failed")) msg = "Connected — clock sync failed, retrying…";
+        else if(!strcmp(tstate, "syncing")) msg = "Connected — setting the clock…";
+        else msg = "Connected — waiting for the clock…";
         show_next = 0;
     } else if(W.fetch_retry_pending) {
         msg = "Couldn't reach setup — retrying…";
@@ -353,8 +413,8 @@ static void net_gate_tick(lv_timer_t *t) {
         msg = "Connected — loading your setup…";
         show_next = 0;
     } else {
-        /* online, but the fetch failed (no blueprint / unreachable mirror). Let them through; the
-         * OOBE exits non-zero so peacock-init re-runs it next boot rather than bricking. */
+        /* online and clock-valid, but the fetch failed (no blueprint / unreachable mirror). Let
+         * them through; the OOBE exits non-zero so peacock-init re-runs it next boot. */
         msg = "Couldn't reach setup. Continue and it'll retry on the next boot.";
         next_txt = "Continue anyway";
     }

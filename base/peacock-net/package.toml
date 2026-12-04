@@ -1,12 +1,14 @@
-# peacock-net — base Wi-Fi bring-up. File-only port (ships /sbin/peacock-net, the udhcpc lease
-# script, and a vendored regulatory.db). Run by peacock-init before flavor entry, using the creds
-# PRP saved at install, so the flavor + first-boot OOBE have network. Depends on wpa_supplicant;
-# busybox (udhcpc) + the device kernel modules/firmware come from the base + device packages.
+# peacock-net — base Wi-Fi connection manager. File-only port (ships /sbin/peacock-net, the
+# udhcpc lease script, and a vendored regulatory.db). peacock-init starts `peacock-net daemon`
+# asynchronously so boot never blocks on association/DHCP; the daemon publishes its state under
+# /run/peacock for the first-boot OOBE, using the creds PRP saved at install. Clock sync lives in
+# peacock-ntp, which consumes this daemon's state. Depends on wpa_supplicant; busybox (udhcpc) +
+# the device kernel modules/firmware come from the base + device packages.
 
 [package]
 name = "peacock-net"
-version = "0.1.2"
-description = "PeacockOS base Wi-Fi bring-up: connect on boot from the credentials PRP saved at install, so the flavor (shared net namespace) and the first-boot OOBE have network."
+version = "0.2.1"
+description = "PeacockOS base Wi-Fi connection manager: connect asynchronously from the credentials PRP saved at install, publishing phase state for the first-boot OOBE; stop cleanly for a flavor's own network manager. Clock sync is handled separately by peacock-ntp."
 depends = ["wpa_supplicant"]
 
 [install]

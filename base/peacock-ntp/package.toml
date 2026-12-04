@@ -1,0 +1,21 @@
+# peacock-ntp — base clock daemon. NTP is the only time source: the PM8953
+# PMIC RTC is read-only at the SPMI level, so there is nothing to write back.
+# Runs asynchronously, waits for peacock-net to publish phase=online (or a real
+# IPv4 default route when peacock-net is not running), and publishes
+# /run/peacock/timed.state for the first-boot OOBE. Time and connectivity are
+# separate concerns, so this is its own package and declares the normal
+# dependency on peacock-net.
+
+[package]
+name = "peacock-ntp"
+version = "0.1.2"
+description = "PeacockOS base clock daemon: NTP-sync the clock asynchronously (the PMIC RTC is read-only), waiting for peacock-net to report online and publishing time state for the first-boot OOBE's TLS gate."
+depends = ["peacock-net"]
+
+[install]
+layout = "system"
+
+
+[build]
+source = ""
+use_qemu = false

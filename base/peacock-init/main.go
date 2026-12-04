@@ -6,12 +6,14 @@
 //
 //  1. mounts the base's own pseudo-filesystems (/proc /sys /dev /run) and makes
 //     the base mount tree private,
-//  2. reads the active flavor (/etc/peacock/active-flavor),
-//  3. bind-mounts the base-owned trees (/apps /compat /data) and /dev /run
+//  2. starts the async network/time daemon (Wi-Fi + NTP) and leaves it running
+//     in the background while the rest of boot proceeds,
+//  3. reads the active flavor (/etc/peacock/active-flavor),
+//  4. bind-mounts the base-owned trees (/apps /compat /data) and /dev /run
 //     into the flavor root under /flavors/<active>,
-//  4. enters the flavor in its OWN PID + mount namespace (the flavor's init
+//  5. enters the flavor in its OWN PID + mount namespace (the flavor's init
 //     becomes PID 1 of that namespace), and
-//  5. stays resident as PID 1: reaps orphans, watches for the flavor's
+//  6. stays resident as PID 1: reaps orphans, watches for the flavor's
 //     boot-ready signal vs a timeout, and on crash/timeout drops into the
 //     existing PRP recovery partition — never a hard reset.
 //
@@ -175,7 +177,8 @@ func main() {
 	migrateLegacyPeacockTree(legacyPeacockRoot, peacockConfigDir, peacockStateDir, peacockLogDir)
 
 	runDebugNet()    // optional USB RNDIS + ssh debug bring-up (only if peacock-netdbg is installed)
-	bringUpNetwork() // connect saved Wi-Fi before flavor entry (shared net namespace)
+	startNetDaemon() // async Wi-Fi; publishes netd.state under /run/peacock for the OOBE
+	startNTPDaemon() // async NTP clock sync; consumes netd.state, publishes timed.state
 
 	flavor := activeFlavor()
 	root := filepath.Join(flavorsRoot, flavor)
@@ -196,6 +199,17 @@ func main() {
 	}
 
 	maybeRunOOBE(flavor, root) // first boot: configure the freshly-installed flavor before entering it
+
+	// The base daemon owns wlan0 while it runs. A flavor that ships its own
+	// Wi-Fi manager must take the radio over, or the two will fight over
+	// wpa_supplicant/DHCP. Flavors without one (e.g. systemd-networkd and no
+	// Wi-Fi supplicant) keep using the base connection after entry. The clock
+	// daemon keeps running either way: it falls back to the route table when
+	// peacock-net is gone, so the flavor's manager still gets NTP.
+	if mgr := flavorWifiManager(root); mgr != "" {
+		logf("flavor ships %s; handing wlan0 over (stopping base network daemon)", mgr)
+		stopNetDaemon()
+	}
 
 	// The broker and its client are installed before flavor entry. The agent
 	// stays in the L1 mount namespace; the client is copied into the guest.
@@ -447,22 +461,130 @@ func installFlavorClient(root string) {
 	logf("peacock-install installed in flavor at %s", dst)
 }
 
-// bringUpNetwork runs /sbin/peacock-net (the peacock-net package) to connect Wi-Fi from the creds
-// PRP saved at install, BEFORE entering the flavor. The flavor shares our network namespace, so it
-// and its first-boot OOBE inherit the connection. No saved creds -> peacock-net is a no-op. Network
-// failure is non-fatal: boot continues offline and the OOBE can retry.
-func bringUpNetwork() {
-	const netConf = peacockConfigDir + "/network/wpa.conf"
-	if _, err := os.Stat(netConf); err != nil {
-		return // nothing was saved at install
+// netdBin is the base Wi-Fi daemon (peacock-net). A var so tests can point it
+// at a fake.
+var netdBin = "/sbin/peacock-net"
+
+// startNetDaemon launches `peacock-net daemon` in the background. The daemon
+// connects saved Wi-Fi asynchronously, publishing its state under /run/peacock;
+// peacock-init and the OOBE never wait on it. It is a direct child of PID 1,
+// which reaps it if it exits.
+func startNetDaemon() bool {
+	if _, err := os.Stat(netdBin); err != nil {
+		logf("peacock-net not installed; network stays unmanaged")
+		return false
 	}
-	logf("bringing up saved network")
-	cmd := exec.Command("/sbin/peacock-net")
+	cmd := exec.Command(netdBin, "daemon")
 	cmd.Env = childEnv
-	cmd.Stdout, cmd.Stderr = kmsgW, kmsgW
-	if err := cmd.Run(); err != nil {
-		logf("peacock-net failed: %v (continuing offline)", err)
+	out := io.Writer(os.Stderr)
+	if kmsgW != nil {
+		out = kmsgW
 	}
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Start(); err != nil {
+		logf("peacock-net daemon failed to start: %v", err)
+		return false
+	}
+	logf("peacock-net daemon started (pid %d)", cmd.Process.Pid)
+	return true
+}
+
+// stopNetDaemon asks the daemon to release wlan0 (terminate its supplicant and
+// flush the address) before a flavor's own Wi-Fi manager starts.
+func stopNetDaemon() {
+	if _, err := os.Stat(netdBin); err != nil {
+		return
+	}
+	cmd := exec.Command(netdBin, "stop")
+	cmd.Env = childEnv
+	out := io.Writer(os.Stderr)
+	if kmsgW != nil {
+		out = kmsgW
+	}
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Run(); err != nil {
+		logf("peacock-net stop: %v", err)
+	}
+}
+
+// ntpdBin is the base clock daemon (peacock-ntp). A var so tests can point it
+// at a fake.
+var ntpdBin = "/sbin/peacock-ntp"
+
+// startNTPDaemon launches `peacock-ntp daemon` in the background. The daemon
+// waits for peacock-net to report online (or a real non-USB default route when
+// peacock-net is not running), sets the clock via NTP, and publishes its state
+// under /run/peacock. Time is a separate concern from connectivity, so it is a
+// separate binary/package that depends on peacock-net. Like the net daemon it
+// is a direct child of PID 1, which reaps it if it exits.
+func startNTPDaemon() bool {
+	if _, err := os.Stat(ntpdBin); err != nil {
+		logf("peacock-ntp not installed; clock stays unmanaged")
+		return false
+	}
+	cmd := exec.Command(ntpdBin, "daemon")
+	cmd.Env = childEnv
+	out := io.Writer(os.Stderr)
+	if kmsgW != nil {
+		out = kmsgW
+	}
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Start(); err != nil {
+		logf("peacock-ntp daemon failed to start: %v", err)
+		return false
+	}
+	logf("peacock-ntp daemon started (pid %d)", cmd.Process.Pid)
+	return true
+}
+
+// stopNTPDaemon asks the clock daemon to stop and clear its state. Called before
+// recovery, which owns the clock itself; a flavor's Wi-Fi handoff keeps the
+// clock daemon running because it falls back to the route table.
+func stopNTPDaemon() {
+	if _, err := os.Stat(ntpdBin); err != nil {
+		return
+	}
+	cmd := exec.Command(ntpdBin, "stop")
+	cmd.Env = childEnv
+	out := io.Writer(os.Stderr)
+	if kmsgW != nil {
+		out = kmsgW
+	}
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Run(); err != nil {
+		logf("peacock-ntp stop: %v", err)
+	}
+}
+
+// flavorWifiManager reports the enabled Wi-Fi manager in the flavor root, if
+// any. Presence is detected from enabled units (systemd) or runlevel symlinks
+// (OpenRC), not from a binary merely being installed. systemd-networkd alone
+// is not a Wi-Fi manager: it only configures links it has a .network for, and
+// it cannot associate without a supplicant.
+func flavorWifiManager(root string) string {
+	systemdNames := []string{
+		"NetworkManager.service",
+		"iwd.service",
+		"wpa_supplicant.service",
+		"connman.service",
+	}
+	wantsDirs, _ := filepath.Glob(filepath.Join(root, "etc/systemd/system/*.wants"))
+	for _, dir := range wantsDirs {
+		for _, name := range systemdNames {
+			if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
+				return name
+			}
+		}
+	}
+	openrcNames := []string{"NetworkManager", "networkmanager", "iwd", "wpa_supplicant", "connman"}
+	for _, lvl := range []string{"boot", "default"} {
+		for _, name := range openrcNames {
+			if _, err := os.Lstat(filepath.Join(root, "etc/runlevels", lvl, name)); err == nil {
+				return name
+			}
+		}
+	}
+	return ""
 }
 
 // runDebugNet starts the optional USB RNDIS + dropbear debug helper when the (dev-only)
@@ -690,6 +812,7 @@ func flavorInitPath(root string) string {
 type flavorProfile struct {
 	initPath string // init binary inside the flavor (post-pivot path)
 	cgroupNS bool   // give the flavor its own cgroup namespace
+	systemd  bool   // systemd reads PID 1's argv (not /proc/cmdline) in a container
 	preExec  string // shell to run post-pivot before exec (API-filesystem mounts)
 }
 
@@ -706,7 +829,7 @@ type flavorProfile struct {
 func flavorInitProfile(root string) flavorProfile {
 	if isExec(filepath.Join(root, "usr/lib/systemd/systemd")) ||
 		isExec(filepath.Join(root, "lib/systemd/systemd")) {
-		return flavorProfile{initPath: "/sbin/init", cgroupNS: true, preExec: ""}
+		return flavorProfile{initPath: "/sbin/init", cgroupNS: true, systemd: true, preExec: ""}
 	}
 	pre := "mount -t proc proc /proc 2>/dev/null; mount -t sysfs sys /sys 2>/dev/null; "
 	for _, c := range []string{"/sbin/openrc-init", "/sbin/init", "/usr/bin/openrc-init"} {
@@ -717,18 +840,59 @@ func flavorInitProfile(root string) flavorProfile {
 	return flavorProfile{initPath: "/sbin/init", cgroupNS: false, preExec: pre}
 }
 
+// systemdUnitFromCmdline returns the unit requested with systemd.unit= on the
+// real kernel command line, or "" when there is none. Only characters valid in
+// a unit name are accepted: the value is spliced into a shell command when the
+// flavor is entered through pivot_root.
+func systemdUnitFromCmdline(cmdline string) string {
+	for _, field := range strings.Fields(cmdline) {
+		unit, ok := strings.CutPrefix(field, "systemd.unit=")
+		if !ok || unit == "" {
+			continue
+		}
+		for _, r := range unit {
+			switch {
+			case r >= 'a' && r <= 'z':
+			case r >= 'A' && r <= 'Z':
+			case r >= '0' && r <= '9':
+			case r == '-', r == '_', r == '.', r == '@', r == ':':
+			default:
+				return ""
+			}
+		}
+		return unit
+	}
+	return ""
+}
+
+// kernelSystemdUnit reads the unit from the base's /proc/cmdline. A flavor's
+// systemd runs in a container namespace, where systemd treats PID 1's argv as
+// its command line; without forwarding --unit= the staged boot target is
+// silently ignored and the flavor falls back to its default.target.
+func kernelSystemdUnit() string {
+	b, err := os.ReadFile("/proc/cmdline")
+	if err != nil {
+		return ""
+	}
+	return systemdUnitFromCmdline(string(b))
+}
+
 // startFlavor launches the flavor's own init. On the namespace path the child
 // is PID 1 of a fresh PID+mount namespace (CLONE_NEWPID|CLONE_NEWNS) chrooted
 // into the flavor; a tiny /bin/sh mounts a fresh /proc + /sys before exec'ing
 // the flavor init. On the chroot fallback it's just a chrooted child.
 func startFlavor(root, initPath string, useNS bool) (*exec.Cmd, error) {
 	env := childEnv
+	prof := flavorInitProfile(root)
+	unitArg := ""
+	if prof.systemd {
+		if unit := kernelSystemdUnit(); unit != "" {
+			unitArg = "--unit=" + unit
+			logf("forwarding %s to flavor systemd (container cmdline)", unitArg)
+		}
+	}
 	var cmd *exec.Cmd
 	if useNS {
-		// Pick the entry profile for THIS flavor's init system (initPath is the
-		// fallback for the non-namespace path).
-		prof := flavorInitProfile(root)
-
 		// Enter the flavor as PID 1 of a fresh namespace via pivot_root (NOT
 		// chroot): an init's own sandboxing needs / to be a REAL mount point.
 		// systemd in particular runs generators behind `mount --make-rslave /`,
@@ -746,6 +910,10 @@ func startFlavor(root, initPath string, useNS bool) (*exec.Cmd, error) {
 		// plain --bind would shadow them with the flavor's empty dirs, and the
 		// flavor-ready signal (/run/peacock/flavor-ready) would never reach the
 		// base, timing the flavor out.
+		initExec := prof.initPath
+		if unitArg != "" {
+			initExec += " " + unitArg
+		}
 		script := "busybox mount --make-rslave / 2>/dev/null; " +
 			// A stale procfs/sysfs inherited from a manual chroot (or left by a
 			// crashed OOBE) would hide the fresh mounts the flavor init makes and
@@ -758,7 +926,7 @@ func startFlavor(root, initPath string, useNS bool) (*exec.Cmd, error) {
 			"cd / ; busybox umount -l /oldroot 2>/dev/null || umount -l /oldroot 2>/dev/null; " +
 			"busybox rmdir /oldroot 2>/dev/null || rmdir /oldroot 2>/dev/null; " +
 			prof.preExec +
-			"exec " + prof.initPath
+			"exec " + initExec
 		cmd = exec.Command("/bin/sh", "-c", script)
 		cmd.SysProcAttr = &syscall.SysProcAttr{
 			Cloneflags: uintptr(clone),
@@ -766,7 +934,11 @@ func startFlavor(root, initPath string, useNS bool) (*exec.Cmd, error) {
 			Setsid:     true,
 		}
 	} else {
-		cmd = exec.Command(initPath)
+		args := []string(nil)
+		if unitArg != "" {
+			args = append(args, unitArg)
+		}
+		cmd = exec.Command(initPath, args...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Chroot: root}
 	}
 	cmd.Dir = "/"
@@ -870,6 +1042,11 @@ func enterRecovery(killPID int) {
 		_ = syscall.Kill(killPID, syscall.SIGKILL)
 		time.Sleep(time.Second)
 	}
+	// PRP recovery brings up its own Wi-Fi; release wlan0 first so its
+	// supplicant/DHCP do not fight the base daemon's. Stop the clock daemon
+	// too: recovery owns the network and the clock from here.
+	stopNTPDaemon()
+	stopNetDaemon()
 
 	dev := findPRPRootfs()
 	if dev == "" {

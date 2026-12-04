@@ -1,11 +1,11 @@
 [package]
 name = "peacock-runtime"
-version = "0.1.0"
-description = "PeacockOS base runtime: PID 1, busybox, ftr, net, OOBE."
+version = "0.1.1"
+description = "PeacockOS base runtime: PID 1, busybox, ftr, net, NTP, OOBE."
 libc = "glibc"
 depends = [
   "glibc", "peacock-init", "busybox", "util-linux", "feather",
-  "peacock-net", "peacock-oobe", "peacock-fb-logger",
+  "peacock-net", "peacock-ntp", "peacock-oobe", "peacock-fb-logger",
 ]
 
 [install]

@@ -281,6 +281,111 @@ func TestStartAgent(t *testing.T) {
 	})
 }
 
+func TestFlavorWifiManager(t *testing.T) {
+	t.Run("none", func(t *testing.T) {
+		if got := flavorWifiManager(t.TempDir()); got != "" {
+			t.Errorf("flavorWifiManager(empty) = %q, want \"\"", got)
+		}
+	})
+
+	t.Run("systemd enabled unit", func(t *testing.T) {
+		root := t.TempDir()
+		wants := filepath.Join(root, "etc/systemd/system/multi-user.target.wants")
+		if err := os.MkdirAll(wants, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("/usr/lib/systemd/system/NetworkManager.service",
+			filepath.Join(wants, "NetworkManager.service")); err != nil {
+			t.Fatal(err)
+		}
+		if got := flavorWifiManager(root); got != "NetworkManager.service" {
+			t.Errorf("flavorWifiManager = %q, want NetworkManager.service", got)
+		}
+	})
+
+	t.Run("systemd-networkd alone is not a wifi manager", func(t *testing.T) {
+		root := t.TempDir()
+		wants := filepath.Join(root, "etc/systemd/system/multi-user.target.wants")
+		if err := os.MkdirAll(wants, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("/usr/lib/systemd/system/systemd-networkd.service",
+			filepath.Join(wants, "systemd-networkd.service")); err != nil {
+			t.Fatal(err)
+		}
+		if got := flavorWifiManager(root); got != "" {
+			t.Errorf("flavorWifiManager(networkd only) = %q, want \"\"", got)
+		}
+	})
+
+	t.Run("openrc runlevel", func(t *testing.T) {
+		root := t.TempDir()
+		dir := filepath.Join(root, "etc/runlevels/default")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "iwd"), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got := flavorWifiManager(root); got != "iwd" {
+			t.Errorf("flavorWifiManager = %q, want iwd", got)
+		}
+	})
+}
+
+func TestStartNetDaemonMissing(t *testing.T) {
+	save := netdBin
+	defer func() { netdBin = save }()
+	netdBin = filepath.Join(t.TempDir(), "missing-peacock-net")
+	if startNetDaemon() {
+		t.Error("startNetDaemon(missing) = true, want false")
+	}
+}
+
+func TestStartNTPDaemonMissing(t *testing.T) {
+	save := ntpdBin
+	defer func() { ntpdBin = save }()
+	ntpdBin = filepath.Join(t.TempDir(), "missing-peacock-ntp")
+	if startNTPDaemon() {
+		t.Error("startNTPDaemon(missing) = true, want false")
+	}
+}
+
+func TestStartNTPDaemonRunsDaemon(t *testing.T) {
+	save := ntpdBin
+	defer func() { ntpdBin = save }()
+
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "args")
+	ntpdBin = filepath.Join(dir, "peacock-ntp")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" > " + argsFile + "\n"
+	if err := os.WriteFile(ntpdBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !startNTPDaemon() {
+		t.Fatal("startNTPDaemon() = false, want true")
+	}
+	var got string
+	for i := 0; i < 200; i++ {
+		data, err := os.ReadFile(argsFile)
+		if err == nil {
+			got = strings.TrimSpace(string(data))
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got != "daemon" {
+		t.Errorf("peacock-ntp invoked with %q, want %q", got, "daemon")
+	}
+}
+
+func TestStopNTPDaemonMissing(t *testing.T) {
+	save := ntpdBin
+	defer func() { ntpdBin = save }()
+	ntpdBin = filepath.Join(t.TempDir(), "missing-peacock-ntp")
+	stopNTPDaemon() // must be a silent no-op when the package is absent
+}
+
 func TestSuperviseRestartsAgent(t *testing.T) {
 	saveReady, saveBin, saveDir, saveDelay := readyFile, agentBin, agentSocketDir, agentRestartDelay
 	defer func() {
@@ -560,5 +665,28 @@ func TestMaybeRunOOBE(t *testing.T) {
 	maybeRunOOBE("fail", failRoot)
 	if _, err := os.Stat(oobeMarkerPath("fail")); !os.IsNotExist(err) {
 		t.Errorf("failed OOBE wrote a marker (err=%v)", err)
+	}
+}
+
+func TestSystemdUnitFromCmdline(t *testing.T) {
+	cases := []struct {
+		name    string
+		cmdline string
+		want    string
+	}{
+		{"present", "quiet systemd.unit=multi-user.target console=tty0", "multi-user.target"},
+		{"instance", "systemd.unit=getty@tty1.service", "getty@tty1.service"},
+		{"absent", "quiet console=tty0 rootwait ro", ""},
+		{"empty", "systemd.unit= console=tty0", ""},
+		{"initrd variant ignored", "rd.systemd.unit=rescue.target", ""},
+		{"shell metacharacters rejected", "systemd.unit=multi-user.target;reboot", ""},
+		{"space would split", "systemd.unit=multi-user.target extra", "multi-user.target"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := systemdUnitFromCmdline(tc.cmdline); got != tc.want {
+				t.Errorf("systemdUnitFromCmdline(%q) = %q, want %q", tc.cmdline, got, tc.want)
+			}
+		})
 	}
 }

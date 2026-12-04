@@ -1,7 +1,7 @@
 [package]
 name = "peacock-init"
-version = "0.2.8"
-description = "PeacockOS base supervisor / PID 1. Boots the base, enters the active flavor (plain chroot in phase 1, PID+mount namespaces later), starts and supervises the ftr-agent L1 package broker, and stays resident to supervise + recover. Installs /sbin/peacock-init and the /sbin/init symlink the initramfs hands off to."
+version = "0.3.1"
+description = "PeacockOS base supervisor / PID 1. Boots the base, starts the async Wi-Fi and NTP clock daemons, enters the active flavor (plain chroot in phase 1, PID+mount namespaces later), starts and supervises the ftr-agent L1 package broker, hands wlan0 to a flavor's own Wi-Fi manager when present (keeping the clock daemon), and stays resident to supervise + recover. Installs /sbin/peacock-init and the /sbin/init symlink the initramfs hands off to."
 
 [install]
 layout = "system"
