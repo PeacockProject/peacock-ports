@@ -440,3 +440,125 @@ func TestMigrateLegacyPeacockTreeNewPathWins(t *testing.T) {
 		t.Errorf("new active-flavor was overwritten: got %q, err %v", got, err)
 	}
 }
+
+func TestMigrateLegacyOOBEState(t *testing.T) {
+	saveRoot := oobeStateRoot
+	defer func() { oobeStateRoot = saveRoot }()
+
+	t.Run("marker and answers move to the active flavor", func(t *testing.T) {
+		oobeStateRoot = filepath.Join(t.TempDir(), "oobe")
+		writeTestFile(t, filepath.Join(oobeStateRoot, ".done"), "done\n")
+		writeTestFile(t, filepath.Join(oobeStateRoot, "answers.toml"), "[answers]\nuser = \"old\"\n")
+
+		migrateLegacyOOBEState("arch")
+
+		if got, err := os.ReadFile(oobeMarkerPath("arch")); err != nil || string(got) != "done\n" {
+			t.Errorf("per-flavor marker = %q, err %v", got, err)
+		}
+		if got, err := os.ReadFile(oobeAnswersPath("arch")); err != nil || !strings.Contains(string(got), `user = "old"`) {
+			t.Errorf("per-flavor answers = %q, err %v", got, err)
+		}
+		if _, err := os.Stat(filepath.Join(oobeStateRoot, ".done")); !os.IsNotExist(err) {
+			t.Errorf("legacy marker still exists (err=%v)", err)
+		}
+		if _, err := os.Stat(filepath.Join(oobeStateRoot, "answers.toml")); !os.IsNotExist(err) {
+			t.Errorf("legacy answers still exist (err=%v)", err)
+		}
+	})
+
+	t.Run("idempotent and never overwrites per-flavor state", func(t *testing.T) {
+		oobeStateRoot = filepath.Join(t.TempDir(), "oobe")
+		writeTestFile(t, oobeMarkerPath("arch"), "done\n")
+		writeTestFile(t, oobeAnswersPath("arch"), "[answers]\nuser = \"new\"\n")
+		writeTestFile(t, filepath.Join(oobeStateRoot, ".done"), "done\n")
+		writeTestFile(t, filepath.Join(oobeStateRoot, "answers.toml"), "[answers]\nuser = \"legacy\"\n")
+
+		migrateLegacyOOBEState("arch")
+
+		if got, err := os.ReadFile(oobeAnswersPath("arch")); err != nil || !strings.Contains(string(got), `user = "new"`) {
+			t.Errorf("per-flavor answers were overwritten: %q, err %v", got, err)
+		}
+		if _, err := os.Stat(filepath.Join(oobeStateRoot, ".done")); !os.IsNotExist(err) {
+			t.Errorf("legacy marker survived migration (err=%v)", err)
+		}
+	})
+
+	t.Run("no legacy state is a no-op", func(t *testing.T) {
+		oobeStateRoot = filepath.Join(t.TempDir(), "oobe")
+		migrateLegacyOOBEState("arch")
+		if _, err := os.Stat(oobeStateDir("arch")); !os.IsNotExist(err) {
+			t.Errorf("migration created state for a clean install (err=%v)", err)
+		}
+	})
+}
+
+func TestMaybeRunOOBE(t *testing.T) {
+	saveBin, saveRoot := oobeBin, oobeStateRoot
+	defer func() { oobeBin, oobeStateRoot = saveBin, saveRoot }()
+
+	tmp := t.TempDir()
+	oobeStateRoot = filepath.Join(tmp, "oobe")
+	root := filepath.Join(tmp, "flavors", "arch")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	argsPath := filepath.Join(tmp, "args")
+	oobeBin = filepath.Join(tmp, "fake-oobe")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsPath + "\nexit 0\n"
+	if err := os.WriteFile(oobeBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	maybeRunOOBE("arch", root)
+
+	if _, err := os.Stat(oobeMarkerPath("arch")); err != nil {
+		t.Fatalf("OOBE marker not written: %v", err)
+	}
+	args, err := os.ReadFile(argsPath)
+	if err != nil {
+		t.Fatalf("fake OOBE did not run: %v", err)
+	}
+	if !strings.Contains(string(args), "--answers\n"+oobeAnswersPath("arch")+"\n") {
+		t.Errorf("OOBE args = %q, want --answers %s", args, oobeAnswersPath("arch"))
+	}
+	if !strings.Contains(string(args), "--root\n"+root+"\n") {
+		t.Errorf("OOBE args = %q, want --root %s", args, root)
+	}
+
+	// A configured flavor must not run the OOBE again.
+	if err := os.Remove(argsPath); err != nil {
+		t.Fatal(err)
+	}
+	maybeRunOOBE("arch", root)
+	if _, err := os.Stat(argsPath); !os.IsNotExist(err) {
+		t.Errorf("OOBE ran again for an already-configured flavor (err=%v)", err)
+	}
+
+	// A legacy global marker is authoritative for the active flavor and is
+	// consumed without re-running the OOBE.
+	writeTestFile(t, filepath.Join(oobeStateRoot, ".done"), "done\n")
+	broken := filepath.Join(tmp, "flavors", "broken")
+	if err := os.MkdirAll(broken, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	maybeRunOOBE("broken", broken)
+	if _, err := os.Stat(oobeMarkerPath("broken")); err != nil {
+		t.Errorf("legacy marker was not migrated: %v", err)
+	}
+	if _, err := os.Stat(argsPath); !os.IsNotExist(err) {
+		t.Errorf("OOBE ran despite a legacy marker (err=%v)", err)
+	}
+
+	// A failed OOBE leaves no marker, so the next boot retries.
+	failRoot := filepath.Join(tmp, "flavors", "fail")
+	if err := os.MkdirAll(failRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oobeBin, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	maybeRunOOBE("fail", failRoot)
+	if _, err := os.Stat(oobeMarkerPath("fail")); !os.IsNotExist(err) {
+		t.Errorf("failed OOBE wrote a marker (err=%v)", err)
+	}
+}

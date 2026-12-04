@@ -61,7 +61,7 @@ static char *read_trim(const char *path) {
     return buf[0] ? buf : NULL;
 }
 
-int oobe_run_ui(const char *root, int scale, const char *fbdev) {
+int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answers_file) {
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
     // DEBUG: bring up USB RNDIS + ssh on the live system (if the helper is present) so we can
@@ -174,6 +174,7 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev) {
     cfg.blueprint_base_url = bp_base[0] ? bp_base : NULL;
     cfg.blueprint_pubkey = "/etc/feather/genmirror.pub";
     cfg.blueprint_local = NULL;
+    cfg.answers_file = answers_file;
     prp_oobe_show(&cfg);
 
     while(!g_stop) {

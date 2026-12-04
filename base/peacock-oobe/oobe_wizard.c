@@ -28,7 +28,8 @@ LV_FONT_DECLARE(pk_serif_44);
 LV_FONT_DECLARE(pk_mono_16);
 LV_FONT_DECLARE(pk_mono_20);
 
-/* Persistent OOBE state, created by peacock-init before the wizard runs. */
+/* Legacy global OOBE state. peacock-init now passes a per-flavor path via
+ * cfg.answers_file; this default remains for direct/simulator invocations. */
 #define OOBE_STATE_DIR "/var/lib/peacock/oobe"
 #define OOBE_ANSWERS   OOBE_STATE_DIR "/answers.toml"
 
@@ -498,6 +499,10 @@ static void apply_poll(lv_timer_t *t) {
     }
 }
 
+static const char *answers_path(void) {
+    return (W.cfg.answers_file && W.cfg.answers_file[0]) ? W.cfg.answers_file : OOBE_ANSWERS;
+}
+
 static int start_real_apply(void) {
     /* Never exec with a missing --base/--pubkey: fork/exec argv strings are pointers, and a NULL
      * entry silently truncates the argument list (the applier then prints usage and exits 2). */
@@ -507,7 +512,7 @@ static int start_real_apply(void) {
         wlog("FAILED: no blueprint source configured");
         return 0;
     }
-    bp_answers_save(W.ans, OOBE_ANSWERS);
+    bp_answers_save(W.ans, answers_path());
     signal(SIGPIPE, SIG_IGN); /* a child that dies early must not kill the wizard on the secret write */
     int fds[2], sfds[2];
     if(pipe(fds) != 0) { wlog("FAILED: pipe()"); return 0; }
@@ -533,7 +538,7 @@ static int start_real_apply(void) {
             argv[ac++] = "--base"; argv[ac++] = (char *)W.cfg.blueprint_base_url;
             argv[ac++] = "--pubkey"; argv[ac++] = (char *)W.cfg.blueprint_pubkey;
         }
-        argv[ac++] = "--answers"; argv[ac++] = OOBE_ANSWERS;
+        argv[ac++] = "--answers"; argv[ac++] = (char *)answers_path();
         argv[ac++] = "--secret-fd"; argv[ac++] = "3";
         argv[ac] = NULL;
         execvp("peacock-oobe", argv);
@@ -788,7 +793,7 @@ void prp_oobe_show(const oobe_cfg_t *cfg) {
         W.bp = bp_load(localbuf, err, sizeof err);
     }
     /* Reload persisted answers so a resumed OOBE keeps its stage status. */
-    W.ans = bp_answers_load(OOBE_ANSWERS);
+    W.ans = bp_answers_load(answers_path());
     W.n_stages = W.bp ? (int)bp_phase_order(W.bp, BP_PHASE_OOBE, W.ord) : 0;
     W.bp_ready = (W.bp != NULL); /* local copy is ready now; remote is set by fetch_poll_cb */
 

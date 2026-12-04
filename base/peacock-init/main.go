@@ -67,6 +67,12 @@ var (
 	activeFlavorFile  = peacockConfigDir + "/active-flavor"
 	flavorsRoot       = "/flavors"
 
+	// oobeStateRoot holds per-flavor first-boot state. The old layout was
+	// global (/var/lib/peacock/oobe/.done + answers.toml); migrateLegacyOOBEState
+	// moves it to <root>/<flavor>/ once, for the flavor that was active when the
+	// base was upgraded.
+	oobeStateRoot = peacockStateDir + "/oobe"
+
 	// ftr-agent is the privileged L1 package broker. It listens on a tmpfs
 	// socket under /run (already bind-mounted into the flavor) so it does not
 	// depend on a base-owned overlay tree. systemd, OpenRC, and Void's runit
@@ -189,7 +195,7 @@ func main() {
 		fatalf("staging flavor root: %v", err)
 	}
 
-	maybeRunOOBE(root) // first boot: configure the freshly-installed flavor before entering it
+	maybeRunOOBE(flavor, root) // first boot: configure the freshly-installed flavor before entering it
 
 	// The broker and its client are installed before flavor entry. The agent
 	// stays in the L1 mount namespace; the client is copied into the guest.
@@ -221,30 +227,95 @@ func main() {
 	haltLoud("recovery returned")
 }
 
-// oobeBin / oobeMarker: the first-boot setup binary and the "already configured" marker.
-const oobeBin = "/sbin/peacock-oobe"
-const oobeMarker = peacockStateDir + "/oobe/.done"
+// oobeBin is the first-boot setup binary. It is a var so tests can point it at
+// a fake; production always uses the base's /sbin/peacock-oobe.
+var oobeBin = "/sbin/peacock-oobe"
 
-// maybeRunOOBE runs the first-boot OOBE once, BEFORE the flavor's own init starts — it configures
-// the freshly-installed flavor (account, hostname, desktop, timezone, …) by applying the flavor's
-// signed configure blueprint via chroot into `root`. Skipped once oobeMarker exists. Non-fatal: a
-// failed/aborted OOBE leaves no marker, so it re-runs next boot (resuming via the blueprint
-// stage_status), and we enter the flavor regardless. The flavor-ready watchdog only starts after
-// flavor entry, so however long the OOBE (and its DE download) takes, it never trips the timeout.
-func maybeRunOOBE(root string) {
-	if _, err := os.Stat(oobeMarker); err == nil {
+// oobeStateDir returns the per-flavor state directory. Each flavor gets its own
+// answers.toml + .done, so adding a second flavor gives it its own first-boot
+// setup instead of inheriting the first flavor's "already configured" marker.
+func oobeStateDir(flavor string) string {
+	return filepath.Join(oobeStateRoot, flavor)
+}
+
+func oobeMarkerPath(flavor string) string {
+	return filepath.Join(oobeStateDir(flavor), ".done")
+}
+
+func oobeAnswersPath(flavor string) string {
+	return filepath.Join(oobeStateDir(flavor), "answers.toml")
+}
+
+// migrateLegacyOOBEState moves the pre-per-flavor global marker/answers to the
+// flavor that is active now. Before this change there was only one global
+// marker, so it unambiguously belongs to the flavor that was installed first.
+// The legacy marker is consumed even when the per-flavor marker already exists,
+// so it can never be attributed to a different flavor on a later boot.
+func migrateLegacyOOBEState(flavor string) {
+	legacyMarker := filepath.Join(oobeStateRoot, ".done")
+	legacyAnswers := filepath.Join(oobeStateRoot, "answers.toml")
+	_, markerErr := os.Lstat(legacyMarker)
+	_, answersErr := os.Lstat(legacyAnswers)
+	if markerErr != nil && answersErr != nil {
+		return
+	}
+	dir := oobeStateDir(flavor)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		logf("OOBE state: mkdir %s: %v", dir, err)
+		return
+	}
+	if markerErr == nil {
+		marker := oobeMarkerPath(flavor)
+		if _, err := os.Lstat(marker); os.IsNotExist(err) {
+			if err := os.WriteFile(marker, []byte("done\n"), 0o644); err != nil {
+				logf("OOBE state: migrate marker: %v", err)
+			}
+		}
+		if err := os.Remove(legacyMarker); err != nil && !os.IsNotExist(err) {
+			logf("OOBE state: remove legacy marker: %v", err)
+		}
+		logf("migrated legacy OOBE marker to flavor %q", flavor)
+	}
+	if answersErr == nil {
+		dst := oobeAnswersPath(flavor)
+		if _, err := os.Lstat(dst); os.IsNotExist(err) {
+			if err := os.Rename(legacyAnswers, dst); err != nil {
+				logf("OOBE state: migrate answers: %v", err)
+			}
+		} else if err := os.Remove(legacyAnswers); err != nil && !os.IsNotExist(err) {
+			logf("OOBE state: remove legacy answers: %v", err)
+		}
+	}
+}
+
+// maybeRunOOBE runs the first-boot OOBE once per flavor, BEFORE the flavor's
+// own init starts — it configures the freshly-installed flavor (account,
+// hostname, desktop, timezone, …) by applying the flavor's signed configure
+// blueprint via chroot into `root`. Skipped once the per-flavor marker exists.
+// Non-fatal: a failed/aborted OOBE leaves no marker, so it re-runs next boot
+// (resuming via the blueprint stage_status), and we enter the flavor
+// regardless. The flavor-ready watchdog only starts after flavor entry, so
+// however long the OOBE (and its DE download) takes, it never trips the timeout.
+func maybeRunOOBE(flavor, root string) {
+	migrateLegacyOOBEState(flavor)
+	marker := oobeMarkerPath(flavor)
+	if _, err := os.Stat(marker); err == nil {
 		return // already configured
 	}
 	if _, err := os.Stat(oobeBin); err != nil {
 		return // no OOBE installed (older base) — boot straight in
 	}
-	// The wizard persists answers and its marker under /var/lib/peacock/oobe;
-	// the touch debug log lives under /var/log/peacock. Create both before
+	// The wizard persists answers and its marker under the per-flavor state
+	// dir; the touch debug log lives under /var/log/peacock. Create both before
 	// exec so a first boot with no prior state can write them.
-	_ = os.MkdirAll(filepath.Dir(oobeMarker), 0o755)
+	if err := os.MkdirAll(oobeStateDir(flavor), 0o755); err != nil {
+		logf("OOBE state: mkdir %s: %v (entering flavor; will retry next boot)", oobeStateDir(flavor), err)
+		return
+	}
 	_ = os.MkdirAll(peacockLogDir, 0o755)
-	logf("first boot — running OOBE (%s)", oobeBin)
-	cmd := exec.Command(oobeBin, "--root", root)
+	answers := oobeAnswersPath(flavor)
+	logf("first boot for flavor %q — running OOBE (%s)", flavor, oobeBin)
+	cmd := exec.Command(oobeBin, "--root", root, "--answers", answers)
 	cmd.Env = childEnv
 	cmd.Stdin = os.Stdin
 	cmd.Stdout, cmd.Stderr = kmsgW, kmsgW
@@ -263,9 +334,9 @@ func maybeRunOOBE(root string) {
 		logf("OOBE did not complete: %v (entering flavor; will retry next boot)", err)
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(oobeMarker), 0o755)
-	_ = os.WriteFile(oobeMarker, []byte("done\n"), 0o644)
-	logf("OOBE complete")
+	_ = os.MkdirAll(filepath.Dir(marker), 0o755)
+	_ = os.WriteFile(marker, []byte("done\n"), 0o644)
+	logf("OOBE complete for flavor %q", flavor)
 }
 
 // migrateLegacyPeacockTree moves state left by images built before the

@@ -43,19 +43,10 @@ package() {
   # /var/run -> /run: peacock-net puts the wpa_supplicant control socket here.
   ln -sf /run "$pkgdir/var/run"
 
-  # Minimal account database. The base is the most fundamental layer and MUST have at least a root
-  # user, or anything that calls getpwnam (dropbear/sshd, login, su, the OOBE's run_in_target) has
-  # no accounts to resolve and fails. root is LOCKED by default ("!" in shadow); the dev-only
-  # peacock-netdbg helper blanks it for headless ssh. The flavor has its own full passwd at
-  # /flavors/<name>; this is just the base's own thin account DB.
-  printf 'root:x:0:0:root:/root:/bin/sh\n' > "$pkgdir/etc/passwd"
-  printf 'root:!:19000:0:99999:7:::\n'     > "$pkgdir/etc/shadow"
-  # peacock-admin (gid 5000) gates the ftr-agent socket (root:peacock-admin,
-  # 0660). The flavor account blueprints create the same group/gid, so an L2
-  # user in peacock-admin can connect to the broker. Keep this in sync with
-  # AGENT_ADMIN_GID in feather/src/agent.c.
-  printf 'root:x:0:\npeacock-admin:x:5000:\n' > "$pkgdir/etc/group"
-  # NOTE: leave these world-readable (0644). A 0600 shadow can't be read by the feather packager
-  # (a different uid -> "permission denied"), same trap as /root above. Safe here: the base shadow
-  # holds only a locked root with no password hash, so there's nothing sensitive to leak.
+  # The minimal account database lives in hooks/post-install.sh, not in the
+  # package files. Shipping /etc/passwd, /etc/shadow, and /etc/group as files
+  # meant every peacock-init upgrade overwrote the live base's account DB and
+  # re-locked root — which broke headless SSH after peacock-netdbg had blanked
+  # it. The hook creates only missing files/entries and never rewrites an
+  # existing account.
 }

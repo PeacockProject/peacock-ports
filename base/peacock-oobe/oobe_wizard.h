@@ -20,6 +20,7 @@ typedef struct {
     const char *blueprint_base_url; // e.g. <genmirror>/blueprints/stable/arch
     const char *blueprint_pubkey;   // /etc/feather/genmirror.pub
     const char *blueprint_local;    // local dir holding configure.toml (sim / offline)
+    const char *answers_file;       // per-flavor answers store (NULL = legacy global path)
 } oobe_cfg_t;
 
 // Build + run the OOBE as a full-screen overlay on the active screen.

@@ -26,7 +26,7 @@
 #define WORKDIR "/tmp/peacock-oobe-bp"
 
 /* fbdev UI entry (oobe_uimain.c) — runs the first-boot wizard when invoked without --apply. */
-int oobe_run_ui(const char *root, int scale, const char *fbdev);
+int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answers_file);
 
 static void usage(void) {
 	fprintf(stderr,
@@ -140,7 +140,9 @@ int main(int argc, char **argv) {
 		}
 	}
 
-	if (!apply) return oobe_run_ui(root, ui_scale, ui_fbdev); /* no --apply: first-boot fbdev UI */
+	/* no --apply: first-boot fbdev UI. peacock-init passes the per-flavor
+	 * answers path so a newly added flavor gets its own wizard state. */
+	if (!apply) return oobe_run_ui(root, ui_scale, ui_fbdev, answers_file);
 
 	/* The fbdev wizard hands secrets over an inherited pipe rather than argv, so a password never
 	 * shows up in /proc/<pid>/cmdline. Lines are key=value and join this run's --secret set. */
