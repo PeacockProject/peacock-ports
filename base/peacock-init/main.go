@@ -930,8 +930,13 @@ func startFlavor(root, initPath string, useNS bool) (*exec.Cmd, error) {
 		cmd = exec.Command("/bin/sh", "-c", script)
 		cmd.SysProcAttr = &syscall.SysProcAttr{
 			Cloneflags: uintptr(clone),
-			Setctty:    true,
-			Setsid:     true,
+			// Detach from the base's session, but do NOT hand the flavor init a
+			// controlling terminal. If the flavor's systemd owns the active VT,
+			// SDDM's helper cannot claim it (`TIOCSCTTY` fails with EPERM because
+			// the tty already belongs to systemd's session) and the greeter dies.
+			// The console fds below still reach the same device; systemd just
+			// doesn't own the VT, so getty/SDDM can take it normally.
+			Setsid: true,
 		}
 	} else {
 		args := []string(nil)
@@ -939,7 +944,9 @@ func startFlavor(root, initPath string, useNS bool) (*exec.Cmd, error) {
 			args = append(args, unitArg)
 		}
 		cmd = exec.Command(initPath, args...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Chroot: root}
+		// Same reasoning as the namespace path: a fresh session without a
+		// controlling terminal, so the flavor's display manager can claim the VT.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Chroot: root, Setsid: true}
 	}
 	cmd.Dir = "/"
 	cmd.Stdin = os.Stdin
