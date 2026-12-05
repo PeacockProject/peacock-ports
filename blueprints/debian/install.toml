@@ -33,6 +33,16 @@ title  = "Debian base install"
 url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/debian-base.tar.xz"
 sha256 = "746a2622f47ad2c5aa657c4789beb143b044d208b2f830c71f71821deb10cee1"
 
+# Native PeacockOS package repo (L2 packages built by `peacock build-native`).
+# The install phase adds the repo + signing key before the first boot, so the
+# installed flavor already has them even if the OOBE never runs. The OOBE's
+# native stage repeats this idempotently on first boot.
+[native]
+repo_base  = "https://genmirror.peacockos.org/native/debian"
+channel    = "edge"
+key_name   = "peacock-native.asc"
+key_sha256 = "d6c1914fd7186138c7fb6b878ab86885e30b81f546341070af3bf7d92a93fe3b"
+
 [[stage]]
 id          = "fetch-base"
 title       = "Downloading the Debian base"
@@ -52,3 +62,10 @@ title       = "Preparing the base"
 description = "Minimal post-extract prep so the flavor boots as a guest; first-run setup is the OOBE."
 requires    = ["extract-base"]
 script      = "prep-base.sh"
+
+[[stage]]
+id          = "native"
+title       = "Adding the PeacockOS package repo"
+description = "Installing the native repo signing key and package source."
+requires    = ["prep-base"]
+script      = "native.sh"

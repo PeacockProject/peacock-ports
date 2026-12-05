@@ -35,6 +35,16 @@ title  = "Fedora base install"
 url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/fedora-base.tar.xz"
 sha256 = "95b441be909c81099e421050f5cfc729bee08f1096ebf1f3f4a1117df3fbf7fa"
 
+# Native PeacockOS package repo (L2 packages built by `peacock build-native`).
+# The install phase adds the repo + signing key before the first boot, so the
+# installed flavor already has them even if the OOBE never runs. The OOBE's
+# native stage repeats this idempotently on first boot.
+[native]
+repo_base  = "https://genmirror.peacockos.org/native/fedora"
+channel    = "edge"
+key_name   = "RPM-GPG-KEY-peacock-native"
+key_sha256 = "d6c1914fd7186138c7fb6b878ab86885e30b81f546341070af3bf7d92a93fe3b"
+
 [[stage]]
 id          = "fetch-base"
 title       = "Downloading the Fedora base"
@@ -54,3 +64,10 @@ title       = "Preparing the base"
 description = "Minimal post-extract prep so the flavor boots as a guest; first-run setup is the OOBE."
 requires    = ["extract-base"]
 script      = "prep-base.sh"
+
+[[stage]]
+id          = "native"
+title       = "Adding the PeacockOS package repo"
+description = "Installing the native repo signing key and package source."
+requires    = ["prep-base"]
+script      = "native.sh"

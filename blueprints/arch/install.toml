@@ -17,6 +17,16 @@ title  = "Arch base install"
 url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/arch-base.tar.gz"
 sha256 = "3cf5764fb6fec7bffdff98787e52ccd15d5d6390a2496c7028d7c4950404c56a"
 
+# Native PeacockOS package repo (L2 packages built by `peacock build-native`).
+# The install phase adds the repo + signing key before the first boot, so the
+# installed flavor already has them even if the OOBE never runs. The OOBE's
+# native stage repeats this idempotently on first boot.
+[native]
+repo_base  = "https://genmirror.peacockos.org/native/arch"
+channel    = "edge"
+key_name   = "peacock-native.gpg"
+key_sha256 = "0ea89887bf0b981daea0d742dd9278c0314b87610c40594582c9ae43dc8ae9f6"
+
 [[stage]]
 id          = "fetch-base"
 title       = "Downloading the Arch base"
@@ -36,3 +46,10 @@ title       = "Preparing the base"
 description = "Minimal post-extract prep so the flavor boots as a guest; first-run setup is the OOBE."
 requires    = ["extract-base"]
 script      = "prep-base.sh"
+
+[[stage]]
+id          = "native"
+title       = "Adding the PeacockOS package repo"
+description = "Installing the native repo signing key and package source."
+requires    = ["prep-base"]
+script      = "native.sh"

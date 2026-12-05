@@ -13,15 +13,15 @@ blueprints/<channel>/
   index.toml                      # served flavor list — [[flavor]] id/name
   <flavor>/install.toml           # kind=install   — base-install instructions
   <flavor>/configure.toml         # kind=oobe      — first-boot setup
-  <flavor>/stages/*.sh            # action_script files (path relative to <flavor>/)
+  <flavor>/*.sh                   # action_script files (path relative to <flavor>/)
 ```
 
 Each flavor folder owns BOTH its install and its configure blueprints:
 
 | file | `kind` | run by | `ROOT` | purpose |
 |------|--------|--------|--------|---------|
-| `<flavor>/install.toml` | `install` | **PRP** | the target mount | how to bring up THIS flavor's **base**: where to fetch its rootfs tarball, extract it into `/flavors/<flavor>`, post-extract prep + `active-flavor`. PRP owns only the *mechanism* (partition/mkfs/mount the target, Peacock base layer, bootloader). |
-| `<flavor>/configure.toml` | `oobe` | **base OOBE** (first boot) + the **builder** (build time) | `/flavors/<active>` (boot) or the rootfs being built | first-boot setup: account, hostname, desktop, DM, timezone — the polymorphic UI the user fills in. |
+| `<flavor>/install.toml` | `install` | **PRP** | the target mount | how to bring up THIS flavor's **base**: where to fetch its rootfs tarball, extract it into `/flavors/<flavor>`, post-extract prep, native repo + signing key, `active-flavor`. PRP owns only the *mechanism* (partition/mkfs/mount the target, Peacock base layer, bootloader). |
+| `<flavor>/configure.toml` | `oobe` | **base OOBE** (first boot) + the **builder** (build time) | `/flavors/<active>` (boot) or the rootfs being built | first-boot setup: account, hostname, desktop, DM, timezone, native repo + signing key — the polymorphic UI the user fills in. |
 | `index.toml` | — | PRP | — | lists available flavors (`[[flavor]]` id/name) so the installer's flavor list is served, not hardcoded. |
 
 The same `configure.toml` actions run in two places via the `run_in_target` shim
@@ -60,11 +60,25 @@ sha256 = "…"                     # the TOML is signed ⇒ this digest is trust
 
 ## `[native]` (native package repo)
 
-An optional top-level table in `configure.toml` that points the OOBE at the
-flavor's native L2 package repo — packages produced by `peacock build-native`
-from the same `package.toml` + `build.sh` as the port. The runner exports the
-table to stage scripts as `$BP_NATIVE_*`; the shared `mobile.sh` stage uses it
-to add the repo, install the Peacock mobile helpers, and verify the signing key.
+A top-level table in **both** `configure.toml` and `install.toml` that points
+the flavor at its native L2 package repo — packages produced by
+`peacock build-native` from the same `package.toml` + `build.sh` as the port.
+The runner exports the table to stage scripts as `$BP_NATIVE_*`; the shared
+`native.sh` stage uses it to add the repo + signing key in either phase:
+
+- **OOBE** (`configure.toml`): the `native` stage runs after `desktop` and
+  before `mobile`, and `mobile` requires it. It runs for every desktop,
+  including `none`, so an installed flavor always has the repo.
+- **PRP install** (`install.toml`): the `native` stage runs after `prep-base`,
+  so a freshly installed flavor has the repo + key before its first boot.
+
+`native.sh` finds the flavor root from `$ROOT` in OOBE, or from
+`$ANS_target/flavors/$ANS_flavor` in the install phase (where `$ROOT` is the
+Peacock base). It verifies the downloaded key against `key_sha256` before
+trusting it, then writes the distro-specific repo config and key. Arch also
+imports the key into the pacman keyring; RPM flavors import it into the rpm
+database; Void installs it under its xbps fingerprint name. `mobile.sh` still
+repeats the repo setup idempotently so it remains usable standalone.
 
 ```toml
 [native]
@@ -73,6 +87,10 @@ channel    = "edge"                                         # default: edge
 key_name   = "peacock-native.gpg"                           # published key file
 key_sha256 = "…"      # SHA-256 of the key file; "" = HTTPS-only trust
 ```
+
+Keep the table identical in `install.toml` and `configure.toml`: PRP uses the
+install copy, the OOBE/builder uses the configure copy, and both must trust the
+same repo + key.
 
 `repo_base`/`channel` resolve to `<repo_base>/<channel>`, and the stage derives
 the package-manager architecture (e.g. `aarch64`, `arm64`) before using
@@ -88,7 +106,7 @@ the package-manager architecture (e.g. `aarch64`, `arm64`) before using
 
 An empty `key_sha256` means the repo is trusted over HTTPS only until the
 production key is published. Void is the exception: xbps rejects unsigned
-remote repositories, so its `[native]` table must pin a key before the mobile
+remote repositories, so its `[native]` table must pin a key before the native
 stage can run. Local testing can override the URL/key with
 `PEACOCK_NATIVE_REPO`, `PEACOCK_NATIVE_ARCH_REPO`, `PEACOCK_NATIVE_KEY`, and
 `PEACOCK_NATIVE_KEY_URL`.

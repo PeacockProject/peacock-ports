@@ -9,8 +9,8 @@ flavor = "arch"
 title  = "Arch (PeacockOS)"
 
 # Native PeacockOS package repo (L2 packages built by `peacock build-native`).
-# key_sha256 is empty until the production key is published; the stage then
-# trusts the repo over HTTPS only.
+# The native stage adds this repo + the pinned signing key on first boot; keep
+# this table identical to the one in install.toml.
 [native]
 repo_base  = "https://genmirror.peacockos.org/native/arch"
 channel    = "edge"
@@ -103,12 +103,23 @@ script      = "desktop.sh"
   default = "none"
   when    = "desktop != none"
 
-# Mobile UX: add the flavor's native repo, install the Peacock mobile helpers,
-# and configure autologin for the selected mobile session.
+# Native package repo: install the signed PeacockOS repo + key before the
+# mobile stage, which installs its helpers from that repo. This runs for
+# every desktop (including none), so the repo is available to the flavor.
+[[stage]]
+id          = "native"
+title       = "Adding the PeacockOS package repo"
+description = "Installing the native repo signing key and package source."
+requires    = ["desktop"]
+script      = "native.sh"
+
+# Mobile UX: install the Peacock mobile helpers and configure autologin for
+# the selected mobile session. The native stage above has already added the
+# repo + key; mobile.sh repeats that setup idempotently when run standalone.
 [[stage]]
 id          = "mobile"
 title       = "Mobile session"
 description = "Installing the Peacock mobile helpers and enabling autologin."
-requires    = ["desktop"]
+requires    = ["desktop", "native"]
 when        = "desktop != none"
 script      = "mobile.sh"

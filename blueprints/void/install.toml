@@ -29,6 +29,16 @@ title  = "Void Linux base install"
 url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/void-base.tar.xz"
 sha256 = "01a30f17ae06d4d5b322cd579ca971bc479e02cc284ec1e5a4255bea6bac3ce6"
 
+# Native PeacockOS package repo (L2 packages built by `peacock build-native`).
+# The install phase adds the repo + signing key before the first boot, so the
+# installed flavor already has them even if the OOBE never runs. The OOBE's
+# native stage repeats this idempotently on first boot.
+[native]
+repo_base  = "https://genmirror.peacockos.org/native/void"
+channel    = "edge"
+key_name   = "peacock-native.plist"
+key_sha256 = "ba15a2d5380a326bcd11c67ed8f07aa64a0cb1597d82e713a8b8f96c3da0f8a5"
+
 [[stage]]
 id          = "fetch-base"
 title       = "Downloading the Void base"
@@ -48,3 +58,10 @@ title       = "Preparing the base"
 description = "Installing the runit guest-ready service so the flavor can boot as a guest."
 requires    = ["extract-base"]
 script      = "prep-base.sh"
+
+[[stage]]
+id          = "native"
+title       = "Adding the PeacockOS package repo"
+description = "Installing the native repo signing key and package source."
+requires    = ["prep-base"]
+script      = "native.sh"

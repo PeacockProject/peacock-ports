@@ -26,6 +26,16 @@ title  = "Alpine base install"
 url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/alpine-base.tar.gz"
 sha256 = "f55a90f69052c5bd6f92cb09a8f47065970830b194c917a006fb94028e721259"
 
+# Native PeacockOS package repo (L2 packages built by `peacock build-native`).
+# The install phase adds the repo + signing key before the first boot, so the
+# installed flavor already has them even if the OOBE never runs. The OOBE's
+# native stage repeats this idempotently on first boot.
+[native]
+repo_base  = "https://genmirror.peacockos.org/native/alpine"
+channel    = "edge"
+key_name   = "peacock-native.rsa.pub"
+key_sha256 = "362827a1879edd3a5ffcaa5514021aa9ccba7c4d9d6f85f411108e9d8247fb92"
+
 [[stage]]
 id          = "fetch-base"
 title       = "Downloading the Alpine base"
@@ -45,3 +55,10 @@ title       = "Preparing the base"
 description = "Installing OpenRC and the guest-ready signal so the flavor can boot as a guest."
 requires    = ["extract-base"]
 script      = "prep-base.sh"
+
+[[stage]]
+id          = "native"
+title       = "Adding the PeacockOS package repo"
+description = "Installing the native repo signing key and package source."
+requires    = ["prep-base"]
+script      = "native.sh"

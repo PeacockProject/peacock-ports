@@ -34,6 +34,16 @@ title  = "openSUSE Tumbleweed base install"
 url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/opensuse-base.tar.xz"
 sha256 = "f72b5d7c291f96a22c32d78eb98a823f82475bdaeda1524cf1b3be1e47a1d6f8"
 
+# Native PeacockOS package repo (L2 packages built by `peacock build-native`).
+# The install phase adds the repo + signing key before the first boot, so the
+# installed flavor already has them even if the OOBE never runs. The OOBE's
+# native stage repeats this idempotently on first boot.
+[native]
+repo_base  = "https://genmirror.peacockos.org/native/opensuse"
+channel    = "edge"
+key_name   = "RPM-GPG-KEY-peacock-native"
+key_sha256 = "d6c1914fd7186138c7fb6b878ab86885e30b81f546341070af3bf7d92a93fe3b"
+
 [[stage]]
 id          = "fetch-base"
 title       = "Downloading the openSUSE base"
@@ -53,3 +63,10 @@ title       = "Preparing the base"
 description = "Minimal post-extract prep so the flavor boots as a guest; first-run setup is the OOBE."
 requires    = ["extract-base"]
 script      = "prep-base.sh"
+
+[[stage]]
+id          = "native"
+title       = "Adding the PeacockOS package repo"
+description = "Installing the native repo signing key and package source."
+requires    = ["prep-base"]
+script      = "native.sh"
