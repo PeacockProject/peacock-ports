@@ -9,7 +9,25 @@
 #   bp_log / bp_progress / bp_fail   line-protocol helpers
 set -u
 
-[ "$ANS_desktop" = "none" ] && { bp_log "no desktop selected — console only"; exit 0; }
+# PRP's install glue creates peacock-flavor-ready.service and its multi-user.target.wants symlink.
+# A desktop dnf transaction can run `systemctl preset-all`; Fedora's 99-default-disable.preset then
+# removes that symlink. Without it the flavor never writes /run/peacock/flavor-ready, and
+# peacock-init kills a perfectly healthy boot at the 90 s watchdog. Re-assert it after every
+# package install and leave a preset behind so later transactions keep it enabled. Preset files are
+# first-match-wins, so this MUST sort before Fedora's 99-default-disable.preset (which is `disable *`).
+ensure_flavor_ready() {
+	unit="$ROOT/etc/systemd/system/peacock-flavor-ready.service"
+	[ -f "$unit" ] || return 0
+	mkdir -p "$ROOT/etc/systemd/system/multi-user.target.wants" \
+		"$ROOT/etc/systemd/system-preset"
+	ln -sf ../peacock-flavor-ready.service \
+		"$ROOT/etc/systemd/system/multi-user.target.wants/peacock-flavor-ready.service"
+	rm -f "$ROOT/etc/systemd/system-preset/99-peacock.preset"
+	printf 'enable peacock-flavor-ready.service\n' > \
+		"$ROOT/etc/systemd/system-preset/50-peacock.preset"
+}
+
+[ "$ANS_desktop" = "none" ] && { ensure_flavor_ready; bp_log "no desktop selected — console only"; exit 0; }
 
 # The base's util-linux mount/umount are dynamic binaries but the base ships no working glibc
 # loader, so executing them returns ENOENT and the bind mounts below silently fail (dnf then warns
@@ -77,6 +95,7 @@ bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages
 in_flavor dnf -y install "$de_spec" \
 	|| in_flavor dnf -y group install "$de_alt" \
 	|| bp_fail "desktop install failed (network?)"
+ensure_flavor_ready
 bp_progress 70
 
 if [ -n "$dm_svc" ]; then
@@ -96,10 +115,17 @@ fi
 if [ -n "$dm_pkg" ]; then
 	# shellcheck disable=SC2086
 	in_flavor dnf -y install $dm_pkg || bp_fail "login manager install failed (network?)"
+	ensure_flavor_ready
 fi
 bp_progress 85
 
 if [ -n "$dm_svc" ]; then
+	# The flavor runs with container=peacock, so systemd's getty generator starts
+	# console-getty.service on /dev/console (tty1). SDDM's unit only conflicts with
+	# getty@tty1.service, so agetty keeps the VT and sddm-helper's TIOCSCTTY fails with
+	# EPERM ("Failed to take control of /dev/tty1"). Mask the container console getty so
+	# the DM can claim tty1; getty@tty1 is stopped by the DM's own Conflicts=.
+	ln -sf /dev/null "$ROOT/etc/systemd/system/console-getty.service"
 	# The DM's preset scriptlet may have recreated the alias; remove it again so enable owns it.
 	rm -f "$ROOT/etc/systemd/system/display-manager.service"
 	# `systemctl enable` / `set-default` are pure filesystem operations, so they work fine in a
