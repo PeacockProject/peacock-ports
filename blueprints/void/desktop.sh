@@ -35,18 +35,65 @@ case "${ANS_dm:-none}" in
 	*)       bp_fail "unknown login manager: $ANS_dm" ;;
 esac
 
+# xbps's libfetch has no read timeout: if the mirror or Wi-Fi drops mid-package it can wait forever
+# on a partial download. Watch the .part file and reconnect when it stops growing. Completed
+# packages stay in /var/cache/xbps, so each retry keeps all prior progress. During unpack/configure
+# there is no .part file, so the watchdog stays out of the way. Call chroot directly instead of
+# run_in_target so $! is the xbps PID the watchdog has to signal (run_in_target would add a shell).
+run_xbps() {
+	tries=0
+	while [ "$tries" -lt 6 ]; do
+		tries=$((tries + 1))
+		chroot "$ROOT" "$@" &
+		pid=$!
+		stalled=0
+		last=0
+		while :; do
+			sleep 15
+			# A finished child stays a zombie until wait(), so kill -0 is not enough.
+			state=$(cat "/proc/$pid/stat" 2>/dev/null) || break
+			case "$state" in *") Z "*) break ;; esac
+			part=$(ls -l "$ROOT"/var/cache/xbps/*.part 2>/dev/null | awk '{s += $5} END {print s + 0}')
+			if [ "$part" -gt 0 ]; then
+				if [ "$part" = "$last" ]; then
+					stalled=$((stalled + 1))
+				else
+					stalled=0
+					last=$part
+				fi
+				if [ "$stalled" -ge 8 ]; then
+					bp_log "download stalled for 2 minutes — reconnecting"
+					kill "$pid" 2>/dev/null
+					sleep 2
+					kill -9 "$pid" 2>/dev/null
+					break
+				fi
+			else
+				stalled=0
+				last=0
+			fi
+		done
+		wait "$pid" 2>/dev/null
+		rc=$?
+		[ "$rc" -eq 0 ] && return 0
+		[ "$tries" -lt 6 ] && bp_log "package step interrupted — retrying ($tries/6)"
+		sleep 3
+	done
+	return 1
+}
+
 bp_progress 10
 # Void does not support partial upgrades, and the flavor base is a dated rootfs snapshot, so
 # installing new packages against a much newer repo can pull mismatched libraries. Update the whole
 # system first. xbps itself was already refreshed by the account stage; this also covers the case
 # where that stage was offline. Retries are cheap: xbps skips what is already current.
 bp_log "updating the Void base — this downloads packages"
-run_in_target xbps-install -Syu || bp_fail "system update failed (network?)"
+run_xbps xbps-install -Syu || bp_fail "system update failed (network?)"
 bp_progress 30
 
 bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages"
 # shellcheck disable=SC2086
-run_in_target xbps-install -Sy $common_pkgs $de_pkgs $dm_pkg \
+run_xbps xbps-install -Sy $common_pkgs $de_pkgs $dm_pkg \
 	|| bp_fail "package install failed (network?)"
 bp_progress 75
 
