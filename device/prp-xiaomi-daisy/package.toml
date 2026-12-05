@@ -13,7 +13,7 @@
 
 [package]
 name = "prp-xiaomi-daisy"
-version = "0.0.36"
+version = "0.0.37"
 description = "PRP (Peacock Recovery Project) recovery boot.img for Xiaomi Mi A2 Lite (daisy / MSM8953)"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
@@ -22,9 +22,10 @@ layout = "system"
 
 [build]
 # Pinned to the commit the verified PRP images were built from; a moving
-# branch cannot be checksum-verified.
-source = "https://github.com/PeacockProject/PRP/archive/d66e4285af60e38a1036f54b3f0fba08db4e8d20.tar.gz"
-checksum = "bef2253702ab74223c6bb4d85b2c4cb437114ff5d3160b1056bbb0a0dd94bba0"
+# branch cannot be checksum-verified. facecb2 ships the static-musl TLS stack
+# (curl + openssl + CA bundle) and syncs the clock before HTTPS fetches.
+source = "https://github.com/PeacockProject/PRP/archive/facecb2425d5b58ed2efdb430bf60a7933124f5a.tar.gz"
+checksum = "c6ee8656ef21f8f62289fa1e6f9af7cfbb72d5d70bfded423e9273b8fb60c320"
 # zig: PRP cross-compiles its static musl initramfs binaries with `zig cc`
 # (ZIG_TARGET, e.g. aarch64-linux-musl).
 # NOTE: curl (build-gui/build-dropbear downloads) is intentionally NOT listed:
