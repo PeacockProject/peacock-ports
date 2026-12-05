@@ -198,7 +198,9 @@ Create tokens in the Authentik admin UI under **Directory → Tokens**. The
 token **must** be created with `intent = "api"`. Authentik's model default is
 `verification`, and those tokens are rejected by `/users/me/` with `401`.
 
-If a token is created from the Django shell, set the intent explicitly:
+If a token is created from the Django shell, set the intent explicitly and
+mark it non-expiring so Authentik's token cleanup does not delete the
+long-lived CI token:
 
 ```python
 from authentik.core.models import Token, User
@@ -208,6 +210,7 @@ token = Token.objects.create(
     user=user,
     identifier="pkgd-emre",
     intent="api",
+    expiring=False,
     description="genmirror UPDATE endpoint",
 )
 print(token.key)
