@@ -3,6 +3,7 @@
 // Progress page applies the blueprint by forking `peacock-oobe --apply` and parsing its
 // STEP/PROGRESS/LOG/DONE/ERROR protocol. SDL sim (no /sbin/peacock-oobe) mocks the apply.
 
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,14 +58,17 @@ static struct {
     int n_sec;
 
     lv_obj_t *bar, *log;
-    char log_buf[2048];
+    char log_buf[4096];       // rolling tail; package managers print far more than the old 2 KB cap
     lv_timer_t *prog_timer;
     int prog_i;
+    int in_poll, log_dirty;   // coalesce label updates while draining the apply pipe
 
     int apply_fd;
     pid_t apply_pid;
-    char ibuf[512];
+    char ibuf[1024];
     size_t ilen;
+    // Bit i set = the user edited W.ord[i]'s answers, so it must stay pending across a Retry.
+    unsigned long long stage_edited;
 
     // network/connectivity gate (page 1): the wifi connect status line + a poll timer that watches
     // for connectivity and kicks the fetch once online. net_kicked_fetch guards a one-shot fork.
@@ -277,10 +281,12 @@ static void render_stage_fields(const bp_stage *st) {
 }
 /* Returns 0 to block advancing (validation failed). Passwords go to secrets, not the store. */
 static int capture_stage_fields(void) {
-    int changed = 0;
+    int changed = 0, cur_idx = -1;
     const bp_stage *cur_stage = NULL;
-    if(W.page >= FIRST_STAGE_PAGE && W.page < PAGE_CONFIRM())
-        cur_stage = W.ord[W.page - FIRST_STAGE_PAGE];
+    if(W.page >= FIRST_STAGE_PAGE && W.page < PAGE_CONFIRM()) {
+        cur_idx = W.page - FIRST_STAGE_PAGE;
+        cur_stage = W.ord[cur_idx];
+    }
     for(int i = 0; i < W.n_bp_w; i++) {
         const bp_field *f = W.bp_f[i];
         char val[256] = "";
@@ -304,7 +310,10 @@ static int capture_stage_fields(void) {
     }
     /* If the user actually edited a stage after an earlier partial apply, mark it pending so the
      * retry re-applies the new answer instead of skipping it as already done. */
-    if(changed && cur_stage && cur_stage->id) bp_set_stage_status(W.ans, cur_stage->id, "pending");
+    if(changed && cur_stage && cur_stage->id) {
+        bp_set_stage_status(W.ans, cur_stage->id, "pending");
+        if(cur_idx >= 0 && cur_idx < 64) W.stage_edited |= 1ULL << cur_idx;
+    }
     return 1;
 }
 
@@ -495,14 +504,29 @@ static void render_confirm(void) {
 }
 
 /* ---- progress / apply ---- */
+static void log_show(void) {
+    if(!W.log) return;
+    lv_label_set_text(W.log, W.log_buf);
+    lv_obj_t *cont = lv_obj_get_parent(W.log);
+    if(cont) lv_obj_scroll_to_y(cont, LV_COORD_MAX, LV_ANIM_OFF);
+}
+
+/* Append one line, dropping the oldest lines when full. Package managers can print hundreds of
+ * lines; the old snprintf-at-the-end stopped updating after 2 KB, so a busy install looked idle. */
 static void wlog(const char *line) {
+    const size_t cap = sizeof W.log_buf;
+    size_t add = strlen(line);
+    if(add > cap - 2) { line += add - (cap - 2); add = cap - 2; }
     size_t len = strlen(W.log_buf);
-    snprintf(W.log_buf + len, sizeof(W.log_buf) - len, "%s%s", len ? "\n" : "", line);
-    if(W.log) {
-        lv_label_set_text(W.log, W.log_buf);
-        lv_obj_t *cont = lv_obj_get_parent(W.log);
-        if(cont) lv_obj_scroll_to_y(cont, LV_COORD_MAX, LV_ANIM_OFF);
+    while(len && len + add + 2 > cap) {
+        char *nl = strchr(W.log_buf, '\n');
+        size_t drop = nl ? (size_t)(nl - W.log_buf) + 1 : len;
+        memmove(W.log_buf, W.log_buf + drop, len - drop + 1);
+        len -= drop;
     }
+    snprintf(W.log_buf + len, cap - len, "%s%s", len ? "\n" : "", line);
+    W.log_dirty = 1;
+    if(!W.in_poll) { log_show(); W.log_dirty = 0; }
 }
 
 static int peacock_oobe_present(void) { return access("/sbin/peacock-oobe", X_OK) == 0; }
@@ -520,6 +544,23 @@ static void apply_finish(int ok) {
     set_footer(true, "Retry", true);
 }
 
+/* Drop ANSI escapes and control bytes from package-manager output before showing it. */
+static void clean_line(char *s) {
+    char *w = s;
+    for(char *p = s; *p; ) {
+        if((unsigned char)p[0] == 0x1b && p[1] == '[') {
+            p += 2;
+            while(*p && !((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z'))) p++;
+            if(*p) p++;
+        } else if((unsigned char)*p < 0x20 && *p != '\t') {
+            p++;
+        } else {
+            *w++ = *p++;
+        }
+    }
+    *w = '\0';
+}
+
 static void parse_apply_line(char *line) {
     if(strncmp(line, "PROGRESS ", 9) == 0) {
         if(W.bar) lv_bar_set_value(W.bar, atoi(line + 9), LV_ANIM_ON);
@@ -533,30 +574,51 @@ static void parse_apply_line(char *line) {
     } else if(strncmp(line, "ERROR ", 6) == 0) {
         char buf[240]; snprintf(buf, sizeof buf, "%s %s", LV_SYMBOL_WARNING, line + 6); wlog(buf);
         apply_finish(0);
+    } else if(line[0]) {
+        /* apk/xbps/pacman/dnf/zypper output and other stage chatter. Forward it: a long download
+         * with no visible output looks hung even while it is working. */
+        clean_line(line);
+        if(line[0]) wlog(line);
     }
 }
 
 static void apply_poll(lv_timer_t *t) {
     (void)t;
     if(W.apply_fd < 0) return;
-    char rd[256];
-    ssize_t n = read(W.apply_fd, rd, sizeof rd);
-    if(n > 0) {
+    char rd[1024];
+    W.in_poll = 1;
+    for(;;) {
+        ssize_t n = read(W.apply_fd, rd, sizeof rd);
+        if(n < 0) {
+            if(errno == EAGAIN || errno == EWOULDBLOCK) break;
+            wlog("Setup process read failed.");
+            apply_finish(0);
+            break;
+        }
+        if(n == 0) {
+            wlog("Setup process exited.");
+            apply_finish(0);
+            break;
+        }
         for(ssize_t i = 0; i < n; i++) {
             char c = rd[i];
-            if(c == '\n' || W.ilen + 1 >= sizeof W.ibuf) {
+            /* xbps and friends repaint progress with \r; split on it so each update is a line. */
+            if(c == '\n' || c == '\r' || W.ilen + 1 >= sizeof W.ibuf) {
                 W.ibuf[W.ilen] = '\0';
                 if(W.ibuf[0]) parse_apply_line(W.ibuf);
                 W.ilen = 0;
-                if(W.apply_fd < 0) return;
+                if(W.apply_fd < 0) {
+                    W.in_poll = 0;
+                    if(W.log_dirty) { log_show(); W.log_dirty = 0; }
+                    return;
+                }
             } else {
                 W.ibuf[W.ilen++] = c;
             }
         }
-    } else if(n == 0) {
-        wlog("Setup process exited.");
-        apply_finish(0);
     }
+    W.in_poll = 0;
+    if(W.log_dirty) { log_show(); W.log_dirty = 0; }
 }
 
 static const char *answers_path(void) {
@@ -572,6 +634,20 @@ static int start_real_apply(void) {
         wlog("FAILED: no blueprint source configured");
         return 0;
     }
+    /* The applier saves stage_status as each stage finishes, but W.ans was loaded once when the
+     * wizard started. Saving it blindly overwrites that progress with the startup copy and makes
+     * every Retry re-run account/hostname/timezone from the top. Merge the on-disk statuses back in,
+     * except for stages the user edited (those stay pending and re-apply). */
+    bp_answers *disk = bp_answers_load(answers_path());
+    for(int i = 0; i < W.n_stages && i < 64; i++) {
+        if(W.stage_edited & (1ULL << i)) continue;
+        const char *s = (W.ord[i] && W.ord[i]->id) ? bp_stage_status(disk, W.ord[i]->id) : NULL;
+        if(s) bp_set_stage_status(W.ans, W.ord[i]->id, s);
+    }
+    W.ans->install_done = disk->install_done;
+    W.ans->oobe_done = disk->oobe_done;
+    bp_answers_free(disk);
+    W.stage_edited = 0;
     bp_answers_save(W.ans, answers_path());
     signal(SIGPIPE, SIG_IGN); /* a child that dies early must not kill the wizard on the secret write */
     int fds[2], sfds[2];
@@ -747,6 +823,8 @@ static void set_footer(bool show_back, const char *next_txt, bool footer_visible
 
 static void render_page(void) {
     lv_obj_clean(W.content);
+    W.log = NULL; /* the label above just died; apply_poll must not touch it after a page switch */
+    W.bar = NULL;
     lv_obj_set_flex_align(W.content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scroll_dir(W.content, LV_DIR_VER);
 

@@ -17,6 +17,7 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include "blueprint.h"
+#include "bp_verify.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,15 @@
 #include <sys/stat.h>
 
 #define WORKDIR "/tmp/peacock-oobe-bp"
+
+/* WORKDIR survives a Retry. Reuse a cached copy only if its signature still verifies: re-fetching
+ * every tiny script from a slow or flaky mirror is what made Retry feel like it started over. */
+static int cached_verified(const char *path, const char *pubkey, char *err, size_t errsz) {
+	char sig[700];
+	snprintf(sig, sizeof sig, "%s.sig", path);
+	if (access(path, R_OK) != 0 || access(sig, R_OK) != 0) return 0;
+	return bp_verify_file(path, sig, pubkey, err, errsz) == 0;
+}
 
 /* fbdev UI entry (oobe_uimain.c) — runs the first-boot wizard when invoked without --apply. */
 int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answers_file);
@@ -184,7 +194,8 @@ int main(int argc, char **argv) {
 		char url[700];
 		snprintf(url, sizeof url, "%s/%s", base, fname);
 		snprintf(toml_path, sizeof toml_path, "%s/%s", WORKDIR, fname);
-		if (bp_fetch_verify(url, pubkey, toml_path, err, sizeof err) != 0) {
+		if (!cached_verified(toml_path, pubkey, err, sizeof err) &&
+		    bp_fetch_verify(url, pubkey, toml_path, err, sizeof err) != 0) {
 			printf("ERROR fetch %s: %s\n", fname, err);
 			return 1;
 		}
@@ -260,7 +271,8 @@ int main(int argc, char **argv) {
 			char surl[800], spath[800], serr[256];
 			snprintf(surl, sizeof surl, "%s/%s", base, st->action_script);
 			snprintf(spath, sizeof spath, "%s/%s", WORKDIR, st->action_script);
-			if (bp_fetch_verify(surl, pubkey, spath, serr, sizeof serr) != 0) {
+			if (!cached_verified(spath, pubkey, serr, sizeof serr) &&
+			    bp_fetch_verify(surl, pubkey, spath, serr, sizeof serr) != 0) {
 				printf("ERROR fetch script %s: %s\n", st->action_script, serr);
 				bp_set_stage_status(a, st->id, "pending"); /* resumable */
 				if (answers_file) bp_answers_save(a, answers_file);
