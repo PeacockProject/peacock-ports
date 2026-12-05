@@ -205,5 +205,358 @@ class SandboxConfigTest(unittest.TestCase):
             self.assertEqual(cfg.stat().st_mode & 0o777, 0o644)
 
 
+class NativeLayoutTest(unittest.TestCase):
+    def test_repo_arch_spellings(self) -> None:
+        self.assertEqual(worker.native_repo_arch("debian"), "arm64")
+        self.assertEqual(worker.native_repo_arch("kali"), "arm64")
+        for flavor in ("arch", "alpine", "fedora", "opensuse", "void"):
+            self.assertEqual(worker.native_repo_arch(flavor), "aarch64")
+        self.assertEqual(worker.native_build_arch("arm64"), "aarch64")
+
+    def test_unknown_flavor_is_rejected(self) -> None:
+        with self.assertRaises(worker.BuildError):
+            worker.native_repo_arch("gentoo")
+
+    def test_alpine_stage_is_channel_root(self) -> None:
+        stage = worker.native_stage_dir("alpine", "edge", "aarch64")
+        self.assertEqual(stage.name, "edge")
+        self.assertEqual(stage.parent.name, "alpine")
+        live = worker.native_live_dir("alpine", "edge", "aarch64")
+        self.assertEqual(live.parts[-2:], ("alpine", "edge"))
+
+    def test_other_stage_has_repo_arch(self) -> None:
+        stage = worker.native_stage_dir("debian", "edge", "arm64")
+        self.assertEqual(stage.parts[-3:], ("debian", "edge", "arm64"))
+
+    def test_alpine_build_uses_the_signing_key(self) -> None:
+        argv = worker.native_build_argv(
+            Path("/ports"), "alpine", Path("/out"), ["peacock-mobile-de"]
+        )
+        self.assertIn("--sign-key", argv)
+        self.assertIn(str(worker.NATIVE_ALPINE_KEY), argv)
+        self.assertIn("--arch", argv)
+        self.assertEqual(argv[argv.index("--arch") + 1], "aarch64")
+
+    def test_debian_build_has_no_signing_key(self) -> None:
+        argv = worker.native_build_argv(
+            Path("/ports"), "debian", Path("/out"), ["peacock-mobile-de"]
+        )
+        self.assertNotIn("--sign-key", argv)
+        self.assertEqual(argv[argv.index("--arch") + 1], "aarch64")
+
+
+class NativePortDiscoveryTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self._port(
+            "base", "peacock-mobile-de",
+            '[package]\nname = "peacock-mobile-de"\nversion = "1.0.0"\n'
+            '[native]\nlicense = "MIT"\narch = ["any"]\n',
+        )
+        self._port(
+            "base", "native-arch-only",
+            '[package]\nname = "native-arch-only"\nversion = "1.0.0"\n'
+            'flavor = ["arch"]\n[native]\nlicense = "MIT"\n',
+        )
+        self._port(
+            "base", "feather-only",
+            '[package]\nname = "feather-only"\nversion = "1.0.0"\n',
+        )
+        self._port(
+            "blueprints", "ignored",
+            '[package]\nname = "ignored"\nversion = "1.0.0"\n[native]\n',
+        )
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _port(self, category: str, name: str, text: str) -> None:
+        port = self.root / category / name
+        port.mkdir(parents=True)
+        (port / "package.toml").write_text(text, encoding="utf-8")
+
+    def test_discovers_native_ports_and_marks_noarch(self) -> None:
+        packages = worker.native_port_packages(self.root, "alpine")
+        self.assertIn("peacock-mobile-de", packages)
+        self.assertTrue(packages["peacock-mobile-de"]["noarch"])
+        self.assertNotIn("feather-only", packages)
+        self.assertNotIn("ignored", packages)
+        self.assertNotIn("native-arch-only", packages)
+
+    def test_flavor_specific_port_is_selected_for_its_flavor(self) -> None:
+        packages = worker.native_port_packages(self.root, "arch")
+        self.assertIn("native-arch-only", packages)
+
+
+class NativeArtifactTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.packages = {
+            "peacock-mobile-de": {},
+            "peacock-mobile-de-extra": {},
+            "peacock-sddm-theme-peacock-phone": {},
+        }
+
+    def test_longest_package_name_wins(self) -> None:
+        self.assertEqual(
+            worker.native_artifact_owner(
+                "peacock-mobile-de-extra-1.0.0-r1.apk",
+                self.packages,
+                ".apk",
+            ),
+            "peacock-mobile-de-extra",
+        )
+
+    def test_debian_underscore_separator(self) -> None:
+        self.assertEqual(
+            worker.native_artifact_owner(
+                "peacock-sddm-theme-peacock-phone_1.0.6-1_all.deb",
+                self.packages,
+                ".deb",
+            ),
+            "peacock-sddm-theme-peacock-phone",
+        )
+
+    def test_signature_companion_resolves(self) -> None:
+        self.assertEqual(
+            worker.native_artifact_owner(
+                "peacock-mobile-de-1.0.0-1-any.pkg.tar.zst.sig",
+                self.packages,
+                ".pkg.tar.zst",
+            ),
+            "peacock-mobile-de",
+        )
+
+    def test_unrelated_file_is_not_owned(self) -> None:
+        self.assertIsNone(
+            worker.native_artifact_owner("README.md", self.packages, ".apk")
+        )
+
+    def test_artifact_target_resolves_to_package(self) -> None:
+        self.assertEqual(
+            worker.native_resolve_target(
+                "peacock-mobile-de_1.0.0-1_all.deb",
+                self.packages,
+                ".deb",
+            ),
+            "peacock-mobile-de",
+        )
+
+    def test_unknown_target_is_rejected(self) -> None:
+        with self.assertRaises(worker.BuildError):
+            worker.native_resolve_target("missing", self.packages, ".deb")
+
+
+class NativeMetadataTest(unittest.TestCase):
+    def test_arch_metadata_and_excludes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            (stage / "peacock.db.tar.gz").write_bytes(b"db")
+            (stage / "peacock.db.tar.gz.sig").write_bytes(b"sig")
+            (stage / "peacock.db").symlink_to("peacock.db.tar.gz")
+            (stage / "peacock.files.tar.gz").write_bytes(b"files")
+            (stage / "peacock-native.gpg").write_bytes(b"key")
+            (stage / "peacock-native.gpg.asc").write_bytes(b"asc")
+            (stage / "pkg.pkg.tar.zst").write_bytes(b"pkg")
+            rel = set(worker.native_metadata_relpaths("arch", stage, "aarch64"))
+            self.assertIn(Path("peacock.db.tar.gz"), rel)
+            self.assertIn(Path("peacock-native.gpg"), rel)
+            self.assertIn(Path("peacock-native.gpg.asc"), rel)
+            self.assertNotIn(Path("pkg.pkg.tar.zst"), rel)
+            excludes = worker.native_metadata_excludes("arch", "aarch64")
+            self.assertIn("/peacock.db*", excludes)
+            self.assertIn("/peacock-native.gpg", excludes)
+
+    def test_alpine_metadata_lives_in_arch_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            (stage / "aarch64").mkdir()
+            (stage / "aarch64/APKINDEX.tar.gz").write_bytes(b"index")
+            (stage / "aarch64/peacock-native.rsa.pub").write_bytes(b"key")
+            (stage / "noarch").mkdir()
+            (stage / "noarch/pkg.apk").write_bytes(b"pkg")
+            rel = set(worker.native_metadata_relpaths("alpine", stage, "aarch64"))
+            self.assertEqual(
+                rel,
+                {
+                    Path("aarch64/APKINDEX.tar.gz"),
+                    Path("aarch64/peacock-native.rsa.pub"),
+                },
+            )
+            self.assertIn(
+                "/aarch64/APKINDEX.tar.gz",
+                worker.native_metadata_excludes("alpine", "aarch64"),
+            )
+
+    def test_debian_metadata_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            for name in (
+                "Packages", "Packages.gz", "Release", "Release.gpg",
+                "InRelease", "peacock-native.asc",
+            ):
+                (stage / name).write_bytes(name.encode())
+            rel = set(worker.native_metadata_relpaths("debian", stage, "arm64"))
+            self.assertIn(Path("InRelease"), rel)
+            self.assertIn(Path("peacock-native.asc"), rel)
+            excludes = worker.native_metadata_excludes("debian", "arm64")
+            self.assertIn("/InRelease", excludes)
+
+    def test_rpm_metadata_includes_repodata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            (stage / "repodata").mkdir()
+            (stage / "repodata/repomd.xml").write_bytes(b"xml")
+            (stage / "repodata/repomd.xml.asc").write_bytes(b"sig")
+            (stage / "RPM-GPG-KEY-peacock-native").write_bytes(b"key")
+            rel = set(worker.native_metadata_relpaths("fedora", stage, "aarch64"))
+            self.assertIn(Path("repodata/repomd.xml"), rel)
+            self.assertIn(Path("repodata/repomd.xml.asc"), rel)
+            self.assertIn(Path("RPM-GPG-KEY-peacock-native"), rel)
+            self.assertIn(
+                "/repodata/",
+                worker.native_metadata_excludes("fedora", "aarch64"),
+            )
+
+    def test_void_metadata_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            (stage / "aarch64-repodata").write_bytes(b"index")
+            (stage / "peacock-native.plist").write_bytes(b"key")
+            rel = set(worker.native_metadata_relpaths("void", stage, "aarch64"))
+            self.assertEqual(
+                rel,
+                {Path("aarch64-repodata"), Path("peacock-native.plist")},
+            )
+            excludes = worker.native_metadata_excludes("void", "aarch64")
+            self.assertIn("/aarch64-repodata", excludes)
+
+
+class NativeKeyPinTest(unittest.TestCase):
+    def test_reads_pin_and_key_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            blueprint = root / "blueprints/arch"
+            blueprint.mkdir(parents=True)
+            (blueprint / "configure.toml").write_text(
+                '[native]\nkey_name = "peacock-native.gpg"\n'
+                'key_sha256 = "ABC123"\n',
+                encoding="utf-8",
+            )
+            pin, name = worker.native_key_pin(root, "arch")
+            self.assertEqual(pin, "abc123")
+            self.assertEqual(name, "peacock-native.gpg")
+
+    def test_missing_native_table_is_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            blueprint = root / "blueprints/arch"
+            blueprint.mkdir(parents=True)
+            (blueprint / "configure.toml").write_text(
+                'channel = "edge"\n', encoding="utf-8"
+            )
+            self.assertEqual(worker.native_key_pin(root, "arch"), ("", ""))
+
+
+class NativeDebControlTest(unittest.TestCase):
+    def _deb(self, path: Path, control: str) -> None:
+        import io
+        import tarfile
+
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:xz") as archive:
+            data = control.encode()
+            info = tarfile.TarInfo("./control")
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+        payload = buffer.getvalue()
+
+        def member(name: str, data: bytes) -> bytes:
+            header = (
+                name.ljust(16).encode("ascii")
+                + b"0".ljust(12)
+                + b"0".ljust(6)
+                + b"0".ljust(6)
+                + b"100644".ljust(8)
+                + str(len(data)).ljust(10).encode("ascii")
+                + b"`\n"
+            )
+            return header + data + (b"\n" if len(data) % 2 else b"")
+
+        path.write_bytes(
+            b"!<arch>\n"
+            + member("debian-binary", b"2.0\n")
+            + member("control.tar.xz", payload)
+            + member("data.tar.xz", b"")
+        )
+
+    def test_extracts_control_without_dpkg(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            deb = Path(tmp) / "test.deb"
+            self._deb(
+                deb,
+                "Package: test\nVersion: 1.0-1\nArchitecture: all\n"
+                "Description: test package\n",
+            )
+            control = worker.deb_control(deb)
+            self.assertIn("Package: test", control)
+            self.assertIn("Description: test package", control)
+
+
+class PkgdNativePathTest(unittest.TestCase):
+    def setUp(self) -> None:
+        import pkgd
+
+        self.pkgd = pkgd
+
+    def test_native_channel_root(self) -> None:
+        self.assertEqual(
+            self.pkgd.parse_package_path("/native/debian/edge/arm64/"),
+            ("native", "debian", "edge", "arm64", ""),
+        )
+
+    def test_native_package_target(self) -> None:
+        self.assertEqual(
+            self.pkgd.parse_package_path(
+                "/native/arch/edge/aarch64/peacock-mobile-de"
+            ),
+            ("native", "arch", "edge", "aarch64", "peacock-mobile-de"),
+        )
+
+    def test_native_arch_must_match_flavor(self) -> None:
+        with self.assertRaises(self.pkgd.BadRequest) as caught:
+            self.pkgd.parse_package_path("/native/debian/edge/aarch64/")
+        self.assertEqual(caught.exception.status, 422)
+
+    def test_unknown_native_flavor_is_rejected(self) -> None:
+        with self.assertRaises(self.pkgd.BadRequest) as caught:
+            self.pkgd.parse_package_path("/native/gentoo/edge/aarch64/")
+        self.assertEqual(caught.exception.status, 422)
+
+    def test_native_path_requires_arch(self) -> None:
+        with self.assertRaises(self.pkgd.BadRequest) as caught:
+            self.pkgd.parse_package_path("/native/arch/edge")
+        self.assertEqual(caught.exception.status, 404)
+
+
+class NativeConfigTest(unittest.TestCase):
+    def test_writes_native_work_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "state/peacock-native.json"
+            work = Path(tmp) / "native/peacock"
+            with (
+                mock.patch.object(worker, "NATIVE_CONFIG", cfg),
+                mock.patch.object(worker, "NATIVE_WORK", work),
+            ):
+                worker.write_native_config()
+
+            self.assertEqual(
+                json.loads(cfg.read_text(encoding="utf-8")),
+                {"work_dir": str(work)},
+            )
+            self.assertTrue(work.is_dir())
+            self.assertEqual(cfg.stat().st_mode & 0o777, 0o644)
+
+
 if __name__ == "__main__":
     unittest.main()

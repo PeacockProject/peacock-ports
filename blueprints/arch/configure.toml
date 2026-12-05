@@ -15,7 +15,7 @@ title  = "Arch (PeacockOS)"
 repo_base  = "https://genmirror.peacockos.org/native/arch"
 channel    = "edge"
 key_name   = "peacock-native.gpg"
-key_sha256 = ""
+key_sha256 = "0ea89887bf0b981daea0d742dd9278c0314b87610c40594582c9ae43dc8ae9f6"
 
 [[stage]]
 id          = "account"

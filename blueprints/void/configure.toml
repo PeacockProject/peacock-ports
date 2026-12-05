@@ -19,7 +19,7 @@ title  = "Void Linux (PeacockOS)"
 repo_base  = "https://genmirror.peacockos.org/native/void"
 channel    = "edge"
 key_name   = "peacock-native.plist"
-key_sha256 = ""
+key_sha256 = "ba15a2d5380a326bcd11c67ed8f07aa64a0cb1597d82e713a8b8f96c3da0f8a5"
 
 [[stage]]
 id          = "account"

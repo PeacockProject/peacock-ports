@@ -50,6 +50,18 @@ LISTEN = os.environ.get("PKGD_LISTEN", "0.0.0.0:8080")
 # read-only legacy so already-flashed images keep working, but pkgd only
 # accepts new work for edge.
 CHANNELS = {"edge"}
+# Native repos are published per flavor. The arch in the URL is the package
+# manager's spelling (Debian and Kali use arm64); the worker maps it back to
+# the builder's aarch64.
+NATIVE_REPO_ARCH = {
+    "arch": "aarch64",
+    "alpine": "aarch64",
+    "debian": "arm64",
+    "kali": "arm64",
+    "fedora": "aarch64",
+    "opensuse": "aarch64",
+    "void": "aarch64",
+}
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
 TARGET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+~-]{0,254}$")
 PACKAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._+-]{0,127}$")
@@ -230,6 +242,20 @@ def _feather_target(target: str) -> str:
     )
 
 
+def _native_target(target: str) -> str:
+    if target == "":
+        return ""
+    # A bare package name rebuilds one package. An archive filename is also
+    # accepted so a maintainer can send UPDATE to the published artifact.
+    if PACKAGE_RE.fullmatch(target) or TARGET_RE.fullmatch(target):
+        return target
+    raise BadRequest(
+        422,
+        "invalid_target",
+        "native targets are package names or artifact filenames",
+    )
+
+
 def _check_ref(value) -> str:
     if value in (None, ""):
         return ""
@@ -246,10 +272,42 @@ def parse_package_path(path: str) -> tuple[str, str, str, str, str]:
     """Return ``(kind, flavor, channel, arch, target)``.
 
     Feather: ``/<channel>/<arch>/[package]``
+    Native:  ``/native/<flavor>/<channel>/<arch>/[package]``
     """
     parts = _clean_segments(path)
     if not parts:
         raise BadRequest(404, "not_found", "no package path")
+
+    if parts[0] == "native":
+        if len(parts) not in (4, 5):
+            raise BadRequest(
+                404,
+                "not_found",
+                "native paths are /native/<flavor>/<channel>/<arch>/[package]",
+            )
+        _, flavor, channel, arch = parts[:4]
+        target = parts[4] if len(parts) == 5 else ""
+        _check_slug(flavor, "flavor")
+        _check_slug(channel, "channel")
+        _check_slug(arch, "arch")
+        if flavor not in NATIVE_REPO_ARCH:
+            raise BadRequest(
+                422,
+                "unsupported_flavor",
+                f"unsupported native flavor: {flavor}",
+            )
+        if channel not in CHANNELS:
+            raise BadRequest(
+                422, "unsupported_channel", f"unsupported channel: {channel}"
+            )
+        expected = NATIVE_REPO_ARCH[flavor]
+        if arch != expected:
+            raise BadRequest(
+                422,
+                "unsupported_arch",
+                f"native {flavor} repo uses {expected}, not {arch}",
+            )
+        return "native", flavor, channel, arch, _native_target(target)
 
     if len(parts) not in (2, 3):
         raise BadRequest(

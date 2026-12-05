@@ -24,7 +24,7 @@ CREATE_TABLE = """
 CREATE TABLE IF NOT EXISTS jobs (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     job_uuid     TEXT    NOT NULL UNIQUE,
-    kind         TEXT    NOT NULL CHECK (kind = 'feather'),
+    kind         TEXT    NOT NULL CHECK (kind IN ('feather', 'native')),
     flavor       TEXT    NOT NULL DEFAULT '',
     channel      TEXT    NOT NULL,
     arch         TEXT    NOT NULL,
@@ -74,11 +74,17 @@ def connect() -> sqlite3.Connection:
 
 
 def _migrate_kind_check(conn: sqlite3.Connection) -> None:
-    """Rebuild the jobs table when it still allows the removed native lane."""
+    """Rebuild the jobs table when it only accepts the feather lane.
+
+    Native jobs were removed in 7ff31a2; the native publisher is back and
+    shares the same queue. Preserve every existing row while widening the
+    CHECK constraint. ``_migrate_ref`` runs first so the legacy table always
+    has the ref column by the time it is copied.
+    """
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'jobs'"
     ).fetchone()
-    if row is None or "'native'" not in (row["sql"] or ""):
+    if row is None or "'native'" in (row["sql"] or ""):
         return
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -88,18 +94,16 @@ def _migrate_kind_check(conn: sqlite3.Connection) -> None:
         conn.execute(CREATE_TABLE)
         conn.execute(CREATE_ACTIVE_INDEX)
         conn.execute(CREATE_CREATED_INDEX)
-        # The native lane produced no jobs; keep only feather history.
         conn.execute(
             """
             INSERT INTO jobs
-                (id, job_uuid, kind, flavor, channel, arch, target, status,
-                 requested_by, request_ip, created_at, started_at, finished_at,
-                 log_path, error, result)
-            SELECT id, job_uuid, kind, flavor, channel, arch, target, status,
-                   requested_by, request_ip, created_at, started_at, finished_at,
-                   log_path, error, result
+                (id, job_uuid, kind, flavor, channel, arch, target, ref,
+                 status, requested_by, request_ip, created_at, started_at,
+                 finished_at, log_path, error, result)
+            SELECT id, job_uuid, kind, flavor, channel, arch, target, ref,
+                   status, requested_by, request_ip, created_at, started_at,
+                   finished_at, log_path, error, result
               FROM jobs_legacy
-             WHERE kind = 'feather'
             """
         )
         conn.execute("DROP TABLE jobs_legacy")
@@ -133,9 +137,9 @@ def init() -> None:
     conn = connect()
     try:
         conn.executescript(SCHEMA)
-        _migrate_kind_check(conn)
         _migrate_ref(conn)
-        conn.execute("PRAGMA user_version = 3")
+        _migrate_kind_check(conn)
+        conn.execute("PRAGMA user_version = 4")
     finally:
         conn.close()
 
@@ -160,7 +164,7 @@ def enqueue(
     Returns ``(job, created)``.  The check and insert share one IMMEDIATE
     transaction so two concurrent UPDATE requests cannot create duplicates.
     """
-    if kind != "feather":
+    if kind not in ("feather", "native"):
         raise ValueError(f"unsupported job kind: {kind!r}")
     conn = connect()
     try:

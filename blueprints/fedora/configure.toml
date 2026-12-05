@@ -18,7 +18,7 @@ title  = "Fedora (PeacockOS)"
 repo_base  = "https://genmirror.peacockos.org/native/fedora"
 channel    = "edge"
 key_name   = "RPM-GPG-KEY-peacock-native"
-key_sha256 = ""
+key_sha256 = "d6c1914fd7186138c7fb6b878ab86885e30b81f546341070af3bf7d92a93fe3b"
 
 [[stage]]
 id          = "account"

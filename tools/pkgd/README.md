@@ -7,21 +7,34 @@ to a small SQLite queue. A host-side worker (`pkg-worker`) claims jobs one at a
 time, builds and signs the artifacts, and publishes them back into the static
 tree served by Caddy.
 
+Two lanes share the queue:
+
+- **feather** (`/<channel>/<arch>/[package]`) builds PeacockOS `.feather`
+  packages in a bwrap sandbox over the normalized feather rootfs.
+- **native** (`/native/<flavor>/<channel>/<arch>/[target]`) builds the
+  flavor's own distro packages (`.pkg.tar.zst`, `.apk`, `.deb`, `.rpm`,
+  `.xbps`) with `peacock build-native` in that flavor's chroot, signs them with
+  the distro key, and regenerates the repo metadata.
+
 The container never builds anything and never has access to a signing key. It
 only authorises, validates the target path, and enqueues.
 
-> **2026-12-02:** the Arch/ALARM `feather-jail` lane and the native Arch/Alpine
-> package producers were removed. Every build now runs in the bwrap sandbox
-> against a normalized PeacockOS feather rootfs; `pkgd` accepts only feather
-> repository paths.
+> **2026-12-02:** the Arch/ALARM `feather-jail` lane was removed. Feather builds
+> run only in the bwrap sandbox against a normalized PeacockOS feather rootfs.
+>
+> **2026-12-06:** the native producer is back as a second job kind. It builds
+> in per-flavor chroots and publishes under `/native/`, separately from the
+> feather tree.
 
 ```
 maintainer ──UPDATE──▶ Caddy ──▶ pkgd (container) ──▶ SQLite queue
                                                         │
                                       pkg-worker (host) │
-                                                        ▼
-                                  bwrap sandbox (feather rootfs)
-                                                        │
+                                        ┌───────────────┴───────────────┐
+                                        ▼                               ▼
+                            bwrap sandbox (feather rootfs)   distro chroot (native)
+                                        │                               │
+                                        └───────────────┬───────────────┘
                                                         ▼
                                   rsync --delay-updates ──▶ live genmirror tree
 ```
@@ -92,8 +105,49 @@ When the package name starts with `prp-` or `minkernel-`, the worker also runs
 signed `/edge/images/` tree.
 
 The only active device channel is `edge`; the old `peacock` and `stable`
-trees remain read-only legacy. Supported build arches are `aarch64` and
-`x86_64`.
+trees remain read-only legacy. Supported feather build arches are `aarch64`
+and `x86_64`.
+
+### Trigger a native rebuild
+
+```http
+UPDATE /native/<flavor>/<channel>/<arch>/[target]
+```
+
+The flavor is one of `arch`, `alpine`, `debian`, `kali`, `fedora`, `opensuse`,
+or `void`. The channel is `edge`. The arch is the repository spelling, which
+must match the flavor:
+
+| Flavor | Repo arch | Package format |
+| --- | --- | --- |
+| `arch` | `aarch64` | `.pkg.tar.zst` |
+| `alpine` | `aarch64` | `.apk` |
+| `debian`, `kali` | `arm64` | `.deb` |
+| `fedora`, `opensuse` | `aarch64` | `.rpm` |
+| `void` | `aarch64` | `.xbps` |
+
+Every native build targets `aarch64`; Debian and Kali spell it `arm64` in the
+URL. The worker maps both to the builder arch `aarch64`.
+
+An empty target rebuilds every port whose `package.toml` has a `[native]`
+table for that flavor. A package name rebuilds one package; an artifact
+filename (for example `peacock-mobile-de_1.0.0-1_all.deb`) resolves to its
+package. Each run reindexes the whole repo after adding the new artifact.
+
+```sh
+# Rebuild every native package for Debian
+curl -X UPDATE -H "Authorization: Bearer $TOKEN" \
+  https://genmirror.peacockos.org/native/debian/edge/arm64/
+
+# Rebuild one Arch package at a pinned ports commit
+curl -X UPDATE -H "Authorization: Bearer $TOKEN" \
+  -d '{"ref":"'$GITHUB_SHA'"}' \
+  https://genmirror.peacockos.org/native/arch/edge/aarch64/peacock-mobile-de
+```
+
+Native jobs are serialized with feather jobs by the single worker. The worker
+refreshes its staging tree from the live repo before building, so a
+single-package rebuild keeps every other published artifact.
 
 ### Status and health
 
@@ -117,7 +171,7 @@ include `status_url`, timestamps, the requesting user, the result JSON, and
 | `200` | An identical queued/running job already exists; returned with `deduplicated: true`. |
 | `401` | Missing, invalid, expired, or non-API token. |
 | `403` | Valid token, but the user is not in `peacock-maintainers`. |
-| `404` | Path does not match a feather repository layout. |
+| `404` | Path does not match a feather or native repository layout. |
 | `411` | Chunked request body. |
 | `413` | Request body larger than the small JSON options limit. |
 | `422` | Unsupported channel/target, invalid `ref`, or unknown request option. |
@@ -171,7 +225,7 @@ token, restart `pkgd` (or wait out the TTL) before expecting `401`.
 | --- | --- |
 | `/home/tiel/sda1/peacock-build` | Build root (`PKGD_ROOT`). |
 | `/home/tiel/sda1/peacock-build/service` | Deployed `pkgd.py`, `worker.py`, `jobqueue.py`; mounted read-only at `/app` in the container. |
-| `/home/tiel/sda1/peacock-build/bin` | `ftr`, `peacock`, and the `pkg-worker` wrapper. |
+| `/home/tiel/sda1/peacock-build/bin` | `ftr`, `peacock`, `peacock-native`, and the `pkg-worker` wrapper. |
 | `/home/tiel/sda1/peacock-build/repo/peacock-ports-feather` | Working checkout (`PEACOCK_PORTS_DIR`); the worker fetches refs here. |
 | `/home/tiel/sda1/peacock-build/state/pkgd.sqlite` | Shared job queue (`PKGD_DB`). |
 | `/home/tiel/sda1/peacock-build/state/logs` | Per-job logs. |
@@ -184,6 +238,11 @@ token, restart `pkgd` (or wait out the TTL) before expecting `401`.
 | `/home/tiel/sda1/peacock-build/peacock-var/rootfs-feather/aarch64` | Installed aarch64 feather rootfs. |
 | `/home/tiel/sda1/peacock-build/peacock-var/rootfs-feather/x86_64` | Installed x86_64 feather rootfs (host-arch cross builds). |
 | `/home/tiel/sda1/peacock-build/state/peacock-sandbox.json` | Peacock config for sandbox builds; the worker rewrites it with `work_dir=FEATHER_WORK`. |
+| `/home/tiel/sda1/peacock-build/state/peacock-native.json` | Peacock config for native builds; the worker rewrites it with `work_dir=NATIVE_WORK`. |
+| `/home/tiel/sda1/peacock-build/native/peacock` | Native build work dir (`PKGD_NATIVE_WORK`); rootfs trees live in `native-root/<flavor>/<arch>`. |
+| `/home/tiel/sda1/peacock-build/out/native` | Native staging trees (`PKGD_NATIVE_OUT`), seeded from the live repo. |
+| `/home/tiel/sda1/peacock-build/out/native-build` | Per-job `build-native` output (`PKGD_NATIVE_BUILD`). |
+| `/home/tiel/sda1/peacock-build/keys/native` | Native signing keys (`PKGD_NATIVE_KEYS`); see below. |
 | `/home/tiel/sda1/peacock-services/caddy/config/genmirror` | Live Caddy tree (`PKGD_LIVE`). |
 | `/home/tiel/sda1/peacock-services/stack` | Compose stack and Caddyfile. |
 
@@ -290,6 +349,14 @@ Sandbox rollout is controlled by the wrapper environment:
 | `PKGD_SANDBOX` | `1` in the installed wrapper | Use the bwrap path for eligible feather builds. Set `0` to force the jail (rollback). |
 | `PKGD_SANDBOX_ROOTFS_DIR` | `$ROOT/peacock-var/rootfs` | Base dir containing `<host-arch>/` and `aarch64/` rootfs artifacts. |
 | `PKGD_SANDBOX_CONFIG` | `$ROOT/state/peacock-sandbox.json` | Peacock config written at startup with `work_dir=$PKGD_FEATHER_WORK`. |
+| `PKGD_NATIVE_BIN` | `$ROOT/bin/peacock-native` | `build-native` binary; must be executable. |
+| `PKGD_NATIVE_WORK` | `$ROOT/native/peacock` | Native work dir; rootfs trees live under `native-root/`. |
+| `PKGD_NATIVE_CONFIG` | `$ROOT/state/peacock-native.json` | Peacock config written at startup with `work_dir=$PKGD_NATIVE_WORK`. |
+| `PKGD_NATIVE_KEYS` | `$ROOT/keys/native` | Native key tree. The worker refuses to start if a required key is missing. |
+| `PKGD_NATIVE_OUT` | `$ROOT/out/native` | Native staging root, seeded from the live tree. |
+| `PKGD_NATIVE_BUILD` | `$ROOT/out/native-build` | Per-job `build-native` output directory. |
+| `PKGD_NATIVE_JOBS` | `4` | Parallel build width passed to `build-native --jobs`. |
+| `PKGD_NATIVE_GPG_FPR` | `keys/native/gpg/fingerprint.txt` | Optional override for the native GPG fingerprint. |
 
 The worker refuses to start with sandbox enabled if either rootfs artifact or
 the generated config is missing. It also prefers the normalized rootfs trees
@@ -307,8 +374,21 @@ Deploying a source change:
 install -m 0644 pkgd.py worker.py jobqueue.py \
   /home/tiel/sda1/peacock-build/service/
 install -m 0755 pkg-worker /home/tiel/sda1/peacock-build/bin/pkg-worker
+# Build the native CLI from the Peacock checkout, then install it:
+(cd /home/tiel/sda1/peacock-build/repo/Peacock && go build -o \
+  /home/tiel/sda1/peacock-build/bin/peacock-native ./cmd/peacock)
 sudo docker compose restart pkgd
 sudo /etc/init.d/pkg-worker restart
+```
+
+Provision the native keys once, under `$ROOT/keys/native/`:
+
+```
+keys/native/gpg/                         GPG home (peacock-native.gpg, .asc,
+                                         RPM-GPG-KEY-peacock-native,
+                                         fingerprint.txt)
+keys/native/alpine/peacock-native.rsa    abuild key (+ .pub)
+keys/native/void/peacock-native.rsa      PKCS#1 PEM (+ .plist)
 ```
 
 The worker opens the queue directly, so `pkgd` and `pkg-worker` must see the
@@ -324,6 +404,26 @@ They are never mounted into `pkgd`, and must never be committed.
 | --- | --- | --- |
 | Feather repo/package | `keys/genmirror/genmirror.sec` | Public key `genmirror.pub`; `ftr` reports key id `AB68740F45487FFA`. |
 | Rootfs (per arch) | `keys/rootfs-aarch64/rootfs.key`, `keys/rootfs-x86_64/rootfs.key` | Never mounted into a build sandbox; only `peacock rootfs sign` uses them. |
+| Arch native packages/repo | `keys/native/gpg/` | GPG keyring; fingerprint in `fingerprint.txt`. `repo-add --sign` signs the db and files databases. |
+| Alpine native packages/index | `keys/native/alpine/peacock-native.rsa` (+ `.pub`) | `build-native --sign-key` signs each `.apk`; `abuild-sign` signs `APKINDEX.tar.gz`. |
+| Debian/Kali native repo | `keys/native/gpg/peacock-native.asc` | `InRelease`/`Release.gpg` are produced on the host with the same GPG key. |
+| Fedora/openSUSE native packages/repo | `keys/native/gpg/` | `rpmsign` signs each `.rpm` inside the chroot; the host signs `repodata/repomd.xml.asc`. |
+| Void native packages/repo | `keys/native/void/peacock-native.rsa` (+ `.plist`) | `xbps-rindex -S` signs each `.xbps`; `-s --signedby` signs the index. The key must be PKCS#1 PEM. |
+
+The public key is copied into the repo on every publish, and the device
+verifies it against the blueprint's `[native].key_sha256` pin. The pins live in
+`peacock-ports/blueprints/<flavor>/configure.toml`:
+
+| Flavor | Key file | SHA-256 |
+| --- | --- | --- |
+| `arch` | `peacock-native.gpg` | `0ea89887bf0b981daea0d742dd9278c0314b87610c40594582c9ae43dc8ae9f6` |
+| `alpine` | `peacock-native.rsa.pub` | `362827a1879edd3a5ffcaa5514021aa9ccba7c4d9d6f85f411108e9d8247fb92` |
+| `debian`, `kali`, `fedora`, `opensuse` | `peacock-native.asc` / `RPM-GPG-KEY-peacock-native` | `d6c1914fd7186138c7fb6b878ab86885e30b81f546341070af3bf7d92a93fe3b` |
+| `void` | `peacock-native.plist` | `ba15a2d5380a326bcd11c67ed8f07aa64a0cb1597d82e713a8b8f96c3da0f8a5` |
+
+The worker refuses to publish when the staged key does not match the pin. Void
+also requires a non-empty pin because `xbps` has no HTTPS-only trust mode; the
+other flavors fall back to HTTPS-only when the pin is empty.
 
 `ftr-sign` signatures are accepted by `ftr` (use `ftr sync` / `ftr install` to
 verify). The `minisign` CLI rejects them with `Unsupported signature
@@ -331,9 +431,16 @@ algorithm`; that is expected.
 
 ## Build prerequisites and quirks
 
-- **No distro chroots.** The Arch/ALARM and Alpine chroots, pacman keyrings,
-  and `feather-jail` wrapper were removed on 2026-12-02. The worker requires
-  only the two feather rootfs artifacts and `bin/peacock-feather`.
+- **Feather builds use no distro chroots.** The Arch/ALARM and Alpine chroots,
+  pacman keyrings, and `feather-jail` wrapper were removed on 2026-12-02. The
+  feather lane requires only the two feather rootfs artifacts and
+  `bin/peacock-feather`.
+- **Native builds provision their own chroots.** `peacock build-native` creates
+  `<NATIVE_WORK>/native-root/<flavor>/aarch64` from the flavor's install
+  blueprint archive, installs the packager tooling (`[native]` essentials plus
+  the port's `build_deps`), and builds there. The first job per flavor is slow;
+  later jobs reuse the root. Fedora needs `rpm-sign`; openSUSE has no such
+  package and gets `rpmsign` from `rpm`.
 - Builds time out after 7200 seconds (`PKGD_BUILD_TIMEOUT`); the worker polls
   every 2 seconds (`PKGD_POLL_SECONDS`). On startup, jobs left `running` by a
   previous worker process are marked failed so they do not block the active
@@ -490,8 +597,14 @@ builds, signs, and publishes with `rsync --delay-updates`:
 That ordering prevents clients from seeing an index that references files
 which have not landed yet. Old package files and `.bak-*` copies may remain in
 the live tree; they are excluded from the staging copy and are not indexed.
-Native indexes are regenerated by their producers; the feather index is
-regenerated with `ftr index` and signed with `ftr-sign`.
+
+Native publishing follows the same rule. The worker refreshes staging from the
+live tree, builds into a separate output dir, signs and verifies the key pin,
+then rsyncs packages first and metadata/key last. Alpine publishes the index
+and arch packages under `native/alpine/edge/aarch64/` and noarch packages under
+`native/alpine/edge/noarch/`; `mobile.sh` points `apk` at the channel root.
+Every other flavor keeps the arch directory as the repo root. The feather
+index is regenerated with `ftr index` and signed with `ftr-sign`.
 
 ## Operations
 

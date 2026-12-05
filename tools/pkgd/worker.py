@@ -13,9 +13,12 @@ connections (git/HTTPS/peacock) and writes to local paths.
 from __future__ import annotations
 
 import fcntl
+import gzip
 import hashlib
+import io
 import json
 import logging
+import lzma
 import os
 import platform
 import re
@@ -25,8 +28,11 @@ import signal
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import tomllib
+import uuid
+from email.utils import formatdate
 from pathlib import Path
 
 import jobqueue
@@ -80,6 +86,77 @@ HOST_ARCH = _host_arch()
 GENMIRROR_SEC = Path(
     os.environ.get("PKGD_GENMIRROR_SEC", KEYS / "genmirror/genmirror.sec")
 ).resolve()
+# Native repos are built with `peacock build-native` in the flavor's own
+# chroot. The worker is the only place that sees the distro signing keys.
+NATIVE_BIN = Path(
+    os.environ.get("PKGD_NATIVE_BIN", BIN / "peacock-native")
+).resolve()
+NATIVE_WORK = Path(
+    os.environ.get("PKGD_NATIVE_WORK", ROOT / "native/peacock")
+).resolve()
+NATIVE_CONFIG = Path(
+    os.environ.get("PKGD_NATIVE_CONFIG", STATE / "peacock-native.json")
+).resolve()
+NATIVE_KEYS = Path(
+    os.environ.get("PKGD_NATIVE_KEYS", KEYS / "native")
+).resolve()
+NATIVE_GPG = Path(
+    os.environ.get("PKGD_NATIVE_GPG", NATIVE_KEYS / "gpg")
+).resolve()
+NATIVE_ALPINE_KEY = Path(
+    os.environ.get(
+        "PKGD_NATIVE_ALPINE_KEY", NATIVE_KEYS / "alpine/peacock-native.rsa"
+    )
+).resolve()
+NATIVE_VOID_KEY = Path(
+    os.environ.get(
+        "PKGD_NATIVE_VOID_KEY", NATIVE_KEYS / "void/peacock-native.rsa"
+    )
+).resolve()
+NATIVE_GPG_KEY = NATIVE_GPG / "peacock-native.gpg"
+NATIVE_GPG_ASC = NATIVE_GPG / "peacock-native.asc"
+NATIVE_RPM_KEY = NATIVE_GPG / "RPM-GPG-KEY-peacock-native"
+NATIVE_ALPINE_PUB = NATIVE_ALPINE_KEY.with_name(NATIVE_ALPINE_KEY.name + ".pub")
+NATIVE_VOID_PLIST = NATIVE_KEYS / "void/peacock-native.plist"
+NATIVE_GPG_FPR = os.environ.get("PKGD_NATIVE_GPG_FPR", "").strip()
+NATIVE_VOID_SIGNER = "PeacockOS Native <native@peacockos.org>"
+NATIVE_OUT = Path(
+    os.environ.get("PKGD_NATIVE_OUT", OUT / "native")
+).resolve()
+NATIVE_BUILD = Path(
+    os.environ.get("PKGD_NATIVE_BUILD", OUT / "native-build")
+).resolve()
+NATIVE_JOBS = int(os.environ.get("PKGD_NATIVE_JOBS", "4"))
+
+# Repo arch spelling per flavor. Debian and Kali publish arm64.
+NATIVE_REPO_ARCH = {
+    "arch": "aarch64",
+    "alpine": "aarch64",
+    "debian": "arm64",
+    "kali": "arm64",
+    "fedora": "aarch64",
+    "opensuse": "aarch64",
+    "void": "aarch64",
+}
+NATIVE_BUILD_ARCH = {"aarch64": "aarch64", "arm64": "aarch64"}
+NATIVE_KEY_NAMES = {
+    "arch": "peacock-native.gpg",
+    "alpine": "peacock-native.rsa.pub",
+    "debian": "peacock-native.asc",
+    "kali": "peacock-native.asc",
+    "fedora": "RPM-GPG-KEY-peacock-native",
+    "opensuse": "RPM-GPG-KEY-peacock-native",
+    "void": "peacock-native.plist",
+}
+NATIVE_ARTIFACT_SUFFIXES = {
+    "arch": ".pkg.tar.zst",
+    "alpine": ".apk",
+    "debian": ".deb",
+    "kali": ".deb",
+    "fedora": ".rpm",
+    "opensuse": ".rpm",
+    "void": ".xbps",
+}
 LOG_DIR = STATE / "logs"
 LOCK_PATH = STATE / "worker.lock"
 BUILD_TIMEOUT = int(os.environ.get("PKGD_BUILD_TIMEOUT", "7200"))
@@ -722,6 +799,927 @@ def build_feather(job: dict, log, ports_root: Path | None = None) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# Native packages
+#
+# Native jobs build a flavor's packages with `peacock build-native` inside the
+# flavor's own rootfs, sign them with that distro's key, regenerate the repo
+# metadata, and publish the result under native/<flavor>/<channel>/<arch>/.
+# The worker is the only process that sees the native signing keys.
+# ---------------------------------------------------------------------------
+
+NATIVE_SKIP_DIRS = {
+    "blueprints", "docs", "flavors", "lib", "out", "tests", "tools",
+    "__pycache__",
+}
+
+
+def native_repo_arch(flavor: str) -> str:
+    try:
+        return NATIVE_REPO_ARCH[flavor]
+    except KeyError as exc:
+        raise BuildError(f"unsupported native flavor: {flavor!r}") from exc
+
+
+def native_build_arch(repo_arch: str) -> str:
+    try:
+        return NATIVE_BUILD_ARCH[repo_arch]
+    except KeyError as exc:
+        raise BuildError(f"unsupported native repo arch: {repo_arch!r}") from exc
+
+
+def native_stage_dir(flavor: str, channel: str, repo_arch: str) -> Path:
+    # Alpine's repository root contains both <arch>/ and noarch/; every other
+    # flavor keeps the arch directory as the repository root.
+    if flavor == "alpine":
+        return NATIVE_OUT / flavor / channel
+    return NATIVE_OUT / flavor / channel / repo_arch
+
+
+def native_live_dir(flavor: str, channel: str, repo_arch: str) -> Path:
+    if flavor == "alpine":
+        return LIVE / "native" / flavor / channel
+    return LIVE / "native" / flavor / channel / repo_arch
+
+
+def native_rootfs(flavor: str, build_arch: str) -> Path:
+    return NATIVE_WORK / "native-root" / flavor / build_arch
+
+
+def write_native_config() -> None:
+    """Write the Peacock config used by `peacock build-native`."""
+    NATIVE_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    NATIVE_WORK.mkdir(parents=True, exist_ok=True)
+    NATIVE_CONFIG.write_text(
+        json.dumps({"work_dir": str(NATIVE_WORK)}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    os.chmod(NATIVE_CONFIG, 0o644)
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def native_gpg_fpr() -> str:
+    if NATIVE_GPG_FPR:
+        return NATIVE_GPG_FPR
+    try:
+        value = (NATIVE_GPG / "fingerprint.txt").read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise BuildError(f"cannot read native GPG fingerprint: {exc}") from exc
+    if not value:
+        raise BuildError("native GPG fingerprint is empty")
+    return value
+
+
+def native_port_packages(ports_root: Path, flavor: str) -> dict[str, dict]:
+    """Return every port that opts into native packaging for this flavor.
+
+    A port participates when its package.toml has a ``[native]`` table and its
+    [package].flavor list either omits the flavor axis or names this flavor.
+    """
+    packages: dict[str, dict] = {}
+    for category in sorted(ports_root.iterdir()):
+        if (
+            not category.is_dir()
+            or category.name.startswith(".")
+            or category.name in NATIVE_SKIP_DIRS
+        ):
+            continue
+        for port in sorted(category.iterdir()):
+            if not port.is_dir() or port.name.startswith("."):
+                continue
+            manifest_path = port / "package.toml"
+            if not manifest_path.is_file():
+                continue
+            try:
+                manifest = load_toml(manifest_path)
+            except BuildError:
+                continue
+            native = manifest.get("native")
+            if not isinstance(native, dict):
+                continue
+            pkg = manifest.get("package") or {}
+            name = pkg.get("name")
+            if not isinstance(name, str) or not name:
+                continue
+            flavors = pkg.get("flavor") or []
+            if isinstance(flavors, str):
+                flavors = [flavors]
+            if flavors and flavor not in {str(f) for f in flavors}:
+                continue
+            arch = native.get("arch") or []
+            if isinstance(arch, str):
+                arch = [arch]
+            noarch = any(
+                str(a).strip().lower() in ("any", "noarch", "all")
+                for a in arch
+            )
+            packages[name] = {
+                "port": port,
+                "manifest": manifest,
+                "noarch": noarch,
+            }
+    return packages
+
+
+def native_artifact_owner(
+    filename: str, packages: dict[str, dict], suffix: str
+) -> str | None:
+    """Return the package name that owns an artifact filename.
+
+    Package names are prefixes of their artifact names, so choose the longest
+    matching name. Companions (``.sig`` / ``.sig2``) resolve to the package.
+    """
+    stem = filename
+    for extra in (".sig2", ".sig"):
+        if stem.endswith(extra):
+            stem = stem[: -len(extra)]
+            break
+    if not stem.endswith(suffix):
+        return None
+    stem = stem[: -len(suffix)]
+    owner: str | None = None
+    for name in packages:
+        if (
+            stem == name
+            or stem.startswith(name + "-")
+            or stem.startswith(name + "_")
+        ):
+            if owner is None or len(name) > len(owner):
+                owner = name
+    return owner
+
+
+def native_resolve_target(
+    target: str, packages: dict[str, dict], suffix: str
+) -> str | None:
+    if not target:
+        return None
+    if target in packages:
+        return target
+    owner = native_artifact_owner(target, packages, suffix)
+    if owner is not None:
+        return owner
+    raise BuildError(
+        f"no [native] port matches target {target!r} for this flavor"
+    )
+
+
+def native_build_argv(
+    ports_root: Path, flavor: str, out_dir: Path, names: list[str]
+) -> list[str]:
+    argv = [
+        str(NATIVE_BIN),
+        "--config", str(NATIVE_CONFIG),
+        "build-native",
+        "--flavor", flavor,
+        "--arch", native_build_arch(native_repo_arch(flavor)),
+        "--ports-root", str(ports_root),
+        "--out", str(out_dir),
+        "--jobs", str(NATIVE_JOBS),
+    ]
+    if flavor == "alpine":
+        # abuild embeds this key's name in every package signature; the
+        # matching .pub is installed by the device from the repo.
+        argv += ["--sign-key", str(NATIVE_ALPINE_KEY)]
+    argv += names
+    return argv
+
+
+def native_key_source(flavor: str) -> Path:
+    if flavor == "arch":
+        return NATIVE_GPG_KEY
+    if flavor == "alpine":
+        return NATIVE_ALPINE_PUB
+    if flavor in ("debian", "kali"):
+        return NATIVE_GPG_ASC
+    if flavor in ("fedora", "opensuse"):
+        return NATIVE_RPM_KEY
+    if flavor == "void":
+        return NATIVE_VOID_PLIST
+    raise BuildError(f"unsupported native flavor: {flavor!r}")
+
+
+def native_key_dest(flavor: str, stage: Path, repo_arch: str) -> Path:
+    name = NATIVE_KEY_NAMES[flavor]
+    if flavor == "alpine":
+        return stage / repo_arch / name
+    return stage / name
+
+
+def native_install_key(flavor: str, stage: Path, repo_arch: str, log) -> None:
+    source = native_key_source(flavor)
+    dest = native_key_dest(flavor, stage, repo_arch)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, dest)
+    os.chmod(dest, 0o644)
+    if flavor == "arch":
+        # Keep the armored form next to the binary key for humans; the
+        # device only fetches peacock-native.gpg.
+        asc = stage / "peacock-native.gpg.asc"
+        shutil.copy2(NATIVE_GPG_ASC, asc)
+        os.chmod(asc, 0o644)
+    log_line(log, f"installed native key {dest.name}")
+
+
+def native_key_pin(ports_root: Path, flavor: str) -> tuple[str, str]:
+    config = load_toml(ports_root / "blueprints" / flavor / "configure.toml")
+    native = config.get("native") or {}
+    pin = str(native.get("key_sha256") or "").strip().lower()
+    name = str(native.get("key_name") or "").strip()
+    return pin, name
+
+
+def native_verify_key_pin(
+    flavor: str, stage: Path, repo_arch: str, ports_root: Path, log
+) -> str:
+    pin, configured_name = native_key_pin(ports_root, flavor)
+    expected_name = NATIVE_KEY_NAMES[flavor]
+    if configured_name and configured_name != expected_name:
+        raise BuildError(
+            f"{flavor} configure.toml names key {configured_name!r}, "
+            f"but the publisher writes {expected_name!r}"
+        )
+    key = native_key_dest(flavor, stage, repo_arch)
+    if not key.is_file():
+        raise BuildError(f"native key was not staged: {key}")
+    digest = sha256_file(key)
+    if pin:
+        if digest != pin:
+            raise BuildError(
+                f"native key digest mismatch for {flavor}: "
+                f"published {digest}, blueprint pins {pin}"
+            )
+        log_line(log, f"verified {flavor} key pin {digest}")
+    elif flavor == "void":
+        raise BuildError(
+            "Void requires a pinned native key: xbps has no HTTPS-only mode"
+        )
+    else:
+        log_line(
+            log,
+            f"warning: {flavor} has no native key_sha256 pin; "
+            "the device will trust the repo over HTTPS only",
+        )
+    return digest
+
+
+def native_metadata_relpaths(
+    flavor: str, stage: Path, repo_arch: str
+) -> list[Path]:
+    """Return metadata paths relative to the staging root."""
+    key = NATIVE_KEY_NAMES[flavor]
+    paths: list[Path] = []
+    if flavor == "arch":
+        for path in stage.iterdir():
+            if path.name.startswith(("peacock.db", "peacock.files")):
+                paths.append(path)
+            elif path.name in (key, "peacock-native.gpg.asc"):
+                paths.append(path)
+    elif flavor == "alpine":
+        paths.append(stage / repo_arch / "APKINDEX.tar.gz")
+        paths.append(stage / repo_arch / key)
+    elif flavor in ("debian", "kali"):
+        for name in (
+            "Packages", "Packages.gz", "Release", "Release.gpg", "InRelease", key,
+        ):
+            paths.append(stage / name)
+    elif flavor in ("fedora", "opensuse"):
+        repodata = stage / "repodata"
+        if repodata.is_dir():
+            paths.extend(sorted(p for p in repodata.rglob("*") if p.is_file()))
+        paths.append(stage / key)
+    elif flavor == "void":
+        paths.append(stage / f"{repo_arch}-repodata")
+        paths.append(stage / key)
+    else:
+        raise BuildError(f"unsupported native flavor: {flavor!r}")
+    return [path.relative_to(stage) for path in paths if path.exists()]
+
+
+def native_metadata_excludes(flavor: str, repo_arch: str) -> list[str]:
+    """Anchored rsync exclude patterns for the metadata publish phase."""
+    key = NATIVE_KEY_NAMES[flavor]
+    if flavor == "arch":
+        return [
+            "/peacock.db*", "/peacock.files*",
+            f"/{key}", "/peacock-native.gpg.asc",
+        ]
+    if flavor == "alpine":
+        return [f"/{repo_arch}/APKINDEX.tar.gz", f"/{repo_arch}/{key}"]
+    if flavor in ("debian", "kali"):
+        return ["/Packages*", "/Release*", "/InRelease", f"/{key}"]
+    if flavor in ("fedora", "opensuse"):
+        return ["/repodata/", f"/{key}"]
+    if flavor == "void":
+        return [f"/{repo_arch}-repodata", f"/{key}"]
+    raise BuildError(f"unsupported native flavor: {flavor!r}")
+
+
+def publish_native(
+    stage: Path,
+    live: Path,
+    metadata: list[Path],
+    flavor: str,
+    repo_arch: str,
+    log,
+) -> None:
+    """Publish packages first, then metadata, then verify the bytes."""
+    live.mkdir(parents=True, exist_ok=True)
+    excludes: list[str] = []
+    for pattern in native_metadata_excludes(flavor, repo_arch):
+        excludes += ["--exclude", pattern]
+    run_cmd(
+        [
+            "rsync", "-a", "--delay-updates", "--chmod=D755,F644",
+            "--exclude", "*.bak*", *excludes,
+            str(stage) + "/", str(live) + "/",
+        ],
+        log,
+        timeout=3600,
+    )
+    if not metadata:
+        raise BuildError("native publish has no metadata files")
+    fd, list_path = tempfile.mkstemp(prefix="pkgd-native-", suffix=".files")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            for rel in metadata:
+                fh.write(str(rel) + "\n")
+        run_cmd(
+            [
+                "rsync", "-a", "--delay-updates", "--chmod=D755,F644",
+                f"--files-from={list_path}",
+                str(stage) + "/", str(live) + "/",
+            ],
+            log,
+            timeout=600,
+        )
+    finally:
+        try:
+            os.unlink(list_path)
+        except OSError:
+            pass
+    for rel in metadata:
+        staged = stage / rel
+        published = live / rel
+        if not published.is_file():
+            raise BuildError(f"published native metadata is missing: {rel}")
+        if sha256_file(staged) != sha256_file(published):
+            raise BuildError(f"published native metadata differs: {rel}")
+    log_line(log, f"published native repo to {live}")
+
+
+def native_chroot_run(root: Path, script: str, log, timeout: int | None = None) -> None:
+    run_cmd(
+        [
+            "sudo", "chroot", str(root), "/bin/sh", "-c",
+            "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; " + script,
+        ],
+        log,
+        timeout=timeout or BUILD_TIMEOUT,
+    )
+
+
+def native_chroot_path(root: Path, rel: str) -> Path:
+    """Map an in-chroot absolute path to its host path under root."""
+    return root / rel.lstrip("/")
+
+
+def native_chroot_put(root: Path, source: Path, rel: str, log) -> None:
+    dest = native_chroot_path(root, rel)
+    run_cmd(["sudo", "rm", "-rf", str(dest)], log)
+    run_cmd(["sudo", "mkdir", "-p", str(dest)], log)
+    run_cmd(
+        ["sudo", "rsync", "-a", str(source) + "/", str(dest) + "/"],
+        log,
+        timeout=1800,
+    )
+
+
+def native_chroot_put_file(
+    root: Path, source: Path, rel: str, log, mode: str = "644"
+) -> None:
+    dest = native_chroot_path(root, rel)
+    run_cmd(["sudo", "mkdir", "-p", str(dest.parent)], log)
+    run_cmd(["sudo", "install", "-m", mode, str(source), str(dest)], log)
+
+
+def native_chroot_get_dir(root: Path, rel: str, dest: Path, log) -> None:
+    source = native_chroot_path(root, rel)
+    run_cmd(["sudo", "rm", "-rf", str(dest)], log)
+    run_cmd(["sudo", "mkdir", "-p", str(dest.parent)], log)
+    run_cmd(["sudo", "rsync", "-a", str(source) + "/", str(dest) + "/"], log)
+    run_cmd(
+        ["sudo", "chown", "-R", f"{os.getuid()}:{os.getgid()}", str(dest)],
+        log,
+    )
+
+
+def native_chroot_get_file(root: Path, rel: str, dest: Path, log) -> None:
+    source = native_chroot_path(root, rel)
+    run_cmd(["sudo", "mkdir", "-p", str(dest.parent)], log)
+    run_cmd(["sudo", "cp", "-a", str(source), str(dest)], log)
+    run_cmd(
+        ["sudo", "chown", f"{os.getuid()}:{os.getgid()}", str(dest)],
+        log,
+    )
+
+
+def native_gpg(args: list[str], log, timeout: int | None = None) -> None:
+    env = base_env()
+    env["GNUPGHOME"] = str(NATIVE_GPG)
+    run_cmd(
+        ["gpg", "--batch", "--yes", "--homedir", str(NATIVE_GPG), *args],
+        log,
+        env=env,
+        timeout=timeout or 600,
+    )
+
+
+def native_sign_arch(artifacts: list[Path], log) -> None:
+    for artifact in artifacts:
+        sig = Path(str(artifact) + ".sig")
+        if sig.exists():
+            sig.unlink()
+        native_gpg(
+            ["--detach-sign", "--output", str(sig), str(artifact)], log
+        )
+        os.chmod(sig, 0o644)
+
+
+def native_sign_rpm(
+    flavor: str, build_arch: str, artifacts: list[Path], log
+) -> None:
+    if not artifacts:
+        return
+    root = native_rootfs(flavor, build_arch)
+    if not root.is_dir():
+        raise BuildError(f"native root missing for RPM signing: {root}")
+    temp = f"/tmp/peacock-rpm-sign-{uuid.uuid4().hex[:10]}"
+    native_chroot_run(
+        root, f"rm -rf {temp} && mkdir -p {temp}/rpm {temp}/gpg", log
+    )
+    try:
+        native_chroot_put(root, NATIVE_GPG, f"{temp}/gpg", log)
+        native_chroot_run(root, f"chown -R 0:0 {temp}/gpg", log)
+        for artifact in artifacts:
+            native_chroot_put_file(
+                root, artifact, f"{temp}/rpm/{artifact.name}", log
+            )
+        fpr = native_gpg_fpr()
+        native_chroot_run(
+            root,
+            f"cd {temp}/rpm && GNUPGHOME={temp}/gpg "
+            f"rpmsign --addsign "
+            f"--define '_gpg_path {temp}/gpg' "
+            f"--define '_gpg_name {fpr}' *.rpm",
+            log,
+            timeout=1800,
+        )
+        for artifact in artifacts:
+            native_chroot_get_file(
+                root, f"{temp}/rpm/{artifact.name}", artifact, log
+            )
+    finally:
+        native_chroot_run(root, f"rm -rf {temp}", log)
+
+
+def native_sign_void(
+    build_arch: str, artifacts: list[Path], log
+) -> None:
+    if not artifacts:
+        return
+    root = native_rootfs("void", build_arch)
+    if not root.is_dir():
+        raise BuildError(f"native root missing for Void signing: {root}")
+    temp = f"/tmp/peacock-void-sign-{uuid.uuid4().hex[:10]}"
+    native_chroot_run(root, f"rm -rf {temp} && mkdir -p {temp}", log)
+    try:
+        native_chroot_put_file(
+            root, NATIVE_VOID_KEY, f"{temp}/peacock-native.rsa", log, "600"
+        )
+        for artifact in artifacts:
+            native_chroot_put_file(
+                root, artifact, f"{temp}/{artifact.name}", log
+            )
+        native_chroot_run(
+            root,
+            f"cd {temp} && xbps-rindex -S "
+            f"--privkey peacock-native.rsa "
+            f"--signedby {shlex.quote(NATIVE_VOID_SIGNER)} *.xbps",
+            log,
+            timeout=1800,
+        )
+        for artifact in artifacts:
+            native_chroot_get_file(
+                root, f"{temp}/{artifact.name}", artifact, log
+            )
+            sig = Path(str(artifact) + ".sig2")
+            native_chroot_get_file(
+                root, f"{temp}/{artifact.name}.sig2", sig, log
+            )
+    finally:
+        native_chroot_run(root, f"rm -rf {temp}", log)
+
+
+def native_arch_metadata(stage: Path, log) -> None:
+    for path in list(stage.iterdir()):
+        if path.name.startswith(("peacock.db", "peacock.files")):
+            path.unlink()
+    packages = sorted(stage.glob("*.pkg.tar.zst"))
+    if not packages:
+        raise BuildError("no Arch packages to index")
+    env = base_env()
+    env["GNUPGHOME"] = str(NATIVE_GPG)
+    run_cmd(
+        [
+            "repo-add", "--nocolor", "--sign", "--key", native_gpg_fpr(),
+            str(stage / "peacock.db.tar.gz"),
+            *[str(p) for p in packages],
+        ],
+        log,
+        env=env,
+        timeout=1800,
+    )
+    db_sig = stage / "peacock.db.tar.gz.sig"
+    db_link = stage / "peacock.db.sig"
+    if db_sig.is_file() and not db_link.exists():
+        db_link.symlink_to(db_sig.name)
+    if not (stage / "peacock.db").exists():
+        raise BuildError("repo-add did not write peacock.db")
+    if not db_sig.is_file():
+        raise BuildError("repo-add did not sign peacock.db")
+
+
+def native_alpine_metadata(
+    stage: Path, repo_arch: str, build_arch: str, log
+) -> None:
+    root = native_rootfs("alpine", build_arch)
+    if not root.is_dir():
+        raise BuildError(f"native root missing for Alpine indexing: {root}")
+    temp = f"/tmp/peacock-apk-index-{uuid.uuid4().hex[:10]}"
+    native_chroot_run(root, f"rm -rf {temp} && mkdir -p {temp}/apks", log)
+    try:
+        for directory in (stage / repo_arch, stage / "noarch"):
+            if not directory.is_dir():
+                continue
+            for package in sorted(directory.glob("*.apk")):
+                native_chroot_put_file(
+                    root, package, f"{temp}/apks/{package.name}", log
+                )
+        native_chroot_put_file(
+            root, NATIVE_ALPINE_KEY, f"{temp}/peacock-native.rsa", log, "600"
+        )
+        native_chroot_put_file(
+            root, NATIVE_ALPINE_PUB, f"{temp}/peacock-native.rsa.pub", log
+        )
+        native_chroot_run(
+            root,
+            f"cd {temp}/apks && apk index -o APKINDEX.tar.gz *.apk && "
+            f"abuild-sign -k {temp}/peacock-native.rsa APKINDEX.tar.gz",
+            log,
+            timeout=1800,
+        )
+        native_chroot_get_file(
+            root,
+            f"{temp}/apks/APKINDEX.tar.gz",
+            stage / repo_arch / "APKINDEX.tar.gz",
+            log,
+        )
+    finally:
+        native_chroot_run(root, f"rm -rf {temp}", log)
+
+
+def _ar_members(path: Path):
+    data = path.read_bytes()
+    if not data.startswith(b"!<arch>\n"):
+        raise BuildError(f"{path} is not an ar archive")
+    offset = 8
+    while offset + 60 <= len(data):
+        header = data[offset:offset + 60]
+        offset += 60
+        name = header[:16].decode("ascii", "replace").strip()
+        if name.endswith("/"):
+            name = name[:-1]
+        try:
+            size = int(header[48:58].decode("ascii").strip() or "0")
+        except ValueError as exc:
+            raise BuildError(f"{path}: bad ar header") from exc
+        payload = data[offset:offset + size]
+        offset += size + (size % 2)
+        yield name, payload
+
+
+def deb_control(path: Path) -> str:
+    """Extract the control stanza from a .deb without dpkg."""
+    for name, payload in _ar_members(path):
+        if not name.startswith("control.tar"):
+            continue
+        if name.endswith(".gz"):
+            raw = gzip.decompress(payload)
+        elif name.endswith(".xz"):
+            raw = lzma.decompress(payload)
+        elif name.endswith(".zst"):
+            try:
+                from compression import zstd  # type: ignore[attr-defined]
+
+                raw = zstd.decompress(payload)
+            except ImportError:
+                proc = subprocess.run(
+                    ["zstd", "-dc"],
+                    input=payload,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+                if proc.returncode != 0:
+                    raise BuildError(f"{path}: cannot decompress control.tar.zst")
+                raw = proc.stdout
+        elif name.endswith(".tar"):
+            raw = payload
+        else:
+            raise BuildError(f"{path}: unsupported control archive {name}")
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as archive:
+            member = next(
+                (
+                    item for item in archive.getmembers()
+                    if item.name in ("control", "./control")
+                    or item.name.endswith("/control")
+                ),
+                None,
+            )
+            if member is None:
+                raise BuildError(f"{path}: control.tar has no control file")
+            handle = archive.extractfile(member)
+            if handle is None:
+                raise BuildError(f"{path}: cannot read control file")
+            return handle.read().decode("utf-8", "replace")
+    raise BuildError(f"{path}: no control.tar member")
+
+
+def native_deb_metadata(
+    stage: Path, repo_arch: str, flavor: str, channel: str, log
+) -> None:
+    packages = sorted(stage.glob("*.deb"))
+    if not packages:
+        raise BuildError("no Debian packages to index")
+    stanzas: list[str] = []
+    for package in packages:
+        control = deb_control(package).rstrip("\n")
+        stanzas.append(
+            control
+            + f"\nFilename: ./{package.name}"
+            + f"\nSize: {package.stat().st_size}"
+            + f"\nSHA256: {sha256_file(package)}\n"
+        )
+    packages_data = "\n".join(stanzas).encode("utf-8")
+    (stage / "Packages").write_bytes(packages_data)
+    (stage / "Packages.gz").write_bytes(gzip.compress(packages_data, mtime=0))
+
+    def checksum_lines(algorithm: str) -> list[str]:
+        lines = []
+        for name in ("Packages", "Packages.gz"):
+            data = (stage / name).read_bytes()
+            digest = hashlib.new(algorithm, data).hexdigest()
+            lines.append(f" {digest} {len(data)} {name}")
+        return lines
+
+    release = [
+        "Origin: PeacockOS",
+        "Label: PeacockOS Native",
+        f"Suite: {channel}",
+        f"Codename: {channel}",
+        f"Date: {formatdate(usegmt=True)}",
+        f"Architectures: {repo_arch}",
+        "Components: main",
+        f"Description: PeacockOS native packages for {flavor}",
+        "MD5Sum:",
+        *checksum_lines("md5"),
+        "SHA256:",
+        *checksum_lines("sha256"),
+        "",
+    ]
+    (stage / "Release").write_text("\n".join(release), encoding="utf-8")
+    native_gpg(
+        ["--clearsign", "--output", str(stage / "InRelease"), str(stage / "Release")],
+        log,
+    )
+    native_gpg(
+        [
+            "--armor", "--detach-sign",
+            "--output", str(stage / "Release.gpg"), str(stage / "Release"),
+        ],
+        log,
+    )
+
+
+def native_rpm_metadata(
+    stage: Path, flavor: str, build_arch: str, log
+) -> None:
+    root = native_rootfs(flavor, build_arch)
+    if not root.is_dir():
+        raise BuildError(f"native root missing for RPM indexing: {root}")
+    temp = f"/tmp/peacock-rpm-index-{uuid.uuid4().hex[:10]}"
+    native_chroot_run(root, f"rm -rf {temp} && mkdir -p {temp}/repo", log)
+    try:
+        native_chroot_put(root, stage, f"{temp}/repo", log)
+        native_chroot_run(
+            root, f"cd {temp}/repo && createrepo_c --update .", log, timeout=1800
+        )
+        native_chroot_get_dir(
+            root, f"{temp}/repo/repodata", stage / "repodata", log
+        )
+    finally:
+        native_chroot_run(root, f"rm -rf {temp}", log)
+    repomd = stage / "repodata" / "repomd.xml"
+    if not repomd.is_file():
+        raise BuildError("createrepo_c did not write repodata/repomd.xml")
+    native_gpg(
+        [
+            "--armor", "--detach-sign",
+            "--output", str(repomd) + ".asc", str(repomd),
+        ],
+        log,
+    )
+
+
+def native_void_metadata(
+    stage: Path, repo_arch: str, build_arch: str, log
+) -> None:
+    root = native_rootfs("void", build_arch)
+    if not root.is_dir():
+        raise BuildError(f"native root missing for Void indexing: {root}")
+    temp = f"/tmp/peacock-void-index-{uuid.uuid4().hex[:10]}"
+    native_chroot_run(root, f"rm -rf {temp} && mkdir -p {temp}/repo", log)
+    try:
+        native_chroot_put(root, stage, f"{temp}/repo", log)
+        native_chroot_put_file(
+            root, NATIVE_VOID_KEY, f"{temp}/peacock-native.rsa", log, "600"
+        )
+        native_chroot_run(
+            root,
+            f"cd {temp}/repo && xbps-rindex -a *.xbps && "
+            f"xbps-rindex -s --privkey {temp}/peacock-native.rsa "
+            f"--signedby {shlex.quote(NATIVE_VOID_SIGNER)} .",
+            log,
+            timeout=1800,
+        )
+        native_chroot_get_file(
+            root,
+            f"{temp}/repo/{repo_arch}-repodata",
+            stage / f"{repo_arch}-repodata",
+            log,
+        )
+    finally:
+        native_chroot_run(root, f"rm -rf {temp}", log)
+
+
+def build_native(job: dict, log, ports_root: Path | None = None) -> dict:
+    ports_root = ports_root or PORTS
+    flavor = job["flavor"]
+    channel = job["channel"]
+    repo_arch = job["arch"]
+    target = job["target"]
+
+    expected_arch = native_repo_arch(flavor)
+    if repo_arch != expected_arch:
+        raise BuildError(
+            f"native {flavor} repo uses {expected_arch}, not {repo_arch}"
+        )
+    build_arch = native_build_arch(repo_arch)
+    suffix = NATIVE_ARTIFACT_SUFFIXES[flavor]
+
+    packages = native_port_packages(ports_root, flavor)
+    if not packages:
+        raise BuildError(f"no [native] packages found for {flavor}")
+    selected = native_resolve_target(target, packages, suffix)
+    names = [selected] if selected else sorted(packages)
+    log_line(
+        log,
+        f"native build: flavor={flavor} repo_arch={repo_arch} "
+        f"build_arch={build_arch} packages={', '.join(names)}",
+    )
+
+    build_dir = NATIVE_BUILD / flavor / repo_arch
+    shutil.rmtree(build_dir, ignore_errors=True)
+    build_dir.mkdir(parents=True, exist_ok=True)
+    run_cmd(
+        native_build_argv(ports_root, flavor, build_dir, names),
+        log,
+        env=base_env(ports_root),
+        timeout=BUILD_TIMEOUT,
+    )
+
+    artifacts = sorted(
+        path
+        for path in build_dir.iterdir()
+        if path.is_file() and path.name.endswith(suffix)
+    )
+    if not artifacts:
+        raise BuildError(f"build-native produced no {suffix} artifacts")
+    built: dict[str, list[Path]] = {}
+    for artifact in artifacts:
+        owner = native_artifact_owner(artifact.name, packages, suffix)
+        if owner is None:
+            raise BuildError(
+                f"cannot attribute native artifact {artifact.name!r} to a port"
+            )
+        built.setdefault(owner, []).append(artifact)
+    missing = [name for name in names if name not in built]
+    if missing:
+        raise BuildError(
+            "build-native did not produce package(s): " + ", ".join(missing)
+        )
+
+    if flavor == "arch":
+        native_sign_arch(artifacts, log)
+    elif flavor in ("fedora", "opensuse"):
+        native_sign_rpm(flavor, build_arch, artifacts, log)
+    elif flavor == "void":
+        native_sign_void(build_arch, artifacts, log)
+
+    stage = native_stage_dir(flavor, channel, repo_arch)
+    live = native_live_dir(flavor, channel, repo_arch)
+    stage.mkdir(parents=True, exist_ok=True)
+    if live.is_dir():
+        log_line(log, f"refreshing {stage} from {live}")
+        run_cmd(
+            [
+                "rsync", "-a", "--delete", "--exclude", "*.bak*",
+                str(live) + "/", str(stage) + "/",
+            ],
+            log,
+            timeout=1800,
+        )
+    else:
+        log_line(log, f"no live native tree at {live}; starting empty")
+        shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir(parents=True, exist_ok=True)
+
+    keep: set[str] = set()
+    for name, paths in built.items():
+        noarch = packages[name]["noarch"]
+        dest_dir = stage / "noarch" if flavor == "alpine" and noarch else stage
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        for artifact in paths:
+            dest = dest_dir / artifact.name
+            shutil.copy2(artifact, dest)
+            os.chmod(dest, 0o644)
+            keep.add(dest.name)
+            for extra in (".sig", ".sig2"):
+                companion = Path(str(artifact) + extra)
+                if companion.is_file():
+                    dest_companion = Path(str(dest) + extra)
+                    shutil.copy2(companion, dest_companion)
+                    os.chmod(dest_companion, 0o644)
+                    keep.add(dest_companion.name)
+
+    for path in sorted(stage.rglob("*")):
+        if not path.is_file() or path.name in keep:
+            continue
+        owner = native_artifact_owner(path.name, packages, suffix)
+        if owner in built:
+            path.unlink()
+            log_line(log, f"pruned old artifact {path.relative_to(stage)}")
+
+    native_install_key(flavor, stage, repo_arch, log)
+    if flavor == "arch":
+        native_arch_metadata(stage, log)
+    elif flavor == "alpine":
+        native_alpine_metadata(stage, repo_arch, build_arch, log)
+    elif flavor in ("debian", "kali"):
+        native_deb_metadata(stage, repo_arch, flavor, channel, log)
+    elif flavor in ("fedora", "opensuse"):
+        native_rpm_metadata(stage, flavor, build_arch, log)
+    elif flavor == "void":
+        native_void_metadata(stage, repo_arch, build_arch, log)
+
+    key_digest = native_verify_key_pin(
+        flavor, stage, repo_arch, ports_root, log
+    )
+    metadata = native_metadata_relpaths(flavor, stage, repo_arch)
+    publish_native(stage, live, metadata, flavor, repo_arch, log)
+
+    return {
+        "kind": "native",
+        "flavor": flavor,
+        "channel": channel,
+        "arch": repo_arch,
+        "packages": sorted(built),
+        "artifacts": sorted(
+            artifact.name for paths in built.values() for artifact in paths
+        ),
+        "key": NATIVE_KEY_NAMES[flavor],
+        "key_sha256": key_digest,
+        "live_dir": str(live),
+    }
+
+
 def run_job(job: dict) -> None:
     job_id = job["id"]
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -742,10 +1740,13 @@ def run_job(job: dict) -> None:
         log_line(log, f"requested by {job['requested_by'] or '(unknown)'}")
         worktree: Path | None = None
         try:
-            if job["kind"] != "feather":
+            if job["kind"] not in ("feather", "native"):
                 raise BuildError(f"unknown job kind: {job['kind']!r}")
             ports_root, worktree = prepare_ports_tree(job, log)
-            result = build_feather(job, log, ports_root)
+            if job["kind"] == "native":
+                result = build_native(job, log, ports_root)
+            else:
+                result = build_feather(job, log, ports_root)
             log_line(log, "RESULT: success")
             jobqueue.finish(
                 job_id,
@@ -777,9 +1778,19 @@ def validate_layout() -> None:
     ):
         if not os.access(path, os.X_OK):
             missing.append(str(path))
+    if not os.access(NATIVE_BIN, os.X_OK):
+        missing.append(str(NATIVE_BIN))
     for path in (
         GENMIRROR_SEC,
         HOME / ".config/peacock/config.json",
+        NATIVE_CONFIG,
+        NATIVE_GPG_KEY,
+        NATIVE_GPG_ASC,
+        NATIVE_RPM_KEY,
+        NATIVE_ALPINE_KEY,
+        NATIVE_ALPINE_PUB,
+        NATIVE_VOID_KEY,
+        NATIVE_VOID_PLIST,
     ):
         if not path.exists():
             missing.append(str(path))
@@ -810,6 +1821,7 @@ def main() -> None:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     (ROOT / "tmp").mkdir(parents=True, exist_ok=True)
     write_sandbox_config()
+    write_native_config()
     validate_layout()
     jobqueue.init()
 

@@ -19,7 +19,7 @@ title  = "Alpine (PeacockOS)"
 repo_base  = "https://genmirror.peacockos.org/native/alpine"
 channel    = "edge"
 key_name   = "peacock-native.rsa.pub"
-key_sha256 = ""
+key_sha256 = "362827a1879edd3a5ffcaa5514021aa9ccba7c4d9d6f85f411108e9d8247fb92"
 
 [[stage]]
 id          = "account"

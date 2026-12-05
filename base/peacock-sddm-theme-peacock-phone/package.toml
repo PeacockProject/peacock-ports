@@ -12,3 +12,7 @@ layout = "system"
 type = "raw"
 # Pure asset theme — no source/compilation. ./build.sh package() stages the
 # theme files into $pkgdir.
+
+[native]
+license = "CC-BY-SA"
+arch = ["any"]
