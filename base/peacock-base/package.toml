@@ -9,4 +9,7 @@ depends = ["peacock-runtime"]
 layout = "meta"
 
 [build]
+# Manifest-only metapackage: no compile step, so build in the host-arch
+# chroot (the aarch64 chroot has no findutils, which the builder appends).
+use_qemu = false
 type = "raw"
