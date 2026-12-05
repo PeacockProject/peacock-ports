@@ -38,8 +38,11 @@ grep -q '^peacock-admin:' "$ROOT/etc/group" 2>/dev/null || run_in_target addgrou
 	|| bp_fail "could not create the peacock-admin group"
 
 # shadow's useradd is installed above; fall back to busybox adduser if it somehow isn't, so a
-# failed package step can't leave the device with no account at all.
-if run_in_target test -x /usr/sbin/useradd; then
+# failed package step can't leave the device with no account at all. Retries are normal (the
+# wizard may re-run this stage), so an existing account is success, not "useradd failed".
+if grep -q "^$ANS_user:" "$ROOT/etc/passwd" 2>/dev/null; then
+	bp_log "account $ANS_user already exists; updating groups/password"
+elif run_in_target test -x /usr/sbin/useradd; then
 	run_in_target useradd -m -s /bin/sh "$ANS_user" || bp_fail "useradd failed"
 else
 	run_in_target adduser -D -s /bin/sh "$ANS_user" || bp_fail "adduser failed"
