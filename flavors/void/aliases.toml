@@ -1,0 +1,69 @@
+# Void Linux flavor build-dependency alias table.
+#
+# Maps canonical Arch build_deps names (as used in peacock-ports package.toml
+# files) to Void package names. Consumed by the Peacock CLI's
+# internal/builder.ResolveBuildDeps when materialising a Void build root for
+# flavor = "void".
+#
+# Keep entries conservative: only map names whose Void equivalent is verified.
+# Unmapped names pass through unchanged.
+#
+# Void's main differences from Arch:
+#   - library headers live in `<pkg>-devel` packages;
+#   - runit is the init system, so OpenRC/systemd service packages do not
+#     apply and udev is provided by eudev;
+#   - Qt5/Qt6 use the qt5-/qt6- prefixes.
+
+[aliases]
+"base-devel" = "base-devel"
+"bash" = "bash"
+"make" = "make"
+"gcc" = "gcc"
+"gcc-c++" = "gcc-c++"
+"clang" = "clang"
+"lld" = "lld"
+"dtc" = "dtc"
+"gzip" = "gzip"
+"coreutils" = "coreutils"
+"go" = "go"
+"perl" = "perl"
+"bc" = "bc"
+"bison" = "bison"
+"flex" = "flex"
+"cpio" = "cpio"
+"kmod" = "kmod"
+"grep" = "grep"
+"sed" = "sed"
+"tar" = "tar"
+"patch" = "patch"
+"diffutils" = "diffutils"
+"gettext" = "gettext"
+"meson" = "meson"
+"gperf" = "gperf"
+"python" = "python3"
+"ncurses" = "ncurses-devel"
+"openssl" = "openssl-devel"
+"util-linux" = "util-linux-devel"
+"libx11" = "libX11-devel"
+"xorg-server-devel" = "xorg-server-devel"
+"pixman" = "pixman-devel"
+"ninja" = "ninja"
+"awk" = "gawk"
+"pkgconf" = "pkgconf"
+"cmake" = "cmake"
+"extra-cmake-modules" = "extra-cmake-modules"
+
+# Qt5 / Qt6 module names.
+"qt5-base" = "qt5-base-devel"
+"qt5-declarative" = "qt5-declarative-devel"
+"qt5-tools" = "qt5-tools-devel"
+"qt6-base" = "qt6-base-devel"
+"qt6-declarative" = "qt6-declarative-devel"
+"qt6-tools" = "qt6-tools-devel"
+
+# Runtime deps for native packages built for Void. Void uses runit; eudev is
+# the udev provider. OpenRC service packages drop out.
+[native]
+"xorg-xinput" = "xinput"
+"udev-openrc" = "eudev"
+"udev" = "eudev"

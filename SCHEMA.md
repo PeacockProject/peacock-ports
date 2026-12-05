@@ -29,6 +29,7 @@ and `[conflicts]` are optional.
 | `[package]` | yes | Identity + metadata (name, version, description). |
 | `[install]` | yes (new ports) | Where the package files land at install time. Defaults applied for legacy ports. |
 | `[build]` | yes | How to fetch + build the source tree. |
+| `[native]` | no | Metadata for `peacock build-native` (license, URL, native deps). |
 | `[provides]` | no | Capability slots this port satisfies. |
 | `[conflicts]` | no | Other ports this port cannot co-install with. |
 
@@ -334,14 +335,110 @@ sddm-theme-other = ">=2.0"
 
 ---
 
-## Native L2 package lane (removed)
+## `[native]` — native package metadata (optional)
 
-The native Arch/Alpine L2 package lane was removed on 2026-12-02. There is no
-`native/` spec tree, no `flavors/<flavor>/native-packages.toml` selection, and
-no `tools/build-native-*.sh` or `tools/install-native-packages.sh` in the
-current model. Guest flavors still exist as blueprints and keep their
-`flavors/<flavor>/aliases.toml` dependency maps, but they receive only the
-base `.feather` layer and their own distro packages.
+`peacock build-native` turns a port into a package for a target flavor's own
+package manager. It reuses the port's `[build]` + `build.sh` to populate the
+stage tree, then generates that distro's recipe and runs its packager inside a
+rootfs made from the flavor's pinned install blueprint. The resulting package
+is installed, upgraded, and removed by the flavor's package manager; it is not
+a `.feather`.
+
+Everything in this table is optional. Name, version, description, and the
+dependency lists come from `[package]` and `[build]` when unset.
+
+```toml
+[native]
+license = "MIT"                 # default: "custom"
+url = "https://example.org/foo" # default: "https://peacockos.org"
+arch = ["noarch"]               # any|noarch|all = arch-independent
+depends = ["bar>=2"]            # override the derived runtime deps
+makedepends = ["pkgconf"]       # add native build deps
+provides = ["foo=1.2"]
+conflicts = ["foo-legacy"]
+replaces = ["foo-legacy"]
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `license` | string | Distro license identifier. Defaults to `"custom"`. |
+| `url` | string | Package homepage. Defaults to `https://peacockos.org`. |
+| `arch` | array of string | Only the `any`/`noarch`/`all` marker is interpreted; otherwise the package uses the target arch. |
+| `depends` | array of string | Replaces the derived runtime dependency list entirely. |
+| `makedepends` | array of string | Added to `[build].build_deps` for native builds. |
+| `provides`, `conflicts`, `replaces` | array of string | Passed through to the native package metadata. |
+
+Runtime dependencies are derived from `[package].depends`,
+`[build].dependencies`, and the flavor-init-specific list
+(`dependencies_systemd` or `dependencies_openrc`) when `[native].depends` is
+absent. They are written in the canonical Arch-shaped form (`name>=version`)
+and then:
+
+1. rewritten through the `[native]` table in
+   `flavors/<flavor>/aliases.toml`, and
+2. formatted for the target package format (`name (>= version)` for Debian,
+   `name >= version` for RPM, `name>=version` for Arch/Alpine/Void).
+
+Build dependencies follow the same path through the `[aliases]` table.
+`[build].build_deps` entries that name `base-devel` expand to the flavor's
+equivalent (`base-devel`, `build-base`, `build-essential`, or a gcc/make set).
+
+### Flavor layout contract
+
+`build.sh` runs inside the target root with these variables exported, so one
+port can place files according to each distro's conventions:
+
+```
+FLAVOR                    arch|debian|alpine|kali|opensuse|fedora|void
+FLAVOR_ARCH               Peacock arch (aarch64, armv7h, x86_64)
+FLAVOR_NATIVE_ARCH        package-format arch (arm64, armv7hl, ...)
+FLAVOR_PREFIX             /usr
+FLAVOR_BINDIR             /usr/bin
+FLAVOR_SBINDIR            /usr/sbin
+FLAVOR_LIBDIR             /usr/lib, /usr/lib64, or /usr/lib/<multiarch>
+FLAVOR_LIBEXECDIR         /usr/libexec
+FLAVOR_INCLUDEDIR         /usr/include
+FLAVOR_DATADIR            /usr/share
+FLAVOR_SYSCONFDIR         /etc
+FLAVOR_LOCALSTATEDIR      /var
+FLAVOR_RUNSTATEDIR        /run
+FLAVOR_SYSTEMD_UNITDIR    /usr/lib/systemd/system or /lib/systemd/system
+FLAVOR_INITDIR            /etc/init.d (SysV/OpenRC)
+FLAVOR_SERVICEDIR         /etc/sv (Void runit)
+FLAVOR_INIT               systemd|openrc|runit
+```
+
+`PEACOCK_FLAVOR`, `PEACOCK_PACKAGER`, `PEACOCK_PACKAGE_MANAGER`,
+`PEACOCK_TARGET_ARCH`, and `PEACOCK_LIBC` are also exported. Ports that write
+directly to `$pkgdir` keep working; new ports should use the `FLAVOR_*` paths
+for anything the distro may relocate.
+
+### Supported flavors and packagers
+
+| Flavor | Packager | Artifact |
+|---|---|---|
+| `arch` | `makepkg` (as `build`, fakeroot) | `.pkg.tar.zst` |
+| `alpine` | `abuild` (as `build`, fakeroot) | `.apk` |
+| `debian`, `kali` | `dpkg-deb --root-owner-group` | `.deb` |
+| `opensuse`, `fedora` | `rpmbuild` | `.rpm` |
+| `void` | `xbps-create` | `.xbps` |
+
+The rootfs defaults to the `[archive]` URL + sha256 in
+`blueprints/<flavor>/install.toml`, so the build matches the userland the
+device installer uses. For `arch`, `debian`, and `alpine`, Peacock can fall
+back to its own distro bootstrap; other flavors require a blueprint archive or
+an explicit `--rootfs-url`/`--rootfs`.
+
+Local `build-native` runs are for development and verification. Production
+packages are still built and signed by each distro's own CI; genmirror stores
+and serves the resulting per-flavor repositories. It does not build them.
+
+### Historical note
+
+The old `native/` spec tree, `flavors/<flavor>/native-packages.toml`
+selection, and `tools/build-native-*.sh` producers were removed on
+2026-12-02. `peacock build-native` replaces them with a single manifest-driven
+producer; there is no per-package native spec tree.
 
 ---
 

@@ -9,11 +9,14 @@ the feather package manager (`ftr`) installs them on-device; PRP's
 `prp-install` drives the same flow to install the base and the selected
 flavor.
 
-> **2026-12-02:** the native Arch/Alpine L2 package lane was removed. The
-> `native/` specs, `tools/build-native-*.sh`, `tools/install-native-packages.sh`,
-> and the native genmirror tree no longer exist. Base packages and device
-> ports are built only as `.feather` packages in the bwrap sandbox against a
-> PeacockOS feather rootfs.
+> **2026-12-05:** native L2 packages are produced by
+> `peacock build-native` from the same `package.toml` + `build.sh`. The old
+> `native/` spec tree, `tools/build-native-*.sh`,
+> `tools/install-native-packages.sh`, and the hand-maintained native genmirror
+> tree remain removed; `build-native` generates each distro's recipe and runs
+> its packager inside that flavor's rootfs. Base packages and device ports are
+> still built as `.feather` packages in the bwrap sandbox against a PeacockOS
+> feather rootfs.
 
 This repo is **manifests + declarative blueprints** — no Go, no C. Build logic
 lives in `PeacockProject/Peacock`; on-device install logic in
@@ -197,11 +200,14 @@ the served flavor list. `peacock bootstrap-flavor` currently produces rootfs
 trees for Arch, Debian, and Alpine.
 
 The former native L2 package selection (`flavors/<flavor>/native-packages.toml`
-plus `native/<flavor>/` specs) was removed on 2026-12-02. Guest flavors now
-receive only the base `.feather` layer and their own distro packages.
-`flavors/<flavor>/aliases.toml` remains as guest metadata: its `[native]`
-table maps canonical runtime dependency names to that flavor's packages. It is
-not read by the base build path.
+plus `native/<flavor>/` specs) was removed on 2026-12-02.
+`peacock build-native` now generates a native package from the port's existing
+`package.toml` + `build.sh`: it stages the payload with the shared phase
+library and runs `makepkg`, `abuild`, `dpkg-deb`, `rpmbuild`, or `xbps-create`
+inside a rootfs made from the flavor's install blueprint. Each distro's CI
+remains the publisher/signer of record; local runs are for development and
+verification. `flavors/<flavor>/aliases.toml` supplies both the build-dep
+`[aliases]` and the native runtime `[native]` dependency maps.
 
    Guest flavors share the base's `peacock-admin` GID (5000). `peacock-init`
    starts `ftr-agent` on L1 and copies `peacock-install` into the flavor, so a

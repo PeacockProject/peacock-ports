@@ -1,0 +1,80 @@
+# Fedora flavor build-dependency alias table.
+#
+# Maps canonical Arch build_deps names (as used in peacock-ports package.toml
+# files) to Fedora package names. Consumed by the Peacock CLI's
+# internal/builder.ResolveBuildDeps when materialising a Fedora build root for
+# flavor = "fedora".
+#
+# Keep entries conservative: only map names whose Fedora equivalent is
+# verified. Unmapped names pass through unchanged.
+#
+# Fedora's main differences from Arch:
+#   - library headers live in `<pkg>-devel` packages;
+#   - util-linux headers are split (libblkid/libmount/libuuid);
+#   - ninja is packaged as ninja-build and pkg-config as pkgconf-pkg-config;
+#   - Qt6/Qt5 use the qt6-/qt5- prefixes;
+#   - base-devel is a package group, so the native builder expands it to
+#     gcc/gcc-c++/make instead of relying on an alias here.
+
+[aliases]
+"bash" = "bash"
+"make" = "make"
+"gcc" = "gcc"
+"gcc-c++" = "gcc-c++"
+"clang" = "clang"
+"lld" = "lld"
+"dtc" = "dtc"
+"gzip" = "gzip"
+"coreutils" = "coreutils"
+"go" = "go"
+"perl" = "perl"
+"bc" = "bc"
+"bison" = "bison"
+"flex" = "flex"
+"cpio" = "cpio"
+"kmod" = "kmod"
+"grep" = "grep"
+"sed" = "sed"
+"tar" = "tar"
+"patch" = "patch"
+"diffutils" = "diffutils"
+"gettext" = "gettext"
+"meson" = "meson"
+"gperf" = "gperf"
+"python" = "python3"
+"python-docutils" = "python3-docutils"
+"python-jinja" = "python3-jinja2"
+"ncurses" = "ncurses-devel"
+"openssl" = "openssl-devel"
+"util-linux" = "libblkid-devel libmount-devel libuuid-devel"
+"libx11" = "libX11-devel"
+"xorgproto" = "xorg-x11-proto-devel"
+"xorg-util-macros" = "xorg-x11-util-macros"
+"xorg-server-devel" = "xorg-x11-server-devel"
+"pixman" = "pixman-devel"
+"ninja" = "ninja-build"
+"awk" = "gawk"
+"pkg-config" = "pkgconf-pkg-config"
+"pkgconf" = "pkgconf-pkg-config"
+"cmake" = "cmake"
+"extra-cmake-modules" = "extra-cmake-modules"
+
+# Cross toolchains (Fedora uses the same gcc-/binutils- names as Debian for
+# the standard GNU triples).
+"aarch64-linux-gnu-binutils" = "binutils-aarch64-linux-gnu"
+"aarch64-linux-gnu-gcc" = "gcc-aarch64-linux-gnu"
+"toolchain-arm-eabi" = "arm-none-eabi-gcc arm-none-eabi-binutils-cs"
+
+# Qt5 / Qt6 module names.
+"qt5-base" = "qt5-qtbase-devel"
+"qt5-declarative" = "qt5-qtdeclarative-devel"
+"qt5-tools" = "qt5-qttools-devel"
+"qt6-base" = "qt6-qtbase-devel"
+"qt6-declarative" = "qt6-qtdeclarative-devel"
+"qt6-tools" = "qt6-qttools-devel"
+
+# Runtime deps for native packages built for Fedora. Fedora runs systemd, so
+# OpenRC-only service packages drop out.
+[native]
+"xorg-xinput" = "xinput"
+"udev-openrc" = ""
