@@ -280,6 +280,8 @@ pkgd:
     PKGD_GROUP: peacock-maintainers
     PKGD_GROUP_ID: 29efe3cf-6c0f-4de1-b627-1bed5bf9c185
     PKGD_LISTEN: 0.0.0.0:8080
+    PKGD_LOG_HOST_ROOT: /home/tiel/sda1/peacock-build/state
+    PKGD_LOG_ROOT: /state
   volumes:
     - /home/tiel/sda1/peacock-build/service:/app:ro
     - /home/tiel/sda1/peacock-build/state:/state
@@ -624,7 +626,9 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 Per-job logs are written to
 `/home/tiel/sda1/peacock-build/state/logs/job-<id>-<uuid>.log`; the API returns
-the tail with `?log=1`.
+the tail with `?log=1`. The worker stores absolute host paths, so the
+container maps them from `PKGD_LOG_HOST_ROOT` to `PKGD_LOG_ROOT` before
+reading.
 
 To empty the queue during maintenance, stop `pkg-worker` first, delete the
 rows (or the database), and restart the worker. The daemon recreates the

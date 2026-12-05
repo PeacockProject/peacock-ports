@@ -1329,8 +1329,13 @@ def native_sign_void(
 
 
 def native_arch_metadata(stage: Path, log) -> None:
+    # Drop both the current database and the legacy peacock.db* names so
+    # repo-add rebuilds the index instead of carrying stale package entries.
     for path in list(stage.iterdir()):
-        if path.name.startswith(("peacock.db", "peacock.files")):
+        if path.name.startswith(
+            ("peacock.db", "peacock.files",
+             "peacock-native.db", "peacock-native.files")
+        ):
             path.unlink()
     packages = sorted(stage.glob("*.pkg.tar.zst"))
     if not packages:

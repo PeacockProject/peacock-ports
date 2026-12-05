@@ -45,6 +45,13 @@ GROUP_ID = os.environ.get(
 AUTH_CACHE_SECONDS = int(os.environ.get("PKGD_AUTH_CACHE_SECONDS", "60"))
 MAX_BODY = int(os.environ.get("PKGD_MAX_BODY", "4096"))
 LISTEN = os.environ.get("PKGD_LISTEN", "0.0.0.0:8080")
+# The worker writes host-absolute log paths into the shared database while
+# the container mounts the same tree at /state. Map the host prefix back to
+# the container mount before reading a job log.
+LOG_HOST_ROOT = os.environ.get(
+    "PKGD_LOG_HOST_ROOT", "/home/tiel/sda1/peacock-build/state"
+).rstrip("/")
+LOG_ROOT = os.environ.get("PKGD_LOG_ROOT", "/state").rstrip("/")
 
 # One active device channel. The old peacock/stable trees stay on disk as
 # read-only legacy so already-flashed images keep working, but pkgd only
@@ -324,18 +331,29 @@ def parse_package_path(path: str) -> tuple[str, str, str, str, str]:
     return "feather", "", channel, arch, _feather_target(target)
 
 
+def _log_candidates(path: str) -> list[str]:
+    """Return the log path as seen by this process, container mount first."""
+    candidates = [path]
+    prefix = LOG_HOST_ROOT + "/"
+    if LOG_HOST_ROOT and LOG_ROOT and path.startswith(prefix):
+        candidates.insert(0, LOG_ROOT + path[len(LOG_HOST_ROOT):])
+    return candidates
+
+
 def _read_log_tail(path: str, max_lines: int = 80, max_bytes: int = 65536) -> list[str]:
     if not path:
         return []
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - max_bytes))
-            data = f.read().decode("utf-8", "replace")
-    except OSError:
-        return []
-    return data.splitlines()[-max_lines:]
+    for candidate in _log_candidates(path):
+        try:
+            with open(candidate, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                f.seek(max(0, size - max_bytes))
+                data = f.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        return data.splitlines()[-max_lines:]
+    return []
 
 
 def job_json(job: dict, include_log: bool = False) -> dict:
