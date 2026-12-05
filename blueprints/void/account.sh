@@ -2,10 +2,10 @@
 # Void account stage.
 #
 # Void's base-container-full rootfs already ships shadow, sudo, tzdata, glibc-locales and
-# ca-certificates, so unlike Alpine there is no bootstrap to do — but this is still the first OOBE
-# stage to run (nothing `requires` it), so it refreshes the guest's resolver and re-asserts the
-# package set idempotently. That re-assert is best-effort on purpose: everything it names is
-# already installed, so a network hiccup here must not block account creation.
+# ca-certificates, so unlike Alpine there is no bootstrap to do. This stage is deliberately
+# local-only: it refreshes the guest's resolver and creates the account without touching the
+# network. Everything package-related (including the xbps self-update a dated rootfs needs) lives
+# in the desktop stage, so account creation cannot stall on a slow or offline mirror.
 #
 # Provided by the runner: $ANS_user $ANS_pass, run_in_target, bp_log/bp_progress/bp_fail, $ROOT.
 set -u
@@ -16,18 +16,6 @@ set -u
 [ -L "$ROOT/etc/resolv.conf" ] && rm -f "$ROOT/etc/resolv.conf"
 cp /etc/resolv.conf "$ROOT/etc/resolv.conf" 2>/dev/null || true
 
-bp_progress 10
-# The dated container rootfs can predate the current repo, and an old xbps then refuses every
-# install with "The 'xbps' package must be updated". Refresh the package manager itself first; on
-# a current rootfs this is a no-op. Best-effort like the re-assert below so a network hiccup can't
-# block account creation — the desktop stage retries the update before it installs anything.
-run_in_target xbps-install -Suy xbps >/dev/null 2>&1 \
-	|| bp_log "note: could not update xbps (offline?) — the desktop stage retries it"
-
-# -S syncs the remote index first; -y is the non-interactive assume-yes. No-op for packages the
-# rootfs already carries, which is all of them today.
-run_in_target xbps-install -Sy shadow sudo tzdata glibc-locales ca-certificates >/dev/null 2>&1 \
-	|| bp_log "note: could not refresh the base package set (offline?) — it ships in the rootfs anyway"
 bp_progress 40
 
 # wheel is Void's admin group and exists in the rootfs (gid 4); don't assume a future rootfs keeps
