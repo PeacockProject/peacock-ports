@@ -12,7 +12,10 @@ description = "Keep MSM framebuffer refreshing during OpenRC boot"
 layout = "system"
 
 [build]
-use_qemu = true
+# Script-only package: build in the host-arch chroot like the other base
+# script ports. use_qemu = true forced the aarch64 chroot, whose repo has no
+# findutils (the builder appends it to every build), so the build failed.
+use_qemu = false
 cross_compile = ""
 type = "raw"
 # No source/compilation — ./build.sh package() stages the fb refresher script
