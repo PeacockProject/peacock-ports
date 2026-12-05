@@ -17,6 +17,15 @@ export PKGD_FEATHER_ROOT="$ROOT/feather"
 export PKGD_FEATHER_WORK="$ROOT/feather/peacock"
 export PKGD_SANDBOX_ROOTFS_DIR="${PKGD_SANDBOX_ROOTFS_DIR:-$ROOT/peacock-var/rootfs-feather}"
 export PKGD_SANDBOX_CONFIG="${PKGD_SANDBOX_CONFIG:-$ROOT/state/peacock-sandbox.json}"
+# Native packages build in per-flavor chroots under PKGD_NATIVE_WORK. The
+# worker is the only process that sees the distro signing keys.
+export PKGD_NATIVE_BIN="$ROOT/bin/peacock-native"
+export PKGD_NATIVE_WORK="$ROOT/native/peacock"
+export PKGD_NATIVE_CONFIG="$ROOT/state/peacock-native.json"
+export PKGD_NATIVE_KEYS="$ROOT/keys/native"
+export PKGD_NATIVE_OUT="$ROOT/out/native"
+export PKGD_NATIVE_BUILD="$ROOT/out/native-build"
+export PKGD_NATIVE_JOBS="${PKGD_NATIVE_JOBS:-4}"
 export PKGD_DB="$ROOT/state/pkgd.sqlite"
 export PKGD_LIVE=/home/tiel/sda1/peacock-services/caddy/config/genmirror
 export PATH="$ROOT/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
