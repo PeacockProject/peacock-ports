@@ -1,11 +1,16 @@
 [package]
 name = "peacock-runtime"
-version = "0.1.1"
-description = "PeacockOS base runtime: PID 1, busybox, ftr, net, NTP, OOBE."
+version = "0.1.2"
+description = "PeacockOS base runtime: PID 1, busybox, ftr, net, NTP, OOBE, validated HTTPS."
 libc = "glibc"
 depends = [
   "glibc", "peacock-init", "busybox", "util-linux", "feather",
   "peacock-net", "peacock-ntp", "peacock-oobe", "peacock-fb-logger",
+  # Static-musl TLS stack: the base has no working glibc loader, so the
+  # dynamic curl/openssl cannot run. curl-prp provides curl for ftr/OOBE,
+  # openssl-prp provides the CLI BusyBox wget execs for validated HTTPS,
+  # and both need the shipped CA bundle.
+  "curl-prp",
 ]
 
 [install]

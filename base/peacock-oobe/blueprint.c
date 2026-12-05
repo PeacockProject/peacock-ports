@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/wait.h>
 
@@ -439,6 +440,26 @@ int bp_run_stage_action(const bp_stage *st, const bp_answers *a, const char *roo
 }
 
 /* ---- fetch + verify (curl/wget; feather not involved) ---- */
+/* There is no writable RTC: PRP and the installed base both start at 1970, and TLS rejects the
+ * mirror's certificate as "not yet valid". Sync once before the first remote fetch. PRP ships
+ * prp-ntp; the installed base ships peacock-ntp. Both own the feature flag, server list and
+ * timeouts, and are cheap when the clock is already valid. */
+static void clock_sync(void) {
+	if (time(NULL) >= (time_t)1704067200) return; /* 2024-01-01 UTC */
+	pid_t pid = fork();
+	if (pid == 0) {
+		execlp("sh", "sh", "-c",
+		       "if command -v prp-ntp >/dev/null 2>&1; then prp-ntp sync >/dev/null 2>&1; "
+		       "else peacock-ntp sync >/dev/null 2>&1; fi; exit 0",
+		       (char *)NULL);
+		_exit(127);
+	}
+	if (pid > 0) {
+		int st;
+		waitpid(pid, &st, 0);
+	}
+}
+
 static int fetch_url(const char *url, const char *out) {
 	pid_t pid = fork();
 	if (pid == 0) {
@@ -455,6 +476,7 @@ static int fetch_url(const char *url, const char *out) {
 
 int bp_fetch_verify(const char *url, const char *pubkey_path, const char *out_path,
                     char *err, size_t errsz) {
+	clock_sync();
 	char sigurl[1024], sigout[1024];
 	snprintf(sigurl, sizeof sigurl, "%s.sig", url);
 	snprintf(sigout, sizeof sigout, "%s.sig", out_path);
