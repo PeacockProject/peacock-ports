@@ -11,9 +11,17 @@ set -u
 
 [ "$ANS_desktop" = "none" ] && { bp_log "no desktop selected — console only"; exit 0; }
 
+# The base's util-linux mount/umount are dynamic binaries but the base ships no working glibc
+# loader, so executing them returns ENOENT and the bind mounts below silently fail (zypper then
+# warns "/proc is not mounted" and RPM scriptlets misbehave). busybox is static and a base dependency.
+BB=/usr/bin/busybox
+[ -x "$BB" ] || BB=/bin/busybox
+mount_bind() { "$BB" mount "$@"; }
+umount_bind() { "$BB" umount "$@"; }
+
 bp_mounted=""
 unbind_kernel_fs() {
-	for m in $bp_mounted; do umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null || true; done
+	for m in $bp_mounted; do umount_bind "$m" 2>/dev/null || umount_bind -l "$m" 2>/dev/null || true; done
 	bp_mounted=""
 }
 trap unbind_kernel_fs EXIT INT TERM
@@ -22,7 +30,12 @@ trap unbind_kernel_fs EXIT INT TERM
 if [ "${ROOT:-/}" != "/" ]; then
 	for d in /proc /sys /dev /dev/pts; do
 		mkdir -p "$ROOT$d" 2>/dev/null || continue
-		mount -o bind "$d" "$ROOT$d" 2>/dev/null && bp_mounted="$ROOT$d $bp_mounted"
+		if grep -qs " $ROOT$d " /proc/mounts; then continue; fi
+		if mount_bind -o bind "$d" "$ROOT$d" 2>/dev/null; then
+			bp_mounted="$ROOT$d $bp_mounted"
+		else
+			bp_log "warning: could not bind $d into the flavor; RPM scriptlets may warn"
+		fi
 	done
 fi
 in_flavor() { run_in_target /bin/sh -c 'PATH=/usr/sbin:/usr/bin:/sbin:/bin; exec "$@"' sh "$@"; }
@@ -67,6 +80,19 @@ bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages
 in_flavor zypper -n install $de_pkgs || bp_fail "desktop install failed (network?)"
 bp_progress 70
 
+if [ -n "$dm_svc" ]; then
+	# openSUSE ships /etc/systemd/system/display-manager.service as a symlink to
+	# display-manager-legacy.service. `systemctl enable` refuses to replace an existing alias
+	# ("File ... already exists and is a symlink to ..."), and the DM package's scriptlets trip
+	# over it too. The alias is not a real unit (units live in /usr/lib/systemd/system), so drop
+	# it and disable any other manager before installing/enabling the chosen one.
+	rm -f "$ROOT/etc/systemd/system/display-manager.service"
+	for other in gdm lightdm sddm xdm; do
+		[ "$other" = "$dm_svc" ] && continue
+		in_flavor systemctl disable "$other.service" >/dev/null 2>&1 || true
+	done
+fi
+
 if [ -n "$dm_pkg" ]; then
 	# shellcheck disable=SC2086
 	in_flavor zypper -n install $dm_pkg || bp_fail "login manager install failed (network?)"
@@ -74,6 +100,8 @@ fi
 bp_progress 85
 
 if [ -n "$dm_svc" ]; then
+	# The DM's scriptlet may have recreated the alias; remove it again so enable owns it.
+	rm -f "$ROOT/etc/systemd/system/display-manager.service"
 	# `systemctl enable` / `set-default` are pure filesystem operations, so they work fine in a
 	# chroot with no systemd running. Both are needed: enable wires up display-manager.service,
 	# set-default stops the guest booting straight into multi-user.target with no DM.
