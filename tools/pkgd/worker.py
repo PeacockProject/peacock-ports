@@ -1078,7 +1078,7 @@ def native_metadata_relpaths(
     paths: list[Path] = []
     if flavor == "arch":
         for path in stage.iterdir():
-            if path.name.startswith(("peacock.db", "peacock.files")):
+            if path.name.startswith(("peacock-native.db", "peacock-native.files")):
                 paths.append(path)
             elif path.name in (key, "peacock-native.gpg.asc"):
                 paths.append(path)
@@ -1108,7 +1108,7 @@ def native_metadata_excludes(flavor: str, repo_arch: str) -> list[str]:
     key = NATIVE_KEY_NAMES[flavor]
     if flavor == "arch":
         return [
-            "/peacock.db*", "/peacock.files*",
+            "/peacock-native.db*", "/peacock-native.files*",
             f"/{key}", "/peacock-native.gpg.asc",
         ]
     if flavor == "alpine":
@@ -1340,21 +1340,23 @@ def native_arch_metadata(stage: Path, log) -> None:
     run_cmd(
         [
             "repo-add", "--nocolor", "--sign", "--key", native_gpg_fpr(),
-            str(stage / "peacock.db.tar.gz"),
+            str(stage / "peacock-native.db.tar.gz"),
             *[str(p) for p in packages],
         ],
         log,
         env=env,
         timeout=1800,
     )
-    db_sig = stage / "peacock.db.tar.gz.sig"
-    db_link = stage / "peacock.db.sig"
+    # The database name must match the pacman section in mobile.sh
+    # ([peacock-native]); pacman derives <section>.db from it.
+    db_sig = stage / "peacock-native.db.tar.gz.sig"
+    db_link = stage / "peacock-native.db.sig"
     if db_sig.is_file() and not db_link.exists():
         db_link.symlink_to(db_sig.name)
-    if not (stage / "peacock.db").exists():
-        raise BuildError("repo-add did not write peacock.db")
+    if not (stage / "peacock-native.db").exists():
+        raise BuildError("repo-add did not write peacock-native.db")
     if not db_sig.is_file():
-        raise BuildError("repo-add did not sign peacock.db")
+        raise BuildError("repo-add did not sign peacock-native.db")
 
 
 def native_alpine_metadata(

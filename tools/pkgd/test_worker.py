@@ -351,20 +351,20 @@ class NativeMetadataTest(unittest.TestCase):
     def test_arch_metadata_and_excludes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             stage = Path(tmp)
-            (stage / "peacock.db.tar.gz").write_bytes(b"db")
-            (stage / "peacock.db.tar.gz.sig").write_bytes(b"sig")
-            (stage / "peacock.db").symlink_to("peacock.db.tar.gz")
-            (stage / "peacock.files.tar.gz").write_bytes(b"files")
+            (stage / "peacock-native.db.tar.gz").write_bytes(b"db")
+            (stage / "peacock-native.db.tar.gz.sig").write_bytes(b"sig")
+            (stage / "peacock-native.db").symlink_to("peacock-native.db.tar.gz")
+            (stage / "peacock-native.files.tar.gz").write_bytes(b"files")
             (stage / "peacock-native.gpg").write_bytes(b"key")
             (stage / "peacock-native.gpg.asc").write_bytes(b"asc")
             (stage / "pkg.pkg.tar.zst").write_bytes(b"pkg")
             rel = set(worker.native_metadata_relpaths("arch", stage, "aarch64"))
-            self.assertIn(Path("peacock.db.tar.gz"), rel)
+            self.assertIn(Path("peacock-native.db.tar.gz"), rel)
             self.assertIn(Path("peacock-native.gpg"), rel)
             self.assertIn(Path("peacock-native.gpg.asc"), rel)
             self.assertNotIn(Path("pkg.pkg.tar.zst"), rel)
             excludes = worker.native_metadata_excludes("arch", "aarch64")
-            self.assertIn("/peacock.db*", excludes)
+            self.assertIn("/peacock-native.db*", excludes)
             self.assertIn("/peacock-native.gpg", excludes)
 
     def test_alpine_metadata_lives_in_arch_dir(self) -> None:
