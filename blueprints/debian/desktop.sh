@@ -19,7 +19,10 @@ set -u
 case "$ANS_desktop" in
 	XFCE)         de_pkgs="xfce4 xfce4-goodies xfce4-terminal xserver-xorg" ;;
 	"KDE Plasma") de_pkgs="kde-plasma-desktop konsole xserver-xorg" ;;
-	GNOME)        de_pkgs="gnome-core xserver-xorg" ;;
+	GNOME|"GNOME Mobile") de_pkgs="gnome-core xserver-xorg" ;;
+	Phosh)        de_pkgs="phosh" ;;
+	"Plasma Mobile") de_pkgs="plasma-mobile" ;;
+	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac
 

@@ -24,7 +24,10 @@ dbus elogind polkit"
 case "$ANS_desktop" in
 	XFCE)         de_pkgs="xfce4 xfce4-terminal" ;;
 	"KDE Plasma") de_pkgs="plasma-desktop plasma-workspace konsole dolphin" ;;
-	GNOME)        de_pkgs="gnome" ;;
+	GNOME|"GNOME Mobile") de_pkgs="gnome" ;;
+	# No phosh/plasma-mobile in the Void repos; Sway is the mobile option
+	# there (with its idle/lock helpers for the Peacock lockscreen).
+	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac
 

@@ -22,7 +22,10 @@ set -u
 case "$ANS_desktop" in
 	XFCE)         de_pkgs="kali-desktop-xfce xserver-xorg" ;;
 	"KDE Plasma") de_pkgs="kali-desktop-kde xserver-xorg" ;;
-	GNOME)        de_pkgs="kali-desktop-gnome xserver-xorg" ;;
+	GNOME|"GNOME Mobile") de_pkgs="kali-desktop-gnome xserver-xorg" ;;
+	Phosh)        de_pkgs="phosh" ;;
+	"Plasma Mobile") de_pkgs="plasma-mobile" ;;
+	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac
 

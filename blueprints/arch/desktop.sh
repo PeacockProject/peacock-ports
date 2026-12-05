@@ -11,16 +11,21 @@ set -u
 
 [ "$ANS_desktop" = "none" ] && { bp_log "no desktop selected — console only"; exit 0; }
 
-# Desktop environment -> package set.
+# Arch ARM's `gnome`/`gnome-extra` groups still pull long-removed libsoup 2.x
+# packages (gnome-books/boxes/documents), so install the current core set
+# explicitly. gnome-shell/session pull gsd, mutter, pipewire and xwayland.
+gnome_pkgs="gnome-shell gnome-session gnome-control-center gnome-terminal nautilus gnome-keyring gnome-backgrounds xdg-desktop-portal-gnome"
+
+# Desktop environment -> package set. The mobile sessions are native Arch
+# packages (extra); Sway also gets its idle/lock helpers because the Peacock
+# lockscreen port hooks into swayidle/swaylock.
 case "$ANS_desktop" in
 	XFCE)         de_pkgs="xfce4 xfce4-goodies xorg-server" ;;
 	"KDE Plasma") de_pkgs="plasma-meta kde-applications-meta" ;;
-	GNOME)
-		# Arch ARM's `gnome`/`gnome-extra` groups still pull long-removed libsoup 2.x
-		# packages (gnome-books/boxes/documents), so install the current core set
-		# explicitly. gnome-shell/session pull gsd, mutter, pipewire and xwayland.
-		de_pkgs="gnome-shell gnome-session gnome-control-center gnome-terminal nautilus gnome-keyring gnome-backgrounds xdg-desktop-portal-gnome"
-		;;
+	GNOME|"GNOME Mobile") de_pkgs="$gnome_pkgs" ;;
+	Phosh)        de_pkgs="phosh" ;;
+	"Plasma Mobile") de_pkgs="plasma-mobile" ;;
+	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac
 

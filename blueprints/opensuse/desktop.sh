@@ -55,7 +55,10 @@ fi
 case "$ANS_desktop" in
 	XFCE)         de_pkgs="patterns-xfce-xfce xorg-x11-server" ;;
 	"KDE Plasma") de_pkgs="patterns-kde-kde_plasma" ;;
-	GNOME)        de_pkgs="patterns-gnome-gnome" ;;
+	GNOME|"GNOME Mobile") de_pkgs="patterns-gnome-gnome" ;;
+	# No phosh/plasma-mobile in the openSUSE OSS repos; Sway is the mobile
+	# option there (with its idle/lock helpers for the Peacock lockscreen).
+	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac
 

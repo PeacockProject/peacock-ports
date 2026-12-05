@@ -58,12 +58,40 @@ sha256 = "…"                     # the TOML is signed ⇒ this digest is trust
                                  # verifies the download against it before extraction.
 ```
 
-## `[native]` (removed)
+## `[native]` (native package repo)
 
-The optional native L2 package repo table and the Arch/Alpine native package
-lane were removed on 2026-12-02. Install/OOBE blueprints no longer declare
-`[native]`; guest flavors receive only the base `.feather` layer and their own
-distro packages.
+An optional top-level table in `configure.toml` that points the OOBE at the
+flavor's native L2 package repo — packages produced by `peacock build-native`
+from the same `package.toml` + `build.sh` as the port. The runner exports the
+table to stage scripts as `$BP_NATIVE_*`; the shared `mobile.sh` stage uses it
+to add the repo, install the Peacock mobile helpers, and verify the signing key.
+
+```toml
+[native]
+repo_base  = "https://genmirror.peacockos.org/native/arch"  # channel parent
+channel    = "edge"                                         # default: edge
+key_name   = "peacock-native.gpg"                           # published key file
+key_sha256 = "…"      # SHA-256 of the key file; "" = HTTPS-only trust
+```
+
+`repo_base`/`channel` resolve to `<repo_base>/<channel>`, and the stage derives
+the package-manager architecture (e.g. `aarch64`, `arm64`) before using
+`<repo_base>/<channel>/<arch>/`. Per-flavor key filenames:
+
+| flavor | key_name |
+|--------|----------|
+| arch | `peacock-native.gpg` |
+| alpine | `peacock-native.rsa.pub` |
+| debian, kali | `peacock-native.asc` |
+| opensuse, fedora | `RPM-GPG-KEY-peacock-native` |
+| void | `peacock-native.plist` (installed under its xbps fingerprint name) |
+
+An empty `key_sha256` means the repo is trusted over HTTPS only until the
+production key is published. Void is the exception: xbps rejects unsigned
+remote repositories, so its `[native]` table must pin a key before the mobile
+stage can run. Local testing can override the URL/key with
+`PEACOCK_NATIVE_REPO`, `PEACOCK_NATIVE_ARCH_REPO`, `PEACOCK_NATIVE_KEY`, and
+`PEACOCK_NATIVE_KEY_URL`.
 
 ## Stage
 

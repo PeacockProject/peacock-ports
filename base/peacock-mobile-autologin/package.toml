@@ -1,0 +1,16 @@
+[package]
+name = "peacock-mobile-autologin"
+version = "1.0.0"
+description = "PeacockOS mobile display-manager autologin helper"
+depends = []
+
+# Pure shell helper; no compiled payload.
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+
+[native]
+license = "MIT"
+arch = ["any"]

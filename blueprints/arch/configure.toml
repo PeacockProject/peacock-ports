@@ -8,6 +8,15 @@ kind   = "oobe"
 flavor = "arch"
 title  = "Arch (PeacockOS)"
 
+# Native PeacockOS package repo (L2 packages built by `peacock build-native`).
+# key_sha256 is empty until the production key is published; the stage then
+# trusts the repo over HTTPS only.
+[native]
+repo_base  = "https://genmirror.peacockos.org/native/arch"
+channel    = "edge"
+key_name   = "peacock-native.gpg"
+key_sha256 = ""
+
 [[stage]]
 id          = "account"
 title       = "Create your account"
@@ -83,7 +92,7 @@ script      = "desktop.sh"
   key     = "desktop"
   type    = "dropdown"
   label   = "DESKTOP"
-  options = ["none","XFCE","KDE Plasma","GNOME"]
+  options = ["none","XFCE","KDE Plasma","GNOME","Phosh","Plasma Mobile","GNOME Mobile","Sway"]
   default = "none"
 
   [[stage.field]]
@@ -93,3 +102,13 @@ script      = "desktop.sh"
   options = ["none","SDDM","LightDM"]
   default = "none"
   when    = "desktop != none"
+
+# Mobile UX: add the flavor's native repo, install the Peacock mobile helpers,
+# and configure autologin for the selected mobile session.
+[[stage]]
+id          = "mobile"
+title       = "Mobile session"
+description = "Installing the Peacock mobile helpers and enabling autologin."
+requires    = ["desktop"]
+when        = "desktop != none"
+script      = "mobile.sh"

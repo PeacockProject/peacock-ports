@@ -209,6 +209,36 @@ remains the publisher/signer of record; local runs are for development and
 verification. `flavors/<flavor>/aliases.toml` supplies both the build-dep
 `[aliases]` and the native runtime `[native]` dependency maps.
 
+Each `blueprints/<flavor>/configure.toml` now carries a `[native]` table
+(`repo_base`, `channel`, `key_name`, `key_sha256`) pointing at that flavor's
+native repo. The `mobile` stage uses it to add the repo and install the
+Peacock mobile helpers (`peacock-mobile-de`, `peacock-mobile-autologin`,
+`peacock-mobile-lockscreen`) after the desktop stage. The desktop dropdown
+offers the native Phosh / Plasma Mobile / GNOME Mobile / Sway sessions where
+the flavor's repos carry them; openSUSE and Void offer GNOME Mobile + Sway
+only.
+
+### Native repo signing
+
+`build-native` builds packages; it does not sign a repository. The mobile
+stage verifies what the channel publishes, so each flavor's publisher must
+emit the detached signatures its package manager checks:
+
+| flavor | signatures to publish |
+|--------|-----------------------|
+| arch | `<pkg>.sig` for every package (`repo-add --sign` also signs the DB, which `DatabaseOptional` does not require) |
+| alpine | `abuild-sign` each `.apk` **and** `APKINDEX.tar.gz`; the public key must be named `peacock-native.rsa.pub` because that name is embedded in the signature |
+| debian, kali | a signed `InRelease` (or `Release` + `Release.gpg`) covering `Packages`/`Packages.gz` |
+| fedora | signed RPMs; dnf verifies packages with `gpgcheck=1` |
+| opensuse | signed RPMs **and** `repodata/repomd.xml` (`repomd.xml.asc`); zypper refuses unsigned metadata |
+| void | `xbps-rindex -S` each `.xbps` and `xbps-rindex -s` the repo; publish `<pkg>.xbps.sig2` |
+
+Alpine also uses the abuild layout: `APKINDEX.tar.gz` and arch packages under
+`<channel>/<arch>/`, noarch packages under `<channel>/noarch/`, with the
+channel root in `/etc/apk/repositories`. Void is the only flavor with no
+HTTPS-only fallback: xbps rejects unsigned remote repositories, so `[native]`
+must pin a key before the mobile stage can run.
+
    Guest flavors share the base's `peacock-admin` GID (5000). `peacock-init`
    starts `ftr-agent` on L1 and copies `peacock-install` into the flavor, so a
    member of that group can manage base-layer packages without leaving the

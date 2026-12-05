@@ -75,7 +75,10 @@ fi
 case "$ANS_desktop" in
 	XFCE)         de_spec="@xfce-desktop-environment"; de_alt="xfce-desktop" ;;
 	"KDE Plasma") de_spec="@kde-desktop-environment";  de_alt="kde-desktop" ;;
-	GNOME)        de_spec="@gnome-desktop";            de_alt="gnome-desktop" ;;
+	GNOME|"GNOME Mobile") de_spec="@gnome-desktop";    de_alt="gnome-desktop" ;;
+	Phosh)        de_spec="phosh";                     de_alt="" ;;
+	"Plasma Mobile") de_spec="plasma-mobile";          de_alt="" ;;
+	Sway)         de_spec="sway swayidle swaylock swaybg foot"; de_alt="" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac
 
@@ -91,9 +94,11 @@ esac
 bp_progress 10
 bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages"
 # Weak deps deliberately stay ON here: a Fedora desktop group leans on Recommends for its session
-# plumbing (portals, audio, themes, input) and comes out unusable without them.
-in_flavor dnf -y install "$de_spec" \
-	|| in_flavor dnf -y group install "$de_alt" \
+# plumbing (portals, audio, themes, input) and comes out unusable without them. Phosh/Plasma
+# Mobile/Sway are plain package lists (de_alt empty), so only fall back to a group when there is one.
+# shellcheck disable=SC2086
+in_flavor dnf -y install $de_spec \
+	|| { [ -n "$de_alt" ] && in_flavor dnf -y group install "$de_alt"; } \
 	|| bp_fail "desktop install failed (network?)"
 ensure_flavor_ready
 bp_progress 70

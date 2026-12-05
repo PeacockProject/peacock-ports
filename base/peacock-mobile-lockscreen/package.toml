@@ -1,0 +1,16 @@
+[package]
+name = "peacock-mobile-lockscreen"
+version = "1.0.0"
+description = "PeacockOS mobile lock-screen and idle helpers"
+depends = []
+
+# Pure shell helpers; no compiled payload.
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+
+[native]
+license = "MIT"
+arch = ["any"]

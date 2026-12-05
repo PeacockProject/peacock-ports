@@ -24,7 +24,10 @@ setxkbmap dbus dbus-openrc elogind elogind-openrc polkit-elogind"
 case "$ANS_desktop" in
 	XFCE)         de_pkgs="xfce4 xfce4-session xfce4-terminal" ;;
 	"KDE Plasma") de_pkgs="plasma-desktop plasma-workspace konsole dolphin" ;;
-	GNOME)        de_pkgs="gnome" ;;
+	GNOME|"GNOME Mobile") de_pkgs="gnome" ;;
+	Phosh)        de_pkgs="phosh" ;;
+	"Plasma Mobile") de_pkgs="plasma-mobile" ;;
+	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac
 
