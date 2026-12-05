@@ -1,0 +1,21 @@
+[package]
+name = "curl-prp"
+version = "8.23.0"
+pkgrel = "1"
+description = "Static-musl curl for PRP recovery, linked against openssl-prp and the shipped CA bundle. Validated HTTPS with no glibc, dynamic loader, or shared libraries. Recovery-only twin of curl."
+depends = ["openssl-prp", "ca-certificates"]
+
+[install]
+layout = "system"
+
+[build]
+use_qemu = false
+source = "https://curl.se/download/curl-8.23.0.tar.xz"
+checksum = "8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5"
+type = "raw"
+build_deps = ["binutils", "diffutils", "gawk", "make", "pkgconf", "zig"]
+# openssl-prp provides the target static libs + headers under the cross
+# sysroot; it is also a runtime dependency (the openssl CLI serves BusyBox
+# wget), so it is listed in depends as well.
+build_dep_sysroot = ["openssl-prp"]
+capabilities = ["c-toolchain"]

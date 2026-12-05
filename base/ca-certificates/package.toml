@@ -8,4 +8,8 @@ pkgrel = "1"
 layout = "system"
 
 [build]
+# No compile step: the bundle is vendored. Building it in the host chroot
+# (rather than qemu-emulating a target rootfs) matches every other base port
+# and lets PRP's cross-package assembly consume it without a target rootfs.
+use_qemu = false
 type = "raw"

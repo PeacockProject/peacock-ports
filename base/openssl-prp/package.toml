@@ -1,0 +1,19 @@
+[package]
+name = "openssl-prp"
+version = "3.6.1"
+pkgrel = "1"
+description = "Static-musl OpenSSL for PRP recovery: the openssl CLI (used by BusyBox wget for validated HTTPS) plus target static libs/headers consumed by curl-prp. Self-contained; PRP ships no glibc or dynamic linker. Recovery-only twin of openssl."
+depends = ["ca-certificates"]
+
+[install]
+layout = "system"
+
+[build]
+use_qemu = false
+source = "https://github.com/openssl/openssl/releases/download/openssl-3.6.1/openssl-3.6.1.tar.gz"
+checksum = "b1bfedcd5b289ff22aee87c9d600f515767ebf45f77168cb6d64f231f518a82e"
+type = "raw"
+build_deps = ["binutils", "diffutils", "gawk", "make", "perl", "zig"]
+# c-toolchain resolves the consuming device's $ARCH; the actual compile is
+# zig cc against musl (static, no glibc cross toolchain).
+capabilities = ["c-toolchain"]
