@@ -34,10 +34,39 @@ cp /etc/resolv.conf "$root/etc/resolv.conf" 2>/dev/null \
 # runit restarts any supervised service whose run script exits, so signal once and then idle
 # rather than churning a respawn loop for the life of the session. (`sleep infinity` isn't
 # portable to a busybox sleep — loop instead.)
+#
+# udev coldplug belongs here. Void's stage 1 starts udevd and triggers before stage 2, but the
+# supervised udevd service then stops that instance and starts a fresh daemon with an empty
+# device database. Without a second trigger, elogind's seat0 has no DRM device
+# (CanGraphical=no) and SDDM/LightDM waits forever for a display — the failure seen on daisy,
+# while Arch (systemd-udev-trigger) and Alpine (udev init) worked. runsvdir starts this service
+# before udevd (alphabetical), so wait for the supervised daemon first, then trigger.
 mkdir -p "$root/etc/sv/peacock-flavor-ready" "$root/etc/runit/runsvdir/default"
 cat > "$root/etc/sv/peacock-flavor-ready/run" <<'EOF'
 #!/bin/sh
 exec 2>&1
+export SVDIR=/var/service
+i=0
+while [ "$i" -lt 30 ]; do
+	sv status udevd 2>/dev/null | grep -q '^run:' && break
+	i=$((i + 1))
+	sleep 1
+done
+# Two rounds: the first may race the stage-1 daemon's exit; the second always reaches the
+# supervised one. settle waits for the add events to be processed before ready is signalled.
+for round in 1 2; do
+	i=0
+	while [ "$i" -lt 15 ]; do
+		if udevadm trigger --action=add --type=subsystems 2>/dev/null; then
+			udevadm trigger --action=add --type=devices 2>/dev/null || true
+			break
+		fi
+		i=$((i + 1))
+		sleep 1
+	done
+	udevadm settle --timeout=10 2>/dev/null || true
+	sleep 1
+done
 mkdir -p /run/peacock
 : > /run/peacock/flavor-ready 2>/dev/null || true
 while :; do sleep 3600; done
