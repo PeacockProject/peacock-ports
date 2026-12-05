@@ -73,6 +73,11 @@ bp_progress 10
 in_flavor zypper -n --gpg-auto-import-keys refresh || bp_fail "zypper refresh failed (network?)"
 bp_progress 25
 
+# The minimal flavor rootfs was assembled without Recommends, so systemd's `udev`
+# recommendation was never pulled in. Without the udev daemon, logind never tags the DRM card
+# master-of-seat (seat0 CanGraphical=no) and LightDM/SDDM waits forever with no greeter.
+in_flavor zypper -n install udev || bp_fail "udev install failed (network?)"
+
 bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages"
 # NOTE: no --no-recommends. openSUSE patterns pull most of their content through Recommends, so
 # suppressing them would "install" a desktop that is an empty metapackage.
