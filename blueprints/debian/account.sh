@@ -31,7 +31,11 @@ for g in audio video input render plugdev netdev bluetooth; do
 	run_in_target getent group "$g" >/dev/null 2>&1 && groups="$groups,$g"
 done
 
-run_in_target useradd -m -s /bin/bash -G "$groups" "$ANS_user" || bp_fail "useradd failed"
+# Resumable: Retry can re-run this stage after a later failure, and useradd
+# aborts if the account already exists.
+if ! run_in_target id -u "$ANS_user" >/dev/null 2>&1; then
+	run_in_target useradd -m -s /bin/bash -G "$groups" "$ANS_user" || bp_fail "useradd failed"
+fi
 printf '%s:%s' "$ANS_user" "$ANS_pass" | run_in_target chpasswd || bp_fail "chpasswd failed"
 
 if ! run_in_target test -x /usr/bin/sudo; then

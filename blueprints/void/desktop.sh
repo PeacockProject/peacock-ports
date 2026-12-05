@@ -36,6 +36,14 @@ case "${ANS_dm:-none}" in
 esac
 
 bp_progress 10
+# Void does not support partial upgrades, and the flavor base is a dated rootfs snapshot, so
+# installing new packages against a much newer repo can pull mismatched libraries. Update the whole
+# system first. xbps itself was already refreshed by the account stage; this also covers the case
+# where that stage was offline. Retries are cheap: xbps skips what is already current.
+bp_log "updating the Void base — this downloads packages"
+run_in_target xbps-install -Syu || bp_fail "system update failed (network?)"
+bp_progress 30
+
 bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages"
 # shellcheck disable=SC2086
 run_in_target xbps-install -Sy $common_pkgs $de_pkgs $dm_pkg \

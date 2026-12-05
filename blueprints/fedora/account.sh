@@ -36,7 +36,11 @@ in_flavor groupadd -f wheel || bp_fail "groupadd wheel failed"
 # distro pick one.
 in_flavor groupadd -f -g 5000 peacock-admin || bp_fail "groupadd peacock-admin failed"
 
-in_flavor useradd -m -G wheel,peacock-admin -s /bin/bash "$ANS_user" || bp_fail "useradd failed"
+# Resumable: Retry can re-run this stage after a later failure, and useradd
+# aborts if the account already exists.
+if ! in_flavor id -u "$ANS_user" >/dev/null 2>&1; then
+	in_flavor useradd -m -G wheel,peacock-admin -s /bin/bash "$ANS_user" || bp_fail "useradd failed"
+fi
 printf '%s:%s' "$ANS_user" "$ANS_pass" \
 	| run_in_target /bin/sh -c 'PATH=/usr/sbin:/usr/bin:/sbin:/bin; exec chpasswd' \
 	|| bp_fail "chpasswd failed"

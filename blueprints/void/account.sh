@@ -17,6 +17,13 @@ set -u
 cp /etc/resolv.conf "$ROOT/etc/resolv.conf" 2>/dev/null || true
 
 bp_progress 10
+# The dated container rootfs can predate the current repo, and an old xbps then refuses every
+# install with "The 'xbps' package must be updated". Refresh the package manager itself first; on
+# a current rootfs this is a no-op. Best-effort like the re-assert below so a network hiccup can't
+# block account creation — the desktop stage retries the update before it installs anything.
+run_in_target xbps-install -Suy xbps >/dev/null 2>&1 \
+	|| bp_log "note: could not update xbps (offline?) — the desktop stage retries it"
+
 # -S syncs the remote index first; -y is the non-interactive assume-yes. No-op for packages the
 # rootfs already carries, which is all of them today.
 run_in_target xbps-install -Sy shadow sudo tzdata glibc-locales ca-certificates >/dev/null 2>&1 \
@@ -35,7 +42,11 @@ run_in_target getent group peacock-admin >/dev/null 2>&1 || run_in_target groupa
 	|| bp_fail "could not create the peacock-admin group"
 
 # bash is the rootfs's interactive shell of choice and is already installed.
-run_in_target useradd -m -G wheel,peacock-admin -s /bin/bash "$ANS_user" || bp_fail "useradd failed"
+# Resumable: Retry can re-run this stage after a later failure, and useradd
+# aborts if the account already exists.
+if ! run_in_target id -u "$ANS_user" >/dev/null 2>&1; then
+	run_in_target useradd -m -G wheel,peacock-admin -s /bin/bash "$ANS_user" || bp_fail "useradd failed"
+fi
 printf '%s:%s' "$ANS_user" "$ANS_pass" | run_in_target chpasswd || bp_fail "chpasswd failed"
 bp_progress 75
 
