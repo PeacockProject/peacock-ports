@@ -39,8 +39,8 @@ case "$ANS_desktop" in
 	# paired with phoc (its compositor), the settings app and phrog (the
 	# greetd greeter built for Phosh); Plasma Mobile pulls its own shell,
 	# keyboard and applets from plasma-mobile's dependencies.
-	Phosh)        de_pkgs="phosh phoc phosh-mobile-settings phrog" ;;
-	"Plasma Mobile") de_pkgs="plasma-mobile plasma-nano plasma-keyboard" ;;
+	Phosh)        de_pkgs="phosh phoc phosh-mobile-settings phrog squeekboard" ;;
+	"Plasma Mobile") de_pkgs="plasma-mobile plasma-nano plasma-keyboard kf6-bluez-qt feedbackd" ;;
 	# Sway is the mobile option that works without a GPU.
 	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;

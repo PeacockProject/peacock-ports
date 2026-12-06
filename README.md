@@ -225,7 +225,8 @@ available as a login manager everywhere. The GPU-dependent sessions are hidden
 unless the signed `accel` capability probe finds a DRM render node, and each
 desktop stage re-checks the exported capability before installing. openSUSE
 sources Phosh from the pinned PinePhone OBS repo; Void builds Phosh, Phoc,
-Phosh Mobile Settings, Phrog, and Plasma Mobile in its native repo.
+Phosh Mobile Settings, Phrog, Squeekboard, and Plasma Mobile in its native
+repo.
 
 ### Native repo signing
 

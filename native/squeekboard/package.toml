@@ -1,0 +1,29 @@
+[package]
+name = "squeekboard"
+version = "1.43.1"
+pkgrel = "1"
+description = "Phosh on-screen keyboard for Wayland (Void native build)"
+flavor = ["void"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+build_deps = ["base-devel"]
+source = "https://gitlab.gnome.org/World/Phosh/squeekboard/-/archive/v1.43.1/squeekboard-v1.43.1.tar.gz"
+checksum = "64c73636f6d8a6ffe9f1094c4084b184db3f60ac4e02bf8bff860060308c61ab"
+patches = "0001-Fix-build-with-Rust-1.98.0.patch"
+
+[native]
+license = "GPL-3.0-or-later"
+url = "https://gitlab.gnome.org/World/Phosh/squeekboard"
+depends = [
+	"cairo", "dconf", "feedbackd", "gdk-pixbuf", "glib",
+	"gnome-desktop", "gtk+3", "libbsd", "libxkbcommon", "pango", "wayland",
+]
+makedepends = [
+	"cargo", "feedbackd", "gettext", "glib-devel", "gnome-desktop-devel",
+	"gtk+3-devel", "libbsd-devel", "libxkbcommon-devel", "meson", "ninja",
+	"pkgconf", "rust", "wayland-devel", "wayland-protocols",
+]
