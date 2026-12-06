@@ -168,6 +168,21 @@ EOF
 chmod 755 "$coldplug_dir/run"
 ln -sf /etc/sv/peacock-udev-coldplug "$ROOT/etc/runit/runsvdir/default/peacock-udev-coldplug"
 bp_log "installed udev coldplug service"
+
+# Void's elogind 70-uaccess.rules only tags joysticks, so touchscreens, keyboards and mice never
+# get uaccess or seat tags. Even with the device nodes present, the session user cannot open
+# /dev/input/event* and libinput reports "no input devices". 72- runs after 71-seat.rules and
+# before 73-seat-late.rules, which applies the ACL for the active session.
+input_rules="$ROOT/etc/udev/rules.d"
+mkdir -p "$input_rules"
+cat > "$input_rules/72-peacock-input-seat.rules" <<'EOF'
+# Tag input devices for the active seat. Void's elogind uaccess rules only
+# cover joysticks; without this, touchscreens and keyboards stay root:input
+# and the graphical session cannot open them.
+SUBSYSTEM=="input", ENV{ID_INPUT}=="1", ENV{ID_SEAT}=="", ENV{ID_SEAT}="seat0", TAG+="uaccess", TAG+="seat"
+EOF
+chmod 644 "$input_rules/72-peacock-input-seat.rules"
+bp_log "installed input seat/uaccess udev rule"
 bp_progress 90
 
 # The DM is the one service whose absence would leave a graphical install with no way in, so this
