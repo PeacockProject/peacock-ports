@@ -14,6 +14,16 @@ set -u
 
 [ "$ANS_desktop" = "none" ] && { bp_log "no desktop selected — console only"; exit 0; }
 
+# Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
+# accel probe, which the UI uses to hide them. Re-check here so a direct or stale
+# answer cannot install a session that needs a GPU this kernel does not provide.
+accel=${BP_CAP_ACCEL:-${cap_accel:-0}}
+case "$ANS_desktop" in
+	"KDE Plasma"|GNOME|Phosh|"Plasma Mobile"|"GNOME Mobile")
+		[ "$accel" = "1" ] || bp_fail "$ANS_desktop needs hardware acceleration (no DRM render node)"
+		;;
+esac
+
 # Everything a graphical session needs regardless of which DE was picked. The Void DE metapackages
 # do not pull an X server. elogind is Void's logind (seat/session management); without it neither
 # SDDM nor a Plasma/GNOME session can claim the seat.
@@ -25,8 +35,13 @@ case "$ANS_desktop" in
 	XFCE)         de_pkgs="xfce4 xfce4-terminal" ;;
 	"KDE Plasma") de_pkgs="plasma-desktop plasma-workspace konsole dolphin" ;;
 	GNOME|"GNOME Mobile") de_pkgs="gnome" ;;
-	# No phosh/plasma-mobile in the Void repos; Sway is the mobile option
-	# there (with its idle/lock helpers for the Peacock lockscreen).
+	# Phosh and Plasma Mobile come from the PeacockOS native repo. Phosh is
+	# paired with phoc (its compositor), the settings app and phrog (the
+	# greetd greeter built for Phosh); Plasma Mobile pulls its own shell,
+	# keyboard and applets from plasma-mobile's dependencies.
+	Phosh)        de_pkgs="phosh phoc phosh-mobile-settings phrog" ;;
+	"Plasma Mobile") de_pkgs="plasma-mobile plasma-nano plasma-keyboard" ;;
+	# Sway is the mobile option that works without a GPU.
 	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac
@@ -34,6 +49,7 @@ esac
 case "${ANS_dm:-none}" in
 	SDDM)    dm_pkg="sddm";                          dm_svc="sddm" ;;
 	LightDM) dm_pkg="lightdm lightdm-gtk-greeter";   dm_svc="lightdm" ;;
+	GDM)     dm_pkg="gdm";                           dm_svc="gdm" ;;
 	none)    dm_pkg="";                              dm_svc="" ;;
 	*)       bp_fail "unknown login manager: $ANS_dm" ;;
 esac

@@ -11,6 +11,16 @@ set -u
 
 [ "$ANS_desktop" = "none" ] && { bp_log "no desktop selected — console only"; exit 0; }
 
+# Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
+# accel probe, which the UI uses to hide them. Re-check here so a direct or stale
+# answer cannot install a session that needs a GPU this kernel does not provide.
+accel=${BP_CAP_ACCEL:-${cap_accel:-0}}
+case "$ANS_desktop" in
+	"KDE Plasma"|GNOME|Phosh|"Plasma Mobile"|"GNOME Mobile")
+		[ "$accel" = "1" ] || bp_fail "$ANS_desktop needs hardware acceleration (no DRM render node)"
+		;;
+esac
+
 # The base's util-linux mount/umount are dynamic binaries but the base ships no working glibc
 # loader, so executing them returns ENOENT and the bind mounts below silently fail (zypper then
 # warns "/proc is not mounted" and RPM scriptlets misbehave). busybox is static and a base dependency.
@@ -56,8 +66,10 @@ case "$ANS_desktop" in
 	XFCE)         de_pkgs="patterns-xfce-xfce xorg-x11-server" ;;
 	"KDE Plasma") de_pkgs="patterns-kde-kde_plasma" ;;
 	GNOME|"GNOME Mobile") de_pkgs="patterns-gnome-gnome" ;;
-	# No phosh/plasma-mobile in the openSUSE OSS repos; Sway is the mobile
-	# option there (with its idle/lock helpers for the Peacock lockscreen).
+	# Phosh comes from the PinePhone OBS repo added below (the OSS repo has
+	# no phosh/phoc). Plasma Mobile is the OSS plasma6-mobile package.
+	Phosh)        de_pkgs="phosh phoc phosh-mobile-settings xdg-desktop-portal-phosh" ;;
+	"Plasma Mobile") de_pkgs="plasma6-mobile" ;;
 	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac
@@ -66,11 +78,67 @@ esac
 case "${ANS_dm:-none}" in
 	SDDM)    dm_pkg="sddm";                        dm_svc="sddm" ;;
 	LightDM) dm_pkg="lightdm lightdm-gtk-greeter"; dm_svc="lightdm" ;;
+	GDM)     dm_pkg="gdm";                         dm_svc="gdm" ;;
 	none)    dm_pkg="";                            dm_svc="" ;;
 	*)       bp_fail "unknown login manager: $ANS_dm" ;;
 esac
 
 bp_progress 10
+
+# Phosh is not in the openSUSE OSS repos. Add the PinePhone OBS repository
+# with its pinned signing key only when Phosh was chosen. Priority 120 keeps it
+# below OSS (99), so it can supply phosh/phoc without replacing core libraries.
+pinephone_repo=https://download.opensuse.org/repositories/devel:/ARM:/Factory:/Contrib:/PinePhone/standard
+pinephone_key_sha256=fecc698857402d39466ee716acaf293f272470640458c32ce4aea6d080bd3d3b
+fetch_url() {
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL "$1" -o "$2"
+	elif command -v wget >/dev/null 2>&1; then
+		wget -q -O "$2" "$1"
+	elif command -v busybox >/dev/null 2>&1; then
+		busybox wget -q -O "$2" "$1"
+	else
+		return 1
+	fi
+}
+add_pinephone_repo() {
+	key=$ROOT/etc/pki/rpm-gpg/RPM-GPG-KEY-peacock-pinephone
+	if [ ! -s "$key" ]; then
+		tmp=$(mktemp 2>/dev/null || printf '/tmp/peacock-pinephone-key.%s' "$$")
+		if ! fetch_url "$pinephone_repo/repodata/repomd.xml.key" "$tmp"; then
+			rm -f "$tmp"
+			bp_fail "could not download the PinePhone repo key"
+		fi
+		actual=$(sha256sum "$tmp" 2>/dev/null | awk '{print $1}')
+		if [ "$actual" != "$pinephone_key_sha256" ]; then
+			rm -f "$tmp"
+			bp_fail "PinePhone repo key digest mismatch (got ${actual:-none})"
+		fi
+		mkdir -p "${key%/*}" || { rm -f "$tmp"; bp_fail "could not create the key directory"; }
+		cp "$tmp" "$key" || { rm -f "$tmp"; bp_fail "could not install the PinePhone repo key"; }
+		chmod 0644 "$key"
+		rm -f "$tmp"
+	fi
+	repo_file=$ROOT/etc/zypp/repos.d/peacock-pinephone.repo
+	mkdir -p "${repo_file%/*}" || bp_fail "could not create the zypp repo directory"
+	cat > "$repo_file" <<EOF
+[peacock-pinephone]
+name=openSUSE PinePhone (Phosh)
+enabled=1
+autorefresh=1
+baseurl=$pinephone_repo
+priority=120
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-peacock-pinephone
+EOF
+	in_flavor rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-peacock-pinephone \
+		|| bp_fail "could not import the PinePhone repo key"
+}
+if [ "$ANS_desktop" = "Phosh" ]; then
+	bp_log "adding the PinePhone OBS repo for Phosh"
+	add_pinephone_repo
+fi
+
 # First contact with the repos in a fresh rootfs: refresh metadata and take the repo signing keys
 # non-interactively, otherwise every install stops on a key-trust prompt.
 in_flavor zypper -n --gpg-auto-import-keys refresh || bp_fail "zypper refresh failed (network?)"

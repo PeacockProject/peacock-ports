@@ -111,6 +111,39 @@ stage can run. Local testing can override the URL/key with
 `PEACOCK_NATIVE_REPO`, `PEACOCK_NATIVE_ARCH_REPO`, `PEACOCK_NATIVE_KEY`, and
 `PEACOCK_NATIVE_KEY_URL`.
 
+## `[capabilities]` (option gating)
+
+A top-level table that declares named hardware probes used to gate dropdown
+options. Each value is a POSIX shell command; the capability is **available**
+when the command exits 0. `bp_load()` evaluates every probe (with a 5-second
+timeout and output discarded) before the UI renders, so an option whose
+capability is unavailable never appears. A capability that is not declared, or
+whose probe fails, is treated as unavailable (fail closed).
+
+```toml
+[capabilities]
+accel = "ls /dev/dri/renderD* >/dev/null 2>&1"
+```
+
+Attach a capability to individual dropdown options with `option_requires`:
+
+```toml
+  [[stage.field]]
+  key     = "desktop"
+  type    = "dropdown"
+  options = ["none","XFCE","Phosh","Sway"]
+  default = "none"
+  option_requires = { Phosh = "accel" }
+```
+
+The option is removed from the dropdown when `accel` is unavailable; if it was
+the default, the first remaining option becomes the default. The headless
+`--apply` path re-checks captured answers and refuses to run a stage whose
+answer selects a gated option, and the runner exports each capability to the
+stage scripts as both `$cap_<name>` and `$BP_CAP_<NAME>` (`1`/`0`). Scripts
+must treat `0` as a hard failure for packages that need the capability, so a
+directly invoked script cannot bypass the UI gate.
+
 ## Stage
 
 ```toml
@@ -145,7 +178,11 @@ placeholder = "e.g. emre"        # text/password hint
 validate    = "^[a-z_][a-z0-9_-]*$"   # optional regex checked on Next
 required    = true               # blocks Next when empty; default false
 when        = "desktop != none"  # optional per-field show-if; hidden fields are not captured
+option_requires = { Phosh = "accel" }  # dropdown only: option -> [capabilities] name
 ```
+
+`option_requires` is a TOML inline table keyed by the exact option string.
+Options without an entry are always offered. See `[capabilities]` above.
 
 Field types:
 

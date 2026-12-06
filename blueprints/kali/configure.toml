@@ -23,6 +23,12 @@ channel    = "edge"
 key_name   = "peacock-native.asc"
 key_sha256 = "d6c1914fd7186138c7fb6b878ab86885e30b81f546341070af3bf7d92a93fe3b"
 
+# Hardware capability probes. `accel` means a DRM render node exists; the
+# gated desktops need a working GPU driver, while XFCE and Sway can fall back
+# to software rendering. A failed or undeclared probe hides the option.
+[capabilities]
+accel = "ls /dev/dri/renderD* >/dev/null 2>&1"
+
 [[stage]]
 id          = "account"
 title       = "Create your account"
@@ -100,12 +106,13 @@ script      = "desktop.sh"
   label   = "DESKTOP"
   options = ["none","XFCE","KDE Plasma","GNOME","Phosh","Plasma Mobile","GNOME Mobile","Sway"]
   default = "none"
+  option_requires = { "KDE Plasma" = "accel", GNOME = "accel", Phosh = "accel", "Plasma Mobile" = "accel", "GNOME Mobile" = "accel" }
 
   [[stage.field]]
   key     = "dm"
   type    = "dropdown"
   label   = "LOGIN MANAGER"
-  options = ["none","SDDM","LightDM"]
+  options = ["none","SDDM","LightDM","GDM"]
   default = "none"
   when    = "desktop != none"
 

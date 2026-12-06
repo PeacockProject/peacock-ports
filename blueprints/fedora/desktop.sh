@@ -29,6 +29,16 @@ ensure_flavor_ready() {
 
 [ "$ANS_desktop" = "none" ] && { ensure_flavor_ready; bp_log "no desktop selected — console only"; exit 0; }
 
+# Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
+# accel probe, which the UI uses to hide them. Re-check here so a direct or stale
+# answer cannot install a session that needs a GPU this kernel does not provide.
+accel=${BP_CAP_ACCEL:-${cap_accel:-0}}
+case "$ANS_desktop" in
+	"KDE Plasma"|GNOME|Phosh|"Plasma Mobile"|"GNOME Mobile")
+		[ "$accel" = "1" ] || bp_fail "$ANS_desktop needs hardware acceleration (no DRM render node)"
+		;;
+esac
+
 # The base's util-linux mount/umount are dynamic binaries but the base ships no working glibc
 # loader, so executing them returns ENOENT and the bind mounts below silently fail (dnf then warns
 # "/proc is not mounted" and RPM scriptlets misbehave). busybox is static and a base dependency.
@@ -87,6 +97,7 @@ esac
 case "${ANS_dm:-none}" in
 	SDDM)    dm_pkg="sddm";                dm_svc="sddm" ;;
 	LightDM) dm_pkg="lightdm lightdm-gtk"; dm_svc="lightdm" ;;
+	GDM)     dm_pkg="gdm";                 dm_svc="gdm" ;;
 	none)    dm_pkg="";                    dm_svc="" ;;
 	*)       bp_fail "unknown login manager: $ANS_dm" ;;
 esac

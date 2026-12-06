@@ -11,6 +11,16 @@ set -u
 
 [ "$ANS_desktop" = "none" ] && { bp_log "no desktop selected — console only"; exit 0; }
 
+# Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
+# accel probe, which the UI uses to hide them. Re-check here so a direct or stale
+# answer cannot install a session that needs a GPU this kernel does not provide.
+accel=${BP_CAP_ACCEL:-${cap_accel:-0}}
+case "$ANS_desktop" in
+	"KDE Plasma"|GNOME|Phosh|"Plasma Mobile"|"GNOME Mobile")
+		[ "$accel" = "1" ] || bp_fail "$ANS_desktop needs hardware acceleration (no DRM render node)"
+		;;
+esac
+
 # Debian package sets. Two things that are easy to get wrong:
 #   * xserver-xorg is the metapackage that drags in the input/video drivers — the DE packages only
 #     depend on the X *libraries*, so without it you get a desktop and no X server to run it on;
@@ -32,6 +42,7 @@ esac
 case "${ANS_dm:-none}" in
 	SDDM)    dm_pkg="sddm";                        dm_svc="sddm";    dm_bin="/usr/bin/sddm" ;;
 	LightDM) dm_pkg="lightdm lightdm-gtk-greeter"; dm_svc="lightdm"; dm_bin="/usr/sbin/lightdm" ;;
+	GDM)     dm_pkg="gdm3";                        dm_svc="gdm3";    dm_bin="/usr/sbin/gdm3" ;;
 	none)    dm_pkg="";                            dm_svc="";        dm_bin="" ;;
 	*)       bp_fail "unknown login manager: $ANS_dm" ;;
 esac

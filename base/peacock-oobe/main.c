@@ -212,6 +212,17 @@ int main(int argc, char **argv) {
 	for (size_t i = 0; i < n_set; i++) bp_answers_set(a, set_k[i], set_v[i]);
 	seed_defaults(bp, a);
 
+	/* Capability probes run at load time. Export them for the stage scripts and reject a
+	 * captured/--set answer that selects a gated option on hardware that cannot run it. */
+	bp_capability_env(bp);
+	char caperr[256];
+	if (bp_answers_check_capabilities(bp, a, caperr, sizeof caperr) != 0) {
+		printf("ERROR %s\n", caperr);
+		bp_answers_free(a);
+		bp_free(bp);
+		return 1;
+	}
+
 	/* Expose the (signed-blueprint, therefore trusted) flavor archive + digest so fetch-base.sh can
 	 * verify the download. The child sh inherits our environment. */
 	if (bp->archive_url) {
