@@ -150,16 +150,16 @@ apply_daisy_dts
 yes "" | make $MAKE_ARGS olddefconfig
 
 detect_dtb
-echo "Compiling kernel Image.gz + target DTB..."
+echo "Compiling kernel Image + target DTB..."
 if [ -n "$DTB_MAKE_TARGET" ]; then
-  make $MAKE_ARGS -j"$JOBS" Image.gz "$DTB_MAKE_TARGET"
+  make $MAKE_ARGS -j"$JOBS" Image "$DTB_MAKE_TARGET"
 else
   # Fallback keeps build functional if upstream renames dtb targets.
-  make $MAKE_ARGS -j"$JOBS" Image.gz dtbs
+  make $MAKE_ARGS -j"$JOBS" Image dtbs
 fi
 
 # Full-kernel package tree (installed into the OS rootfs by ftr):
-#   $pkgdir/boot/zImage            kernel image (Image.gz + dtb)
+#   $pkgdir/boot/zImage            LZ4-legacy compressed Image
 #   $pkgdir/boot/dtbs/qcom/...      device tree
 #   $pkgdir/lib/modules/...         modules (busybox modprobe + depmod -b default path)
 echo "Compiling modules..."
@@ -180,18 +180,34 @@ if grep -q "^CONFIG_MODULES=y" .config 2>/dev/null; then
 fi
 
 stage_daisy_dtb
-# zImage is the gzip-compressed kernel ALONE. The DTB is passed separately via
-# the extlinux `fdt` directive — arm64 has no appended-DTB support, so the old
-# `cat Image.gz + dtb` just bloated zImage with trailing bytes lk2nd and the
-# kernel both ignore (and masked the empty-dtbs bug above).
-if [ -f "arch/arm64/boot/Image.gz" ]; then
+# zImage is the kernel ALONE, compressed with LZ4's legacy frame. MinKernel's
+# stage0 decodes that framing with aligned 64-bit copies and no D-cache, which
+# is several times faster there than inflate. The DTB is passed separately via
+# the extlinux `fdt` directive — arm64 has no appended-DTB support, so appending
+# it to zImage would only add bytes that lk2nd and the kernel ignore.
+# Keep the LZ4 size under MinKernel's 20 MiB kernel staging cap.
+if [ -f "arch/arm64/boot/Image" ]; then
+  command -v lz4 >/dev/null 2>&1 || {
+    echo "Error: lz4 not found (add lz4 to [build].build_deps)"
+    exit 1
+  }
+  lz4 -l -9 -c arch/arm64/boot/Image > "$pkgdir/boot/zImage"
+elif [ -f "arch/arm64/boot/Image.gz" ]; then
+  # Defensive fallback for trees that only produced Image.gz. This keeps the
+  # package buildable, but the boot path then pays the gzip decode cost.
+  echo "Warning: arch/arm64/boot/Image missing; falling back to Image.gz"
   cp arch/arm64/boot/Image.gz "$pkgdir/boot/zImage"
-elif [ -f "arch/arm64/boot/Image" ]; then
-  cp arch/arm64/boot/Image "$pkgdir/boot/zImage"
 else
   echo "Error: kernel image not found"
   exit 1
 fi
+[ -s "$pkgdir/boot/zImage" ] || { echo "Error: staged zImage is empty"; exit 1; }
+zimage_size=$(wc -c < "$pkgdir/boot/zImage")
+if [ "$zimage_size" -gt 20971520 ]; then
+  echo "Error: staged zImage is $zimage_size bytes, over MinKernel's 20 MiB kernel cap"
+  exit 1
+fi
+echo "Staged zImage: LZ4 legacy, $zimage_size bytes"
 # Ship the resolved kernel config (PRP's check-kernel-config.sh reads it).
 cp .config "$pkgdir/boot/config"
 
