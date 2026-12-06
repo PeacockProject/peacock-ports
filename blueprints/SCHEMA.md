@@ -66,9 +66,12 @@ the flavor at its native L2 package repo — packages produced by
 The runner exports the table to stage scripts as `$BP_NATIVE_*`; the shared
 `native.sh` stage uses it to add the repo + signing key in either phase:
 
-- **OOBE** (`configure.toml`): the `native` stage runs after `desktop` and
-  before `mobile`, and `mobile` requires it. It runs for every desktop,
-  including `none`, so an installed flavor always has the repo.
+- **OOBE** (`configure.toml`): the `native` stage runs before `mobile`, which
+  requires it, and runs for every desktop (including `none`), so an installed
+  flavor always has the repo. Flavors whose desktop packages come from the
+  native repo place it before `desktop` as well (Void: `native` → `desktop`);
+  the rest run `desktop` → `native`. The stage graph, not the table, defines
+  the order, so a flavor can do either without a schema change.
 - **PRP install** (`install.toml`): the `native` stage runs after `prep-base`,
   so a freshly installed flavor has the repo + key before its first boot.
 

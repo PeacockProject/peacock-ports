@@ -209,14 +209,23 @@ remains the publisher/signer of record; local runs are for development and
 verification. `flavors/<flavor>/aliases.toml` supplies both the build-dep
 `[aliases]` and the native runtime `[native]` dependency maps.
 
-Each `blueprints/<flavor>/configure.toml` now carries a `[native]` table
-(`repo_base`, `channel`, `key_name`, `key_sha256`) pointing at that flavor's
-native repo. The `mobile` stage uses it to add the repo and install the
-Peacock mobile helpers (`peacock-mobile-de`, `peacock-mobile-autologin`,
-`peacock-mobile-lockscreen`) after the desktop stage. The desktop dropdown
-offers the native Phosh / Plasma Mobile / GNOME Mobile / Sway sessions where
-the flavor's repos carry them; openSUSE and Void offer GNOME Mobile + Sway
-only.
+Each `blueprints/<flavor>/{configure,install}.toml` carries the same `[native]`
+table (`repo_base`, `channel`, `key_name`, `key_sha256`) pointing at that
+flavor's native repo. A dedicated `native` stage (`native.sh`) adds the repo
+and its pinned signing key in both phases: after `prep-base` during PRP
+install, and before `mobile` in OOBE. On Void it also runs before `desktop`,
+because Void's Phosh and Plasma Mobile packages come from that repo; the other
+flavors run it after `desktop`. The `mobile` stage then installs the Peacock
+mobile helpers (`peacock-mobile-de`, `peacock-mobile-autologin`,
+`peacock-mobile-lockscreen`).
+
+The desktop dropdown offers the full session set on every flavor (`none`,
+XFCE, KDE Plasma, GNOME, Phosh, Plasma Mobile, GNOME Mobile, Sway), with GDM
+available as a login manager everywhere. The GPU-dependent sessions are hidden
+unless the signed `accel` capability probe finds a DRM render node, and each
+desktop stage re-checks the exported capability before installing. openSUSE
+sources Phosh from the pinned PinePhone OBS repo; Void builds Phosh, Phoc,
+Phosh Mobile Settings, Phrog, and Plasma Mobile in its native repo.
 
 ### Native repo signing
 
