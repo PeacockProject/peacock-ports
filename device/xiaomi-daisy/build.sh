@@ -8,6 +8,7 @@ package() {
       "$pkgdir/etc/init.d" \
       "$pkgdir/etc/X11/xinit/xinitrc.d" \
       "$pkgdir/etc/X11/xorg.conf.d" \
+      "$pkgdir/etc/udev/rules.d" \
       "$pkgdir/etc/sddm.conf.d" \
       "$pkgdir/etc/runlevels/boot" \
       "$pkgdir/etc/runlevels/default" \
@@ -100,6 +101,17 @@ Section "InputClass"
     Option "CalibrationMatrix" "3.841 0 -0.0075 0 1.811 -0.0075 0 0 1"
 EndSection
 EOF
+
+  # The Xorg matrix above does nothing under Wayland: Phosh drives the panel
+  # through phoc, and libinput reads the calibration from udev instead. The
+  # GT917D reports raw coordinates in panel pixels (0..1079 x 0..2279) while
+  # the kernel advertises 0..4095 on both axes, so without this the pointer
+  # only reaches ~26% of the width and ~56% of the height.
+  cat > "$pkgdir/etc/udev/rules.d/99-peacock-daisy-touch.rules" <<'EOF'
+# Goodix GT917D on daisy reports panel pixels but advertises 0..4095.
+ACTION=="add|change", SUBSYSTEM=="input", ENV{ID_INPUT_TOUCHSCREEN}=="1", ATTRS{name}=="Goodix Capacitive TouchScreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="3.841 0 -0.0075 0 1.811 -0.0075"
+EOF
+  chmod 0644 "$pkgdir/etc/udev/rules.d/99-peacock-daisy-touch.rules"
 
   # --- Wi-Fi MAC policy -----------------------------------------------------
   # daisy's wcn36xx has no DT local-mac-address; mac80211 leaves wlan0 at
