@@ -1,7 +1,7 @@
 [package]
 name = "plasma-mobile"
 version = "6.8.4"
-pkgrel = "1"
+pkgrel = "2"
 description = "KDE Plasma shell for mobile devices (Void native build)"
 flavor = ["void"]
 
@@ -18,14 +18,16 @@ checksum = "80f0b0f0d5d38c26a4898f9df3d2def9b439b7ff98d639ea21dcadd323e41067"
 license = "GPL-2.0-or-later"
 url = "https://invent.kde.org/plasma/plasma-mobile"
 depends = [
-	"kf6-kauth", "kf6-kcmutils", "kf6-kconfig", "kf6-kcoreaddons",
+	"feedbackd", "kf6-bluez-qt", "kf6-kauth", "kf6-kcmutils",
+	"kf6-kconfig", "kf6-kcoreaddons",
 	"kf6-kdbusaddons", "kf6-kglobalaccel", "kf6-ki18n", "kf6-kio",
 	"kf6-kirigami", "kf6-kitemmodels", "kf6-kjobwidgets", "kf6-knotifications",
 	"kf6-kpackage", "kf6-kservice", "kf6-ksvg", "kf6-kwayland",
 	"kf6-kwindowsystem", "kf6-modemmanager-qt", "kf6-networkmanager-qt",
 	"kirigami-addons", "kpipewire", "kwin", "layer-shell-qt", "libepoxy",
 	"libkf6screen", "libplasma", "libxcb", "plasma-activities",
-	"plasma-keyboard", "plasma-nm", "plasma-pa", "plasma-workspace",
+	"plasma-keyboard", "plasma-nano", "plasma-nm", "plasma-pa",
+	"plasma-workspace",
 	"qcoro-qt6", "qqc2-breeze-style", "qt6-base", "qt6-declarative",
 	"qt6-svg", "qt6-wayland", "wayland", "eudev-libudev",
 ]
