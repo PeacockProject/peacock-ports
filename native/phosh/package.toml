@@ -37,3 +37,9 @@ makedepends = [
 	"wayland-devel", "wayland-protocols", "libsoup3-devel", "fribidi-devel",
 	"gsettings-desktop-schemas", "python3-docutils", "evince-devel",
 ]
+
+# The 0.59 keybinding patch targets GNOME 48's schema layout. If Void moves
+# gnome-shell to 49, re-check the patch instead of building against an
+# untested schema. Fails the build when the repository leaves the 48.x line.
+[native.constraints.void]
+gnome-shell = ">=48,<49"

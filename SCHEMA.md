@@ -383,6 +383,35 @@ Build dependencies follow the same path through the `[aliases]` table.
 `[build].build_deps` entries that name `base-devel` expand to the flavor's
 equivalent (`base-devel`, `build-base`, `build-essential`, or a gcc/make set).
 
+### Per-flavor version constraints
+
+A port can require specific package versions from the flavor it is built
+against. Constraints run inside the native root after build dependencies are
+installed (so the package manager's repository metadata is current) and before
+the port's build phases. A package that is missing, or whose installed or
+repository version does not satisfy the requirement, fails the build.
+
+```toml
+[native.constraints."*"]        # every flavor
+glibc = ">=2.34"
+
+[native.constraints.void]       # void only; overrides the wildcard per package
+gnome-shell = ">=48,<49"
+```
+
+Each value is a comma-separated list of comparisons, all of which must hold:
+`=`, `==`, `!=`, `<`, `<=`, `>`, `>=`, or a bare version (equality). Package
+names are the flavor's native package names. Versions are compared with
+rpm-style segment ordering, which also covers xbps, Debian, and Alpine
+version strings (`48.7_1`, `1:2.3-4`, `1.0~rc1`). An exact version such as
+`"48.7_1"` is a strict pin; a range lets point releases through.
+
+This is the guardrail for schema/ABI coupling that the package manager cannot
+express. For example, Phosh 0.59 is patched for GNOME 48's keybinding schema,
+so its port declares `gnome-shell = ">=48,<49"` for Void; when Void moves to
+GNOME 49 the build stops and asks for the patch to be re-checked rather than
+silently shipping an untested combination.
+
 ### Flavor layout contract
 
 `build.sh` runs inside the target root with these variables exported, so one
