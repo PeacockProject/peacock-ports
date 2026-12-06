@@ -1,7 +1,7 @@
 [package]
 name = "phosh"
 version = "0.59.0"
-pkgrel = "1"
+pkgrel = "2"
 description = "Wayland shell for GNOME on mobile devices, with libphosh (Void native build)"
 flavor = ["void"]
 

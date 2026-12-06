@@ -133,6 +133,41 @@ for svc in dbus; do
 		bp_log "note: no '$svc' runit service to enable"
 	fi
 done
+# udev coldplug on every boot. Void's stage-1 02-udev.sh returns early when the guest is marked as
+# a container (peacock-init exports container=peacock), and the supervised udevd service then
+# replaces the stage-1 daemon anyway. Without this replay, /dev/null stays 0600 and elogind's
+# seat0 has no DRM/input devices, so dbus/SDDM fail before a graphical session can start. This is
+# deliberately installed here as well as in prep-base.sh: the flavor archive or the install
+# blueprint baked into an older PRP image can predate the prep-base fix, while this OOBE stage
+# always runs from the signed blueprint the device just fetched.
+coldplug_dir="$ROOT/etc/sv/peacock-udev-coldplug"
+mkdir -p "$coldplug_dir" "$ROOT/etc/runit/runsvdir/default"
+cat > "$coldplug_dir/run" <<'EOF'
+#!/bin/sh
+exec 2>&1
+
+# Wait for the supervised daemon (the stage-1 instance is about to be replaced),
+# then replay add events twice so the second round always reaches the new daemon.
+export SVDIR=/var/service
+i=0
+while [ "$i" -lt 30 ]; do
+	sv status udevd 2>/dev/null | grep -q '^run:' && break
+	i=$((i + 1))
+	sleep 1
+done
+mkdir -p /run/peacock
+for round in 1 2; do
+	udevadm trigger --action=add --type=subsystems 2>/dev/null || true
+	udevadm trigger --action=add --type=devices 2>/dev/null || true
+	udevadm settle --timeout=30 2>/dev/null || true
+	sleep 1
+done
+: > /run/peacock/udev-coldplug-done 2>/dev/null || true
+while :; do sleep 3600; done
+EOF
+chmod 755 "$coldplug_dir/run"
+ln -sf /etc/sv/peacock-udev-coldplug "$ROOT/etc/runit/runsvdir/default/peacock-udev-coldplug"
+bp_log "installed udev coldplug service"
 bp_progress 90
 
 # The DM is the one service whose absence would leave a graphical install with no way in, so this
@@ -142,5 +177,26 @@ if [ -n "$dm_svc" ]; then
 	run_in_target ln -sf "/etc/sv/$dm_svc" "/etc/runit/runsvdir/default/$dm_svc" \
 		|| bp_fail "could not enable $dm_svc (runit)"
 	bp_log "enabled $dm_svc"
+
+	# runsvdir starts every service concurrently, so without this SDDM would race the
+	# coldplug. Void's sddm/run sources /etc/sv/sddm/conf immediately before exec'ing
+	# sddm, which is the only supported hook; wait there for the coldplug marker. Bound
+	# the wait so a broken coldplug delays but never blocks the login manager.
+	if [ "$dm_svc" = "sddm" ]; then
+		sddm_conf="$ROOT/etc/sv/sddm/conf"
+		if [ -f "$sddm_conf" ] && grep -q 'peacock-udev-coldplug-done' "$sddm_conf"; then
+			:
+		else
+			cat >> "$sddm_conf" <<'EOF'
+
+# peacock: wait for udev coldplug before starting the greeter
+i=0
+while [ ! -e /run/peacock/udev-coldplug-done ] && [ "$i" -lt 60 ]; do
+	i=$((i + 1))
+	sleep 1
+done
+EOF
+		fi
+	fi
 fi
 bp_progress 100

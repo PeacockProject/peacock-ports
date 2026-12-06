@@ -10,6 +10,13 @@
 # live compositor) and the man pages are skipped.
 
 prepare() {
+	# GNOME 48 keeps the brightness keybindings in
+	# org.gnome.settings-daemon.plugins.media-keys; GNOME 49 moved them to
+	# org.gnome.shell.keybindings. Phosh 0.59 assumes the latter and aborts in
+	# g_settings_get_strv() when the key is absent, which kills the whole
+	# session. Skip keys the running schema does not provide so one schema
+	# drift cannot take the shell down.
+	patches="patches/phosh-0.59-keybinding-compat.patch"
 	default_prepare
 
 	# Void ships dconf 0.40.0. Phosh only uses dconf_client_new/read/
