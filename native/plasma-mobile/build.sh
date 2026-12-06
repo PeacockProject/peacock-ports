@@ -22,6 +22,11 @@ prepare() {
 }
 
 build() {
+	# CMake 4.2 fails Qt6Config's component lookup when Qt restricts
+	# find_package to PATHS <qt-cmake-dir> NO_DEFAULT_PATH: it then only
+	# checks flat Qt6QuickConfig.cmake paths and misses the Qt6Quick/
+	# subdirectory. Let Qt's component lookup use the default search paths
+	# as well, where the subdirectory is found.
 	cmake -S . -B output \
 		-DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_INSTALL_PREFIX=/usr \
@@ -29,6 +34,7 @@ build() {
 		-DKDE_INSTALL_QMLDIR=lib/qt6/qml \
 		-DKDE_INSTALL_QTPLUGINDIR=lib/qt6/plugins \
 		-DKDE_INSTALL_PLUGINDIR=lib/qt6/plugins \
+		-DQT_DISABLE_NO_DEFAULT_PATH_IN_QT_PACKAGES=ON \
 		-DBUILD_TESTING=OFF \
 		-DINSTALL_SYSTEMD_SERVICE=OFF
 	cmake --build output -j "${JOBS:-4}"
