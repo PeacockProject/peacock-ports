@@ -458,6 +458,36 @@ class NativeKeyPinTest(unittest.TestCase):
             self.assertEqual(worker.native_key_pin(root, "arch"), ("", ""))
 
 
+class NativeVoidKeyTest(unittest.TestCase):
+    # The published Void native repo key. Its modulus has the high bit set,
+    # so the SSH encoding needs the leading zero byte.
+    PEM = b"""-----BEGIN PUBLIC KEY-----
+MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAwOlbaS8ookYVq+bKa2Lx
+J2gKoJtmcifeJKIL/8DgKCgHJJtkhI95beLcgOnU9DP0o14SuN3x/wjPO5e2fuaE
+I/ZByOiUzsycxkdj/yZYzXbq+kkooNUQ8xXhqIlQ9nNW8vcc7vsAbA1WJwqsXaf9
+hBNitETh16jq8QiOqy0RRel64SeNxSBPhIYq2rxL8p8hSHqJJnfsqtijrDjQ2bjh
+J63qm8OtblwdL1f5qDFkjCGiW1XnkXetu6hMkfUDRMooulCeM2YPFFAiu9QeIy7N
+xgTuN3B745yO/I12ygIFzi1LM3BN3nu+rOUVznRBu7m5QjlgKn3v6nFLUPTue1PB
+gozeDkU4CrA/5r/GeYY8vEh2Vx6Cxpts7er47j4vNN4jolMXylXOW2xhIv3IVWAE
+FXJHRtstH224WBucwb99IqgkiQhipkMyNSYhMlgoZ/0s4K3gdn2Nlt2PQd/975c8
+M4XTJI7+3O2r21aMkHZWmYWPhNFtu1YvpIDROrWFIySKUToEbjavpl8LbJewYZH5
+WVvV6+WqsCjN+eWqfllwcXVcf3YXBoVKHXgL3JUPhEJegRPrRqfoWO0K0GjHhVuA
+O3iAOmm2OGIg1/r7jc/pwkaJl/+ifUV+vY38TOpe8kbrjY7uEv4ByYMcljUQzGy9
+ma/hDJu85Ipw0lMjIuigBRkCAwEAAQ==
+-----END PUBLIC KEY-----
+"""
+
+    def test_matches_xbps_fingerprint(self) -> None:
+        self.assertEqual(
+            worker.void_key_fingerprint(self.PEM),
+            "bd:80:ff:94:63:f9:08:1c:29:e5:89:84:62:d7:26:ff",
+        )
+
+    def test_rejects_a_non_key(self) -> None:
+        with self.assertRaises(worker.BuildError):
+            worker.void_key_fingerprint(b"not a key")
+
+
 class NativeDebControlTest(unittest.TestCase):
     def _deb(self, path: Path, control: str) -> None:
         import io

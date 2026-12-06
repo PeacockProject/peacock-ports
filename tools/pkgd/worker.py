@@ -12,6 +12,8 @@ connections (git/HTTPS/peacock) and writes to local paths.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import fcntl
 import gzip
 import hashlib
@@ -21,10 +23,12 @@ import logging
 import lzma
 import os
 import platform
+import plistlib
 import re
 import shlex
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tarfile
@@ -846,13 +850,69 @@ def native_rootfs(flavor: str, build_arch: str) -> Path:
     return NATIVE_WORK / "native-root" / flavor / build_arch
 
 
-def native_provision_void_repo(root: Path, live: Path, log) -> bool:
+def void_key_fingerprint(pem: bytes) -> str:
+    """Return xbps's OpenSSH-style MD5 fingerprint for an RSA public key PEM.
+
+    xbps stores repository keys as /var/db/xbps/keys/<fingerprint>.plist and
+    looks them up by the MD5 of the SSH wire encoding of (e, n) — see
+    lib/pubkey2fp.c. Computing it locally lets the worker install the key
+    non-interactively instead of answering xbps's import prompt.
+    """
+
+    def read_der(data: bytes, pos: int) -> tuple[int, bytes, int]:
+        tag = data[pos]
+        length = data[pos + 1]
+        pos += 2
+        if length & 0x80:
+            nbytes = length & 0x7F
+            length = int.from_bytes(data[pos:pos + nbytes], "big")
+            pos += nbytes
+        return tag, data[pos:pos + length], pos + length
+
+    lines = [line for line in pem.splitlines() if not line.startswith(b"-----")]
+    try:
+        der = base64.b64decode(b"".join(lines), validate=True)
+        tag, spki, _ = read_der(der, 0)
+        if tag != 0x30:
+            raise ValueError("not a sequence")
+        tag, _, pos = read_der(spki, 0)
+        if tag != 0x30:
+            raise ValueError("missing algorithm identifier")
+        tag, bits, _ = read_der(spki, pos)
+        if tag != 0x03 or not bits or bits[0] != 0:
+            raise ValueError("missing public key bit string")
+        tag, rsakey, _ = read_der(bits, 1)
+        if tag != 0x30:
+            raise ValueError("not an RSAPublicKey")
+        tag, modulus, pos = read_der(rsakey, 0)
+        if tag != 0x02:
+            raise ValueError("missing modulus")
+        tag, exponent, _ = read_der(rsakey, pos)
+        if tag != 0x02:
+            raise ValueError("missing exponent")
+    except (IndexError, binascii.Error, ValueError) as exc:
+        raise BuildError(f"invalid native RSA public key: {exc}") from exc
+
+    def ssh_string(value: bytes) -> bytes:
+        if value and value[0] & 0x80:
+            value = b"\x00" + value
+        return struct.pack(">I", len(value)) + value
+
+    blob = struct.pack(">I", 7) + b"ssh-rsa"
+    blob += ssh_string(exponent) + ssh_string(modulus)
+    digest = hashlib.md5(blob).digest()
+    return ":".join(f"{byte:02x}" for byte in digest)
+
+
+def native_provision_void_repo(root: Path, live: Path, key_name: str, log) -> bool:
     """Expose the published Void native packages to the build root.
 
-    xbps resolves a local directory repository without signature checks, so
-    a copy of the live tree is enough. This lets a port list an earlier
-    Peacock package (gmobile, feedbackd, phosh, ...) in [native].makedepends
-    even though that package is not in the upstream Void repos.
+    xbps verifies directory repositories like any other signed remote, so the
+    copy includes the key plist and the worker imports it into the root's key
+    directory using the fingerprint xbps computes. This lets a port list an
+    earlier Peacock package (gmobile, feedbackd, phosh, ...) in
+    [native].makedepends even though that package is not in the upstream Void
+    repos.
 
     The root may not exist yet on the very first native job; the caller
     retries once after the build bootstraps it.
@@ -876,6 +936,24 @@ def native_provision_void_repo(root: Path, live: Path, log) -> bool:
         log,
         timeout=1800,
     )
+    key_src = dest / key_name
+    if not key_src.is_file():
+        raise BuildError(f"native repo key {key_name} is missing from {live}")
+    try:
+        pem = plistlib.loads(key_src.read_bytes())["public-key"]
+        if not isinstance(pem, (bytes, bytearray)):
+            raise ValueError("public-key is not binary data")
+        fingerprint = void_key_fingerprint(bytes(pem))
+    except Exception as exc:
+        raise BuildError(f"cannot read native repo key {key_src}: {exc}") from exc
+    key_dir = root / "var" / "db" / "xbps" / "keys"
+    run_cmd(["sudo", "mkdir", "-p", str(key_dir)], log)
+    run_cmd(
+        ["sudo", "install", "-m", "644", str(key_src),
+         str(key_dir / f"{fingerprint}.plist")],
+        log,
+    )
+    log_line(log, f"imported Void native repo key {fingerprint}")
     conf_dir = root / "etc" / "xbps.d"
     run_cmd(["sudo", "mkdir", "-p", str(conf_dir)], log)
     conf = conf_dir / "20-peacock-native-local.conf"
@@ -1671,8 +1749,10 @@ def build_native(job: dict, log, ports_root: Path | None = None) -> dict:
     live = native_live_dir(flavor, channel, repo_arch)
     root = native_rootfs(flavor, build_arch)
     provisioned = False
+    provision_key = "peacock-native.plist"
     if flavor == "void":
-        provisioned = native_provision_void_repo(root, live, log)
+        provision_key = native_key_pin(ports_root, flavor)[1]
+        provisioned = native_provision_void_repo(root, live, provision_key, log)
 
     def run_build() -> None:
         shutil.rmtree(build_dir, ignore_errors=True)
@@ -1693,7 +1773,7 @@ def build_native(job: dict, log, ports_root: Path | None = None) -> dict:
         if (
             flavor == "void"
             and not provisioned
-            and native_provision_void_repo(root, live, log)
+            and native_provision_void_repo(root, live, provision_key, log)
         ):
             log_line(log, "retrying the native build with the local repo configured")
             run_build()
