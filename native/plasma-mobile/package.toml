@@ -1,0 +1,48 @@
+[package]
+name = "plasma-mobile"
+version = "6.8.4"
+pkgrel = "1"
+description = "KDE Plasma shell for mobile devices (Void native build)"
+flavor = ["void"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+build_deps = ["base-devel"]
+source = "https://download.kde.org/stable/plasma/6.8.4/plasma-mobile-6.8.4.tar.xz"
+checksum = "80f0b0f0d5d38c26a4898f9df3d2def9b439b7ff98d639ea21dcadd323e41067"
+
+[native]
+license = "GPL-2.0-or-later"
+url = "https://invent.kde.org/plasma/plasma-mobile"
+depends = [
+	"kf6-kauth", "kf6-kcmutils", "kf6-kconfig", "kf6-kcoreaddons",
+	"kf6-kdbusaddons", "kf6-kglobalaccel", "kf6-ki18n", "kf6-kio",
+	"kf6-kirigami", "kf6-kitemmodels", "kf6-kjobwidgets", "kf6-knotifications",
+	"kf6-kpackage", "kf6-kservice", "kf6-ksvg", "kf6-kwayland",
+	"kf6-kwindowsystem", "kf6-modemmanager-qt", "kf6-networkmanager-qt",
+	"kirigami-addons", "kpipewire", "kwin", "layer-shell-qt", "libepoxy",
+	"libkf6screen", "libplasma", "libxcb", "plasma-activities",
+	"plasma-keyboard", "plasma-nm", "plasma-pa", "plasma-workspace",
+	"qcoro-qt6", "qqc2-breeze-style", "qt6-base", "qt6-declarative",
+	"qt6-svg", "qt6-wayland", "wayland", "eudev-libudev",
+]
+makedepends = [
+	"cmake", "ninja", "extra-cmake-modules", "pkgconf", "gettext",
+	"qt6-base-devel", "qt6-base-private-devel", "qt6-declarative-devel",
+	"qt6-tools", "qt6-wayland-devel", "qt6-wayland-private-devel",
+	"qt6-svg-devel", "kf6-kauth-devel", "kf6-kcmutils-devel",
+	"kf6-kconfig-devel", "kf6-kcoreaddons-devel", "kf6-kdbusaddons-devel",
+	"kf6-kglobalaccel-devel", "kf6-ki18n-devel", "kf6-kio-devel",
+	"kf6-kirigami-devel", "kf6-kitemmodels-devel", "kf6-kjobwidgets-devel",
+	"kf6-knotifications-devel", "kf6-kpackage-devel", "kf6-kservice-devel",
+	"kf6-ksvg-devel", "kf6-kwayland-devel", "kf6-kwindowsystem-devel",
+	"kf6-modemmanager-qt-devel", "kf6-networkmanager-qt-devel",
+	"kirigami-addons-devel", "kpipewire-devel", "kwin-devel",
+	"layer-shell-qt-devel", "libepoxy-devel", "libkf6screen-devel",
+	"libplasma-devel", "libxcb-devel", "plasma-activities-devel",
+	"plasma-wayland-protocols", "plasma-workspace-devel", "qcoro-qt6-devel",
+	"wayland-devel", "wayland-protocols", "eudev-libudev-devel",
+]

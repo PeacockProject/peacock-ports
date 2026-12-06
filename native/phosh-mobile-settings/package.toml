@@ -1,0 +1,35 @@
+[package]
+name = "phosh-mobile-settings"
+version = "0.59.0"
+pkgrel = "1"
+description = "Settings app for mobile-specific Phosh options (Void native build)"
+flavor = ["void"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+build_deps = ["base-devel"]
+source = "https://sources.phosh.mobi/releases/phosh-mobile-settings/phosh-mobile-settings-0.59.0.tar.xz"
+checksum = "7cc9ab37efa218f392f3bc3b02ef621049eb69c6efeba2cb7f4e236c4ab79b89"
+
+[native]
+license = "GPL-3.0-or-later"
+url = "https://gitlab.gnome.org/World/Phosh/phosh-mobile-settings"
+depends = [
+	"accountsservice", "feedbackd", "glib", "gmobile", "gnome-desktop",
+	"gsettings-desktop-schemas", "gsound", "gtk4", "json-glib", "libadwaita",
+	"libportal", "libportal-gtk4", "libsensors", "libyaml",
+	"mobile-broadband-provider-info", "NetworkManager", "phoc", "phosh",
+	"polkit", "wayland",
+]
+makedepends = [
+	"meson", "git", "glib-devel", "gmobile", "feedbackd", "phosh",
+	"accountsservice-devel", "blueprint-compiler", "gettext-devel",
+	"gnome-desktop-devel", "gobject-introspection", "gsound-devel",
+	"gtk4-devel", "json-glib-devel", "libadwaita-devel", "libportal-devel",
+	"libportal-gtk4-devel", "libsensors-devel",
+	"mobile-broadband-provider-info", "NetworkManager-devel", "polkit-devel",
+	"python3", "vala", "wayland-devel", "wayland-protocols", "libyaml-devel",
+]

@@ -1,0 +1,27 @@
+[package]
+name = "phrog"
+version = "0.53.0"
+pkgrel = "1"
+description = "Mobile-friendly greetd greeter for Phosh (Void native build)"
+flavor = ["void"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+build_deps = ["base-devel"]
+source = "https://github.com/samcday/phrog/archive/refs/tags/0.53.0.tar.gz"
+checksum = "42d3b9153d60cbfc130d19e3531776887755cba9ca5734c4c4e21ec6944d1197"
+
+[native]
+license = "GPL-3.0-only"
+url = "https://github.com/samcday/phrog"
+depends = [
+	"bash", "dbus", "glib", "gnome-session", "greetd", "gtk+3", "libhandy1",
+	"phoc", "phosh",
+]
+makedepends = [
+	"cargo", "gettext", "gettext-devel", "glib-devel", "gtk+3-devel",
+	"libhandy1-devel", "pkgconf", "phosh",
+]

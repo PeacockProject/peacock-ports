@@ -1,0 +1,21 @@
+[package]
+name = "gmobile"
+version = "0.7.5"
+pkgrel = "1"
+description = "Functions useful in mobile related, glib based projects (Void native build for Phosh)"
+flavor = ["void"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+build_deps = ["base-devel"]
+source = "https://sources.phosh.mobi/releases/gmobile/gmobile-0.7.5.tar.xz"
+checksum = "064d95c66dd56833cdbf38cfe7bd778f52df47f591bc2c95d2bd68b62a8b8aa7"
+
+[native]
+license = "LGPL-2.1-or-later"
+url = "https://gitlab.gnome.org/World/Phosh/gmobile"
+depends = ["glib", "json-glib"]
+makedepends = ["meson", "glib-devel", "json-glib-devel", "gobject-introspection", "vala"]

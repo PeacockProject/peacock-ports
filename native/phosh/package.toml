@@ -1,0 +1,39 @@
+[package]
+name = "phosh"
+version = "0.59.0"
+pkgrel = "1"
+description = "Wayland shell for GNOME on mobile devices, with libphosh (Void native build)"
+flavor = ["void"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+build_deps = ["base-devel"]
+source = "https://sources.phosh.mobi/releases/phosh/phosh-0.59.0.tar.xz"
+checksum = "ae5962be7eda678ffba7b598bbb955682c5b220048cc4ee518cf9a524e4a58fb"
+
+[native]
+license = "GPL-3.0-only"
+url = "https://gitlab.gnome.org/World/Phosh/phosh"
+depends = [
+	"adwaita-icon-theme", "bash", "callaudiod", "dbus", "desktop-file-utils",
+	"elogind", "evolution-data-server", "feedbackd", "gcr", "glib",
+	"gmobile", "gnome-bluetooth", "gnome-control-center", "gnome-session",
+	"gnome-settings-daemon", "gnome-shell", "gsettings-desktop-schemas",
+	"libsecret", "mesa", "ModemManager", "NetworkManager", "phoc", "pipewire",
+	"polkit", "pulseaudio", "slurp", "upower", "xkeyboard-config",
+	"xorg-server-xwayland", "xdg-desktop-portal", "libevince",
+]
+makedepends = [
+	"meson", "git", "glib-devel", "gmobile", "feedbackd", "callaudiod",
+	"AppStream-devel", "dconf-devel", "elogind-devel",
+	"evolution-data-server-devel", "gcr-devel", "gettext-devel",
+	"gnome-bluetooth-devel", "gnome-desktop-devel", "gtk+3-devel",
+	"libadwaita-devel", "libgudev-devel", "libhandy1-devel", "libsecret-devel",
+	"pam-devel", "ModemManager-devel", "NetworkManager-devel", "pipewire-devel",
+	"polkit-devel", "pulseaudio-devel", "qrcodegen", "upower-devel",
+	"wayland-devel", "wayland-protocols", "libsoup3-devel", "fribidi-devel",
+	"gsettings-desktop-schemas", "python3-docutils", "evince-devel",
+]

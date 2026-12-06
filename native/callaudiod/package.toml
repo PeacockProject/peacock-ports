@@ -1,0 +1,21 @@
+[package]
+name = "callaudiod"
+version = "0.1.99"
+pkgrel = "1"
+description = "Call audio routing daemon and libcallaudio (Void native build for Phosh)"
+flavor = ["void"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+build_deps = ["base-devel"]
+source = "https://gitlab.com/mobian1/callaudiod/-/archive/0.1.99/callaudiod-0.1.99.tar.gz"
+checksum = "6b8214fb1fa08fa89012d8c85d671a61be37ad33373065daf7ae17bd703bd0ad"
+
+[native]
+license = "LGPL-3.0-or-later"
+url = "https://gitlab.com/mobian1/callaudiod"
+depends = ["alsa-lib", "dbus", "glib", "pulseaudio"]
+makedepends = ["meson", "alsa-lib-devel", "AppStream-devel", "glib-devel", "pulseaudio-devel"]

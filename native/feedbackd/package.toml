@@ -1,0 +1,24 @@
+[package]
+name = "feedbackd"
+version = "0.8.10"
+pkgrel = "1"
+description = "Haptic, LED and audio feedback daemon and libfeedback (Void native build for Phosh)"
+flavor = ["void"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+build_deps = ["base-devel"]
+source = "https://sources.phosh.mobi/releases/feedbackd/feedbackd-0.8.10.tar.xz"
+checksum = "b7e7d9c284b5327ec559b1dda051bc5295d4a907e4c7aa801168fa820b18c054"
+
+[native]
+license = "LGPL-3.0-or-later"
+url = "https://gitlab.freedesktop.org/feedbackd/feedbackd"
+depends = ["dbus", "glib", "gmobile", "gsound", "json-glib", "libgudev"]
+makedepends = [
+	"meson", "glib-devel", "gmobile", "gobject-introspection", "gsound-devel",
+	"json-glib-devel", "libgudev-devel", "vala",
+]

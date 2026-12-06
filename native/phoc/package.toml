@@ -1,0 +1,33 @@
+[package]
+name = "phoc"
+version = "0.59.0"
+pkgrel = "1"
+description = "wlroots-based phone compositor for the Phosh shell (Void native build)"
+flavor = ["void"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+build_deps = ["base-devel"]
+source = "https://sources.phosh.mobi/releases/phoc/phoc-0.59.0.tar.xz"
+checksum = "ae64eada4ff6b81fe1558d8c7626a3b182fefb0ee87235f97945ba2fec96e5b6"
+
+[native]
+license = "GPL-3.0-only"
+url = "https://gitlab.gnome.org/World/Phosh/phoc"
+depends = [
+	"dbus", "gsettings-desktop-schemas", "gnome-shell", "libinput", "libseat",
+	"libdisplay-info", "libdrm", "libxkbcommon", "libcap", "mesa", "pixman",
+	"vulkan-loader", "wayland", "xkeyboard-config", "xorg-server-xwayland",
+]
+makedepends = [
+	"meson", "glib-devel", "gmobile", "gnome-desktop-devel", "json-glib-devel",
+	"libdrm-devel", "libinput-devel", "libxkbcommon-devel", "MesaLib-devel",
+	"pixman-devel", "wayland-devel", "wayland-protocols", "libcap-devel",
+	"libdisplay-info-devel", "libseat-devel", "libudev-devel", "libxcb-devel",
+	"xcb-util-image-devel", "xcb-util-renderutil-devel", "xcb-util-wm-devel",
+	"xkeyboard-config", "xorg-server-xwayland", "glslang", "python3-docutils",
+	"vulkan-loader-devel",
+]
