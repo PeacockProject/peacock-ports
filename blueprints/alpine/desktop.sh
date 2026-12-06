@@ -35,7 +35,9 @@ case "$ANS_desktop" in
 	XFCE)         de_pkgs="xfce4 xfce4-session xfce4-terminal" ;;
 	"KDE Plasma") de_pkgs="plasma-desktop plasma-workspace konsole dolphin" ;;
 	GNOME|"GNOME Mobile") de_pkgs="gnome" ;;
-	Phosh)        de_pkgs="phosh" ;;
+	# phosh hard-depends on phosh-keyboard (provided by squeekboard) but not on
+	# the settings app, so name both rather than relying on the virtual provider.
+	Phosh)        de_pkgs="phosh squeekboard phosh-mobile-settings" ;;
 	"Plasma Mobile") de_pkgs="plasma-mobile" ;;
 	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;

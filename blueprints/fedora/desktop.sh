@@ -86,8 +86,11 @@ case "$ANS_desktop" in
 	XFCE)         de_spec="@xfce-desktop-environment"; de_alt="xfce-desktop" ;;
 	"KDE Plasma") de_spec="@kde-desktop-environment";  de_alt="kde-desktop" ;;
 	GNOME|"GNOME Mobile") de_spec="@gnome-desktop";    de_alt="gnome-desktop" ;;
-	Phosh)        de_spec="phosh";                     de_alt="" ;;
-	"Plasma Mobile") de_spec="plasma-mobile";          de_alt="" ;;
+	# Fedora's phosh gets its OSK from stevia (Provides: phosh-osk) but only
+	# Recommends the settings app. Plasma Mobile leaves the keyboard and settings
+	# app to the user; both exist in Fedora 43.
+	Phosh)        de_spec="phosh phosh-mobile-settings";        de_alt="" ;;
+	"Plasma Mobile") de_spec="plasma-mobile plasma-keyboard plasma-settings"; de_alt="" ;;
 	Sway)         de_spec="sway swayidle swaylock swaybg foot"; de_alt="" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac

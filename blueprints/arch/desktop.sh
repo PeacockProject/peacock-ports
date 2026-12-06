@@ -33,8 +33,11 @@ case "$ANS_desktop" in
 	XFCE)         de_pkgs="xfce4 xfce4-goodies xorg-server" ;;
 	"KDE Plasma") de_pkgs="plasma-meta kde-applications-meta" ;;
 	GNOME|"GNOME Mobile") de_pkgs="$gnome_pkgs" ;;
-	Phosh)        de_pkgs="phosh" ;;
-	"Plasma Mobile") de_pkgs="plasma-mobile" ;;
+	# phosh depends on the phosh-osk-provider virtual (squeekboard provides it);
+	# install the keyboard and settings app explicitly so the session is complete.
+	Phosh)        de_pkgs="phosh squeekboard phosh-mobile-settings" ;;
+	# plasma-settings is only an optdepend of plasma-mobile, not a hard dependency.
+	"Plasma Mobile") de_pkgs="plasma-mobile plasma-settings" ;;
 	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac

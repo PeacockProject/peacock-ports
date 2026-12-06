@@ -68,8 +68,10 @@ case "$ANS_desktop" in
 	GNOME|"GNOME Mobile") de_pkgs="patterns-gnome-gnome" ;;
 	# Phosh comes from the PinePhone OBS repo added below (the OSS repo has
 	# no phosh/phoc). Plasma Mobile is the OSS plasma6-mobile package.
-	Phosh)        de_pkgs="phosh phoc phosh-mobile-settings xdg-desktop-portal-phosh" ;;
-	"Plasma Mobile") de_pkgs="plasma6-mobile" ;;
+	# PinePhone's phosh does not require an OSK; squeekboard is in the same repo.
+	Phosh)        de_pkgs="phosh phoc phosh-mobile-settings squeekboard xdg-desktop-portal-phosh" ;;
+	# plasma6-mobile requires neither the keyboard nor the settings app.
+	"Plasma Mobile") de_pkgs="plasma6-mobile plasma6-keyboard plasma-settings" ;;
 	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac

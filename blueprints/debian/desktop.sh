@@ -26,12 +26,16 @@ esac
 #     depend on the X *libraries*, so without it you get a desktop and no X server to run it on;
 #   * we install with --no-install-recommends (the brief's rule, and it keeps a phone-sized
 #     download), and Debian files terminal emulators under Recommends, so name them explicitly.
+# Phosh is the biggest --no-install-recommends trap: Debian's phosh only Recommends the
+# on-screen keyboard (squeekboard), the GNOME session/settings glue it launches into, and
+# feedbackd, so a bare `phosh` install has no keyboard and no session. List them here.
 case "$ANS_desktop" in
 	XFCE)         de_pkgs="xfce4 xfce4-goodies xfce4-terminal xserver-xorg" ;;
 	"KDE Plasma") de_pkgs="kde-plasma-desktop konsole xserver-xorg" ;;
 	GNOME|"GNOME Mobile") de_pkgs="gnome-core xserver-xorg" ;;
-	Phosh)        de_pkgs="phosh" ;;
-	"Plasma Mobile") de_pkgs="plasma-mobile" ;;
+	Phosh)        de_pkgs="phosh gnome-session-bin gnome-session-common gnome-settings-daemon \
+		feedbackd squeekboard phosh-mobile-settings" ;;
+	"Plasma Mobile") de_pkgs="plasma-mobile hfd-service" ;;
 	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac

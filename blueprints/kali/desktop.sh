@@ -29,12 +29,16 @@ esac
 # each kali-desktop-* already names Kali's chosen terminal as a hard dependency (qterminal,
 # konsole, gnome-terminal). xserver-xorg is still explicit: kali-desktop-core only pulls
 # xserver-xorg-legacy, i.e. the X *server* without the input/video driver metapackages.
+# Like Debian, we install with --no-install-recommends, so Phosh's session glue and its
+# on-screen keyboard have to be named explicitly. Kali's newer phosh recommends Stevia
+# (phosh-osk-stevia) rather than squeekboard — squeekboard is not in the Kali archive.
 case "$ANS_desktop" in
 	XFCE)         de_pkgs="kali-desktop-xfce xserver-xorg" ;;
 	"KDE Plasma") de_pkgs="kali-desktop-kde xserver-xorg" ;;
 	GNOME|"GNOME Mobile") de_pkgs="kali-desktop-gnome xserver-xorg" ;;
-	Phosh)        de_pkgs="phosh" ;;
-	"Plasma Mobile") de_pkgs="plasma-mobile" ;;
+	Phosh)        de_pkgs="phosh gnome-session-bin gnome-session-common gnome-settings-daemon \
+		feedbackd phosh-osk-stevia phosh-mobile-settings" ;;
+	"Plasma Mobile") de_pkgs="plasma-mobile hfd-service" ;;
 	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac
