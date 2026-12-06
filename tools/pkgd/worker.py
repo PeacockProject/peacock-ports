@@ -846,6 +846,61 @@ def native_rootfs(flavor: str, build_arch: str) -> Path:
     return NATIVE_WORK / "native-root" / flavor / build_arch
 
 
+def native_provision_void_repo(root: Path, live: Path, log) -> bool:
+    """Expose the published Void native packages to the build root.
+
+    xbps resolves a local directory repository without signature checks, so
+    a copy of the live tree is enough. This lets a port list an earlier
+    Peacock package (gmobile, feedbackd, phosh, ...) in [native].makedepends
+    even though that package is not in the upstream Void repos.
+
+    The root may not exist yet on the very first native job; the caller
+    retries once after the build bootstraps it.
+    """
+    if not root.is_dir():
+        return False
+    if not live.is_dir():
+        log_line(log, f"no live native repo at {live}; skipping local repo setup")
+        return False
+    if not any(live.glob("*-repodata")):
+        log_line(log, f"native repo at {live} has no index yet; skipping local repo setup")
+        return False
+    dest = root / "native-local"
+    run_cmd(["sudo", "mkdir", "-p", str(dest)], log)
+    run_cmd(
+        [
+            "sudo", "rsync", "-a", "--delete",
+            "--exclude", "*.bak*",
+            str(live) + "/", str(dest) + "/",
+        ],
+        log,
+        timeout=1800,
+    )
+    conf_dir = root / "etc" / "xbps.d"
+    run_cmd(["sudo", "mkdir", "-p", str(conf_dir)], log)
+    conf = conf_dir / "20-peacock-native-local.conf"
+    fd, tmp = tempfile.mkstemp(prefix="pkgd-xbps-", suffix=".conf")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("repository=/native-local\n")
+        run_cmd(["sudo", "install", "-m", "644", tmp, str(conf)], log)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    # Same version + changed bytes (a rebuilt package) would fail xbps's
+    # cached-archive checksum; drop only the native artifacts from the cache.
+    cache = root / "var" / "cache" / "xbps"
+    if cache.is_dir():
+        for package in dest.glob("*.xbps"):
+            cached = cache / package.name
+            if cached.exists():
+                run_cmd(["sudo", "rm", "-f", str(cached)], log)
+    log_line(log, f"configured Void build repo /native-local from {live}")
+    return True
+
+
 def write_native_config() -> None:
     """Write the Peacock config used by `peacock build-native`."""
     NATIVE_CONFIG.parent.mkdir(parents=True, exist_ok=True)
@@ -1613,14 +1668,37 @@ def build_native(job: dict, log, ports_root: Path | None = None) -> dict:
     )
 
     build_dir = NATIVE_BUILD / flavor / repo_arch
-    shutil.rmtree(build_dir, ignore_errors=True)
-    build_dir.mkdir(parents=True, exist_ok=True)
-    run_cmd(
-        native_build_argv(ports_root, flavor, build_dir, names),
-        log,
-        env=base_env(ports_root),
-        timeout=BUILD_TIMEOUT,
-    )
+    live = native_live_dir(flavor, channel, repo_arch)
+    root = native_rootfs(flavor, build_arch)
+    provisioned = False
+    if flavor == "void":
+        provisioned = native_provision_void_repo(root, live, log)
+
+    def run_build() -> None:
+        shutil.rmtree(build_dir, ignore_errors=True)
+        build_dir.mkdir(parents=True, exist_ok=True)
+        run_cmd(
+            native_build_argv(ports_root, flavor, build_dir, names),
+            log,
+            env=base_env(ports_root),
+            timeout=BUILD_TIMEOUT,
+        )
+
+    try:
+        run_build()
+    except BuildError:
+        # A fresh worker has no native root yet, so the first job bootstraps
+        # it inside build-native. If that job also needed a Peacock-built
+        # dependency, provision the local repo now and retry once.
+        if (
+            flavor == "void"
+            and not provisioned
+            and native_provision_void_repo(root, live, log)
+        ):
+            log_line(log, "retrying the native build with the local repo configured")
+            run_build()
+        else:
+            raise
 
     artifacts = sorted(
         path
@@ -1651,7 +1729,6 @@ def build_native(job: dict, log, ports_root: Path | None = None) -> dict:
         native_sign_void(build_arch, artifacts, log)
 
     stage = native_stage_dir(flavor, channel, repo_arch)
-    live = native_live_dir(flavor, channel, repo_arch)
     stage.mkdir(parents=True, exist_ok=True)
     if live.is_dir():
         log_line(log, f"refreshing {stage} from {live}")
