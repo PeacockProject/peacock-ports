@@ -150,6 +150,74 @@ build() {
   export BUSYBOX_STATIC="${BUSYBOX_STATIC:-/usr/bin/busybox}"
 
   make initramfs TARGET=xiaomi-daisy OUT_DIR="$OUT_DIR"
+
+  # MinKernel's Android boot path hands the whole kernel field to its legacy
+  # LZ4 decoder. The PRP kernel is LZ4(Image) || DTB, and legacy LZ4 has no
+  # end marker, so the DTB's first four bytes (d0 0d fe ed) would be read as
+  # a ~3.99 GiB block length. MinKernel treats a zero-size block as EOS
+  # (mk_lz4.c), so insert one before the DTB. Idempotent: a kernel that
+  # already carries the sentinel is passed through unchanged.
+  python3 - "$KERNEL_IMAGE" "$OUT_DIR/zImage.mk" <<'PY'
+import sys
+from pathlib import Path
+
+src_path = Path(sys.argv[1])
+dst_path = Path(sys.argv[2])
+data = src_path.read_bytes()
+fdt_magic = b"\xd0\x0d\xfe\xed"
+lz4_magic = b"\x02\x21\x4c\x18"
+
+
+def find_appended_dtb(buf):
+    """Return the start of the FDT whose totalsize ends at buf's end."""
+    end = len(buf)
+    while True:
+        idx = buf.rfind(fdt_magic, 0, end)
+        if idx < 0:
+            return None
+        if idx + 8 <= len(buf):
+            total = int.from_bytes(buf[idx + 4:idx + 8], "big")
+            if 0x30 <= total and idx + total == len(buf):
+                return idx
+        end = idx
+
+
+def lz4_legacy_terminated(buf):
+    """Validate a complete legacy LZ4 stream; report a zero-block EOS."""
+    if len(buf) < 4 or buf[:4] != lz4_magic:
+        return None
+    pos = 4
+    while pos + 4 <= len(buf):
+        size = int.from_bytes(buf[pos:pos + 4], "little")
+        pos += 4
+        if size == 0:
+            return True if pos == len(buf) else None
+        if pos + size > len(buf):
+            return None
+        pos += size
+    return False if pos == len(buf) else None
+
+
+dtb_off = find_appended_dtb(data)
+if dtb_off is None:
+    raise SystemExit(f"prp-kernel: no appended FDT in {src_path}")
+lz4 = data[:dtb_off]
+dtb = data[dtb_off:]
+terminated = lz4_legacy_terminated(lz4)
+if terminated is None:
+    raise SystemExit(f"prp-kernel: malformed legacy LZ4 stream in {src_path}")
+if not terminated:
+    lz4 += b"\0\0\0\0"
+out = lz4 + dtb
+if len(out) > 32 * 1024 * 1024:
+    raise SystemExit(f"prp-kernel: {len(out)} bytes exceeds MinKernel's 32 MiB cap")
+dst_path.write_bytes(out)
+print(f"prp-kernel: LZ4 {len(lz4)} B "
+      f"({'EOS present' if terminated else 'EOS added'}) + DTB {len(dtb)} B "
+      f"-> {len(out)} B")
+PY
+  export KERNEL_IMAGE="$OUT_DIR/zImage.mk"
+
   make bootimg TARGET=xiaomi-daisy OUT_DIR="$OUT_DIR"
   if [ ! -f "$OUT_DIR/prp-xiaomi-daisy-recovery.img" ]; then
     echo "Error: expected PRP boot image not found"
