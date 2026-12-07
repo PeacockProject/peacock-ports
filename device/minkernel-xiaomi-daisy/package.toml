@@ -9,7 +9,7 @@
 
 [package]
 name = "minkernel-xiaomi-daisy"
-version = "0.0.17"
+version = "0.0.18"
 description = "MinKernel (mk) stage0 chainloader boot.img for Xiaomi Mi A2 Lite (daisy / MSM8953)"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
