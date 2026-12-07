@@ -100,13 +100,14 @@ peacock-ports/
 │   ├── cross-gcc-{aarch64,armv7,x86_64}/   freestanding kernel cross compilers
 │   └── musl-cross-{aarch64,armv7,x86_64}/  self-contained musl cross toolchains
 │
-├── device/                     30 manifests: per-device kernels, bootloaders, fix-ups
+├── device/                     31 manifests: per-device kernels, bootloaders, fix-ups
 │   ├── oppo-a16/                 device.toml + device package (MTK MT6765)
 │   ├── linux-oppo-a16/           prebuilt kernel for OPPO A16
 │   ├── minkernel-oppo-a16/       mk chainloader boot.img
 │   ├── xiaomi-daisy/             device.toml + device package (qcom msm8953)
 │   ├── linux-xiaomi-daisy/       mainline kernel for daisy
-│   ├── lk2nd-msm8953/            lk2nd secondary bootloader image
+│   ├── minkernel-xiaomi-daisy/   mk chainloader boot.img (qcom msm8953)
+│   ├── lk2nd-msm8960/            legacy lk2nd image (samsung-jflte)
 │   ├── xiaomi-ginkgo/, samsung-jflte/, qemu-x86_64/   more device families
 │   ├── prp-*/                    PRP recovery images
 │   ├── firmware-*/               device firmware packages

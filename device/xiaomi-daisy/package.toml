@@ -1,14 +1,11 @@
 [package]
 name = "device-xiaomi-daisy"
-version = "1.0.4"
+version = "1.0.5"
 description = "Xiaomi Mi A2 Lite device package"
+# MinKernel stays a runtime dependency so installed systems keep receiving the
+# boot image through ftr. A future install hook can tell a build environment
+# from a real device before touching boot_a.
 depends = ["linux-xiaomi-daisy", "firmware-xiaomi-daisy", "firmware-qcom-adreno-a530", "minkernel-xiaomi-daisy"]
-
-# daisy boots via MinKernel in boot_a. lk2nd is an orphan from pre-MinKernel
-# images, and its post-install hook would overwrite boot_a when
-# PEACOCK_BOOT_DEV is set, so refuse to co-install it.
-[conflicts]
-lk2nd-msm8953 = "*"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
 [install]

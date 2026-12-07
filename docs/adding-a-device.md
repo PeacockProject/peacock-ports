@@ -88,8 +88,8 @@ device/
 │   └── config, config-prp, ...   optional; checked-in kernel configs
 │
 ├── <bootloader>/                 one of:
-│   ├── minkernel-<name>/         MTK: per-device mk chainloader
-│   └── lk2nd-<soc>/              qcom: SoC-wide lk2nd image
+│   ├── minkernel-<name>/         per-device MinKernel chainloader (MTK + qcom)
+│   └── lk2nd-msm8960/            legacy qcom lk2nd image (samsung-jflte only)
 │
 └── prp-<name>/                   PRP recovery image (installer + rescue)
 ```
@@ -121,7 +121,7 @@ resolution. A complete example, based on `device/oppo-a16/device.toml`:
 [device]
 name = "OPPO A16"
 architecture = "aarch64"           # aarch64 | armv7 (armv7h in packaging)
-soc = "mt6765"                     # required for lk2nd-<soc> resolution
+soc = "mt6765"                     # SoC codename (also legacy lk2nd-<soc> resolution)
 status = "testing"                 # stable | testing | experimental | partial | unsupported
 flash_method = "fastboot-bootimg"  # fastboot-bootimg | heimdall-bootimg
 
@@ -161,10 +161,11 @@ with `heimdall` uses heimdall (Samsung Download Mode), anything else uses
 fastboot. Once the Peacock bootloader is on the device, later flashing goes
 through fastboot.
 
-`soc` is load-bearing for Qualcomm devices. lk2nd ports are SoC-wide
-(`lk2nd-msm8953`, `lk2nd-msm8960`), and `ResolveFlashSet` reads `soc` to find
-the right one. If it is missing, the resolver falls back to a per-device
-`lk2nd-<name>` directory, which normally does not exist.
+`soc` is still used by the flash-set resolver for legacy Qualcomm lk2nd ports.
+`ResolveFlashSet` prefers a per-device `minkernel-<name>` port (daisy, ginkgo,
+oppo-a16) and only falls back to an SoC-wide `lk2nd-<soc>` port when no
+MinKernel port exists. The only remaining lk2nd target is `lk2nd-msm8960` for
+samsung-jflte; new Qualcomm ports should ship MinKernel instead.
 
 The `[quirks]` table is parsed in `Peacock/internal/manifest/manifest.go` and
 consumed by `Peacock/internal/pipeline/` (initramfs, rootfs, and image
@@ -183,7 +184,9 @@ name = "device-xiaomi-daisy"
 version = "1.0.0"
 description = "Xiaomi Mi A2 Lite device package"
 # Runtime dependencies ftr installs with the device package (PRP install).
-depends = ["linux-xiaomi-daisy", "firmware-xiaomi-daisy", "lk2nd-msm8953"]
+# Bootloaders stay in the metapackage so ftr can update them on an installed
+# system; the generator also gets a stand-alone image under genmirror.
+depends = ["linux-xiaomi-daisy", "firmware-xiaomi-daisy", "minkernel-xiaomi-daisy"]
 
 [install]
 layout = "system"
@@ -333,18 +336,17 @@ artifact="mk-daisy-boot.img"
 mk is flashed to the boot partition; ABL loads it as the boot image and mk
 chainloads the kernel from the nested Peacock `peacock_boot` partition.
 
-**Qualcomm (other): `device/lk2nd-<soc>/`.** lk2nd images are SoC-wide: one
-image auto-detects the device at runtime via DT probing. A new device on an
-already-supported SoC usually needs no new bootloader port, only `soc` in
-`device.toml` and (if the device is not in lk2nd's DT bundle yet) a DTS entry
-in the lk2nd fork. The port pattern is:
+**Legacy Qualcomm: `device/lk2nd-<soc>/`.** lk2nd is kept only for
+samsung-jflte (`lk2nd-msm8960`). New Qualcomm ports use MinKernel (above);
+`lk2nd-msm8953` was removed once daisy moved to MinKernel. The legacy image is
+SoC-wide and auto-detects the device at runtime via DT probing:
 
 ```sh
-# device/lk2nd-msm8953/build.sh
+# device/lk2nd-msm8960/build.sh
 make_args="TOOLCHAIN_PREFIX=arm-none-eabi-"
-make_target="lk2nd-msm8953"
-image="build-lk2nd-msm8953/lk2nd.img"
-artifact="lk2nd-msm8953.img"
+make_target="lk2nd-msm8960"
+image="build-lk2nd-msm8960/lk2nd.img"
+artifact="lk2nd-msm8960.img"
 ```
 
 The Peacock lk2nd fork adds more than a boot logo: a Peacock boot menu,
@@ -483,8 +485,8 @@ device/
 The qcom boot story: flash `mk-daisy-boot.img` to the boot partition. ABL
 loads mk as the boot image, and mk finds the nested Peacock `BOOT` partition,
 reads extlinux, and chainloads the kernel; its built-in fastboot stays
-available from the menu. `lk2nd-msm8953` remains available for other msm8953
-devices.
+available from the menu. The old `lk2nd-msm8953` port is gone; the only
+remaining lk2nd target is `lk2nd-msm8960` for samsung-jflte.
 
 `linux-xiaomi-daisy` is one port that produces two kernels: the full OS
 kernel (`config`, staged as `zImage`) and the PRP-trimmed recovery kernel
@@ -547,9 +549,9 @@ flash-set path used by the builder GUI builds those separately through
 built directly with `build-packages`:
 
 ```sh
-./peacock build-packages --device <name> -p lk2nd-<soc> -p prp-<name>
-# or, for MTK:
 ./peacock build-packages --device <name> -p minkernel-<name> -p prp-<name>
+# legacy Samsung jflte:
+./peacock build-packages --device samsung-jflte -p lk2nd-msm8960 -p prp-samsung-jflte
 ```
 
 The first build of a new device will usually fail in at least one port.
@@ -572,9 +574,10 @@ verification commands.
 The supported end-user flow is PRP's on-device installer:
 
 1. Build or obtain the bootloader and PRP recovery images.
-2. Put the device in its flash mode. For Qualcomm, flash `lk2nd-<soc>.img`
-   with `fastboot flash boot ...` (or `heimdall flash --BOOT ...` on
-   Samsung). For MTK, flash `mk-<name>-boot.img` into the recovery/boot slot.
+2. Put the device in its flash mode. For Qualcomm and MTK, flash the
+   per-device `mk-<name>-boot.img` into the boot/recovery slot. Legacy
+   samsung-jflte still flashes `lk2nd-msm8960.img` with
+   `heimdall flash --BOOT ...`.
 3. Flash the PRP recovery image into the recovery partition (or the slot PRP
    is configured to use).
 4. Boot PRP. Connect the device to a network, open the install wizard, pick
@@ -631,10 +634,10 @@ For PRP changes, rebuild only the recovery port:
 
 ## 8. Common pitfalls
 
-- **Missing `soc` in `device.toml`.** The flash-set resolver looks for
-  `lk2nd-<soc>`. Without `soc` it falls back to `lk2nd-<name>`, which usually
-  does not exist, so the bootloader silently drops out of the flash set.
-  Qualcomm ports must set `soc`.
+- **Missing bootloader port.** The flash-set resolver prefers
+  `minkernel-<name>`. Only legacy devices fall back to `lk2nd-<soc>` (which
+  needs `soc` in `device.toml`) or `lk2nd-<name>`. A new Qualcomm device with
+  no `minkernel-<name>` port silently drops the bootloader from the flash set.
 
 - **PRP target name does not match the device codename.** `prp-install`
   installs `device-<DEVICE_CODENAME>`, where `DEVICE_CODENAME` comes from
@@ -665,11 +668,10 @@ For PRP changes, rebuild only the recovery port:
   missing, which catches the classic "0 .ko" regression.
 
 - **A/B devices with no recovery partition.** Stock ABL may expose only
-  `boot_a`/`boot_b`. The lk2nd fork reserves `boot_a` as the recovery payload
-  slot; PRP's `prp-boot-target` reads the active slot from `misc` and targets
-  `boot_<slot>`. Set the config's split-boot flags consistently
-  (`FASTBOOT_AB_LK2ND_SPLIT_BOOT`, `FASTBOOT_BOOT_PARTITION`,
-  `FASTBOOT_LK2ND_PARTITION`).
+  `boot_a`/`boot_b`. PRP's `prp-boot-target` reads the active slot from `misc`
+  and targets `boot_<slot>`. The legacy lk2nd split-boot path still uses
+  `FASTBOOT_AB_LK2ND_SPLIT_BOOT`, `FASTBOOT_BOOT_PARTITION`, and
+  `FASTBOOT_LK2ND_PARTITION`; MinKernel systems do not use those flags.
 
 - **Bootloader hooks appear to do nothing.** They only flash when
   `PEACOCK_BOOT_DEV` is set. Off-device `ftr install` stages the image and
@@ -702,8 +704,10 @@ For PRP changes, rebuild only the recovery port:
   `ginkgo_defconfig` and `config-prp`; one port producing the OS kernel and the
   `linux-xiaomi-ginkgo-prp` subpackage (no-lk2nd, appended-DTB pattern).
 - **`peacock-ports/device/minkernel-oppo-a16/`** — MTK bootloader port.
-- **`peacock-ports/device/lk2nd-msm8953/`** — qcom SoC-wide bootloader port,
-  including the PRP-gated post-install flash hook.
+- **`peacock-ports/device/minkernel-xiaomi-daisy/`** — qcom MinKernel bootloader
+  port, including the PRP-gated post-install flash hook.
+- **`peacock-ports/device/lk2nd-msm8960/`** — legacy qcom SoC-wide bootloader
+  port for samsung-jflte.
 - **`peacock-ports/device/prp-xiaomi-daisy/`** — PRP recovery port for the
   monolithic daisy config. **`prp-oppo-a16/`** is the same shape;
   **`prp-samsung-jflte/`** targets the split jflte config but stages only the

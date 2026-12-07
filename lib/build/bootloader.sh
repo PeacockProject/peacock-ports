@@ -7,10 +7,10 @@
 # the rest via default_compile / default_install.
 #
 # The port's ./build.sh sets these vars (no inline make logic needed):
-#   make_target   make target(s)             e.g. "lk2nd-msm8953"
-#                                             or  "bootimg-nokernel DEVICE=oppo-a16"
+#   make_target   make target(s)             e.g. "bootimg-nokernel DEVICE=oppo-a16"
+#                                             or  "bootimg-nokernel SOC=qcom DEVICE=daisy"
 #   make_args     extra make vars (optional)  e.g. "TOOLCHAIN_PREFIX=arm-none-eabi-"
-#   image         path to the built image     e.g. "build-lk2nd-msm8953/lk2nd.img"
+#   image         path to the built image     e.g. "out/bootimg/mk-daisy-boot.img"
 #   artifact      installed filename          (optional; default basename "$image")
 
 default_compile() {
