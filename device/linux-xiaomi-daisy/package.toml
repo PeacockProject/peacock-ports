@@ -1,6 +1,6 @@
 [package]
 name = "linux-xiaomi-daisy"
-version = "6.16.3.r1"
+version = "6.16.3.r2"
 description = "Mainline kernel for Xiaomi Mi A2 Lite (daisy / msm8953); also builds a PRP-trimmed kernel (zImage-prp) in the same tree"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
