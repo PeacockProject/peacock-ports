@@ -185,7 +185,7 @@ stage_daisy_dtb
 # is several times faster there than inflate. The DTB is passed separately via
 # the extlinux `fdt` directive — arm64 has no appended-DTB support, so appending
 # it to zImage would only add bytes that lk2nd and the kernel ignore.
-# Keep the LZ4 size under MinKernel's 20 MiB kernel staging cap.
+# Keep the LZ4 size under MinKernel's 32 MiB kernel staging cap.
 if [ -f "arch/arm64/boot/Image" ]; then
   command -v lz4 >/dev/null 2>&1 || {
     echo "Error: lz4 not found (add lz4 to [build].build_deps)"
@@ -203,8 +203,8 @@ else
 fi
 [ -s "$pkgdir/boot/zImage" ] || { echo "Error: staged zImage is empty"; exit 1; }
 zimage_size=$(wc -c < "$pkgdir/boot/zImage")
-if [ "$zimage_size" -gt 20971520 ]; then
-  echo "Error: staged zImage is $zimage_size bytes, over MinKernel's 20 MiB kernel cap"
+if [ "$zimage_size" -gt 33554432 ]; then
+  echo "Error: staged zImage is $zimage_size bytes, over MinKernel's 32 MiB kernel cap"
   exit 1
 fi
 echo "Staged zImage: LZ4 legacy, $zimage_size bytes"
@@ -442,8 +442,8 @@ EOF
   lz4 -l -9 -c arch/arm64/boot/Image > stage-prp/boot/zImage.lz4
   [ -s stage-prp/boot/zImage.lz4 ] || { echo "Error: PRP LZ4 kernel is empty"; exit 1; }
   prp_size=$(wc -c < stage-prp/boot/zImage.lz4)
-  if [ "$prp_size" -gt 20971520 ]; then
-    echo "Error: PRP LZ4 kernel is $prp_size bytes, over MinKernel's 20 MiB kernel cap"
+  if [ "$prp_size" -gt 33554432 ]; then
+    echo "Error: PRP LZ4 kernel is $prp_size bytes, over MinKernel's 32 MiB kernel cap"
     exit 1
   fi
   cat stage-prp/boot/zImage.lz4 "$prp_dtb" > stage-prp/boot/zImage

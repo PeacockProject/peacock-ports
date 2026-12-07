@@ -233,7 +233,7 @@ compresses the Image into `boot/zImage` with an LZ4 legacy frame by default
 bootloader with a frozen gzip-only decompressor sets `kernel_compress="gzip"`
 in `build.sh` — `linux-oppo-a16` does, because MediaTek's stage0 only inflates
 gzip. The LZ4 path fails the build when the compressed kernel exceeds
-MinKernel's 20 MiB staging cap. It stages:
+MinKernel's 32 MiB staging cap. It stages:
 
 ```
 stage/boot/zImage              compressed kernel image (LZ4 legacy by default)

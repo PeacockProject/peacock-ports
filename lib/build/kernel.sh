@@ -49,9 +49,9 @@ _kmake() {
 # build.sh (sourced before this lib) can set kernel_compress=gzip.
 _kernel_compress() { printf '%s' "${kernel_compress:-lz4}"; }
 
-# MinKernel's qcom stage0 loads the compressed kernel into a 20 MiB window.
+# MinKernel's qcom stage0 loads the compressed kernel into a 32 MiB window.
 # Enforced only on the LZ4 path, which exists to feed that loader.
-KERNEL_MAX_LZ4_BYTES=20971520
+KERNEL_MAX_LZ4_BYTES=33554432
 
 # Strip baked-in compiler-capability symbols so they re-derive for the toolchain
 # actually building here (an imported .config bakes in the original compiler's).
@@ -118,7 +118,7 @@ _kernel_stage() {
   if [ "$(_kernel_compress)" = lz4 ]; then
     _zsize=$(wc -c < "$_zimage")
     if [ "$_zsize" -gt "$KERNEL_MAX_LZ4_BYTES" ]; then
-      peacock_die "kernel: staged zImage is $_zsize bytes, over MinKernel's 20 MiB kernel cap"
+      peacock_die "kernel: staged zImage is $_zsize bytes, over MinKernel's 32 MiB kernel cap"
     fi
   fi
   dtb_out="arch/$arch/boot/dts/${kernel_dtb}.dtb"
