@@ -9,8 +9,8 @@ layout = "system"
 
 [build]
 # Pinned to a commit: a moving ref cannot be checksum-verified.
-source = "https://github.com/PeacockProject/peacock-mkinitfs/archive/c116182a69ba4c3cf32e5e1114cb51d5f76ce5be.tar.gz"
-checksum = "2e953d9f91686a8877b22ca6345ed68d885a44c7aa463d911ba63da7fa743f6f"
+source = "https://github.com/PeacockProject/peacock-mkinitfs/archive/2988f4c66ac1e583a23e4d1fa39483d2c9da1356.tar.gz"
+checksum = "eb3a67429e570717b5c42ee7b1d72b48e7947a0683abbfa80677b6bb61811a6d"
 build_deps = ["go", "coreutils"]
 use_qemu = false
 cross_compile = ""
