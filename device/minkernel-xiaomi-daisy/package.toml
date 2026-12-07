@@ -24,5 +24,11 @@ type = "bootloader"
 # android-tools package name. The standalone clang/lld/android-tools names no
 # longer resolve from the peacock repo.
 build_deps = ["make", "llvm", "mkbootimg", "dtc", "python", "gzip", "coreutils"]
+# MinKernel cross-compiles a bare-metal aarch64 payload with clang on the
+# x86_64 host, so deps must come from the host repo (defaulting to qemu mode
+# would resolve them against the aarch64 target repo, which has no make).
+use_qemu = false
+target_arch = "aarch64"
+capabilities = ["c-toolchain"]
 # Build via the bootloader type (lib/build/bootloader.sh); ./build.sh sets the
 # make target + output image.
