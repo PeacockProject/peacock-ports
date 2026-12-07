@@ -1,6 +1,6 @@
 [package]
 name = "peacock-mkinitfs"
-version = "0.1.0"
+version = "0.1.1"
 description = "Standalone CLI that builds the Peacock initramfs cpio.gz. Replaces the in-tree peacock-initramfs-tools port plus the internal/mkinitfs package that previously lived inside the Peacock CLI."
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
@@ -9,8 +9,8 @@ layout = "system"
 
 [build]
 # Pinned to a commit: a moving ref cannot be checksum-verified.
-source = "https://github.com/PeacockProject/peacock-mkinitfs/archive/6021030895478ffb3b5fc5509c0606c125ed6af5.tar.gz"
-checksum = "033ac46c6befa0eab94ceb536e1b99a4f64d7708cb090fa4272e3e5508e39b1f"
+source = "https://github.com/PeacockProject/peacock-mkinitfs/archive/c116182a69ba4c3cf32e5e1114cb51d5f76ce5be.tar.gz"
+checksum = "2e953d9f91686a8877b22ca6345ed68d885a44c7aa463d911ba63da7fa743f6f"
 build_deps = ["go", "coreutils"]
 use_qemu = false
 cross_compile = ""
