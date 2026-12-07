@@ -20,6 +20,9 @@ layout = "system"
 source = "https://github.com/PeacockProject/MinKernel/archive/refs/heads/master.tar.gz"
 checksum = ""
 type = "bootloader"
-build_deps = ["make", "clang", "lld", "llvm", "android-tools", "dtc", "python", "gzip", "coreutils"]
+# llvm bundles clang/ld.lld/llvm-objcopy; mkbootimg replaces the old
+# android-tools package name. The standalone clang/lld/android-tools names no
+# longer resolve from the peacock repo.
+build_deps = ["make", "llvm", "mkbootimg", "dtc", "python", "gzip", "coreutils"]
 # Build via the bootloader type (lib/build/bootloader.sh); ./build.sh sets the
 # make target + output image.
