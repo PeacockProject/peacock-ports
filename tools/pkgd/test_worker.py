@@ -92,6 +92,36 @@ class BuildCommandTest(unittest.TestCase):
         self.assertNotIn("feather-jail", " ".join(argv))
 
 
+class BuildDirCleanupTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.build_root = self.root / "build"
+        self.build_root.mkdir()
+        self.patch = mock.patch.object(worker, "FEATHER_WORK", self.root)
+        self.patch.start()
+
+    def tearDown(self) -> None:
+        self.patch.stop()
+        self.tmp.cleanup()
+
+    def test_published_build_dir_is_removed(self) -> None:
+        stem = "peacock-init-0.3.3-1-aarch64"
+        build_dir = self.build_root / stem
+        (build_dir / "stage").mkdir(parents=True)
+        worker.cleanup_feather_build_dirs([stem], mock.Mock())
+        self.assertFalse(build_dir.exists())
+
+    def test_missing_build_dir_is_ignored(self) -> None:
+        worker.cleanup_feather_build_dirs(["ghost-1.0-1-aarch64"], mock.Mock())
+
+    def test_unrelated_build_dirs_are_kept(self) -> None:
+        keep = self.build_root / "linux-1.0-1-aarch64"
+        keep.mkdir()
+        worker.cleanup_feather_build_dirs(["ghost-1.0-1-aarch64"], mock.Mock())
+        self.assertTrue(keep.is_dir())
+
+
 class PortTargetResolutionTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

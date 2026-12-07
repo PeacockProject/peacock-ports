@@ -603,6 +603,13 @@ That ordering prevents clients from seeing an index that references files
 which have not landed yet. Old package files and `.bak-*` copies may remain in
 the live tree; they are excluded from the staging copy and are not indexed.
 
+After the signed index is live, the worker deletes the build tree of every
+artifact it published (`feather/peacock/build/<name>-<version>-<arch>`).
+`peacock-feather` only wipes a tree when the same package-version-arch is
+rebuilt, so without this step they accumulate one per version. A build that
+fails keeps its tree for debugging until that version is rebuilt; there is no
+other garbage collection for build dirs.
+
 Native publishing follows the same rule. The worker refreshes staging from the
 live tree, builds into a separate output dir, signs and verifies the key pin,
 then rsyncs packages first and metadata/key last. Alpine publishes the index

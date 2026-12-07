@@ -542,6 +542,31 @@ def prune_old_feathers(out_dir: Path, name: str, keep: str, log) -> None:
         log_line(log, f"pruned old artifact {path.name}")
 
 
+def cleanup_feather_build_dirs(stems: list[str], log) -> None:
+    """Remove the build trees of artifacts that were just published.
+
+    peacock-feather wipes a build dir when it rebuilds the same
+    package-version-arch, but nothing removes it after a successful package.
+    Left alone the trees accumulate one per built version (39G by
+    2026-12-07). The worker therefore deletes the tree of every artifact it
+    published in this job. A build that fails never reaches this call, so its
+    tree stays on disk for inspection until the next retry of that version.
+    """
+    build_root = FEATHER_WORK / "build"
+    if not build_root.is_dir():
+        return
+    for stem in sorted(set(stems)):
+        path = build_root / stem
+        if not path.is_dir():
+            continue
+        try:
+            shutil.rmtree(path)
+        except OSError as exc:
+            log_line(log, f"warning: could not remove build dir {path.name}: {exc}")
+        else:
+            log_line(log, f"removed build dir {path.name}")
+
+
 def verify_feather_index(out_dir: Path, rebuilt: list[str] | None, log) -> None:
     index_path = out_dir / "index.toml"
     sig_path = out_dir / "index.toml.sig"
@@ -681,6 +706,7 @@ def build_feather(job: dict, log, ports_root: Path | None = None) -> dict:
     seed_tree(live_dir, out_dir, (".feather",), log)
 
     rebuilt: list[str] | None = None
+    build_stems: list[str] = []
     name: str | None = None
     if target:
         source = out_dir / target
@@ -742,6 +768,10 @@ def build_feather(job: dict, log, ports_root: Path | None = None) -> dict:
         if not artifacts:
             raise BuildError(f"peacock produced no .feather for {name}")
 
+        # Artifact stems match peacock-feather's build dir names
+        # (<name>-<version>-<arch>); remember them for post-publish cleanup.
+        build_stems = [artifact.stem for artifact in artifacts]
+
         rebuilt = []
         for artifact in artifacts:
             dest = out_dir / artifact.name
@@ -789,6 +819,10 @@ def build_feather(job: dict, log, ports_root: Path | None = None) -> dict:
         log_line(log, f"publishing image tree for {name}")
         publish_images(ports_root, log)
         images = True
+
+    # The build tree has served its purpose once the artifact is published.
+    # Failed builds return early above and keep theirs for debugging.
+    cleanup_feather_build_dirs(build_stems, log)
 
     return {
         "kind": "feather",
