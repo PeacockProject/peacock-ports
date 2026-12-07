@@ -16,8 +16,13 @@ build() {
     *)             GOARCH="${ARCH}" ;;
   esac
   export GOARCH GOOS=linux CGO_ENABLED=0
-  echo "Building peacock-mkinitfs for GOARCH=$GOARCH (ARCH=${ARCH:-?})..."
-  go build -trimpath -ldflags "-s -w" -o peacock-mkinitfs ./cmd/peacock-mkinitfs
+  # Stamp the package version into main.version. The upstream default is a
+  # stale "0.1.0", so an unstamped binary misreports itself even when the
+  # package is newer. The build driver exports pkgver from package.toml.
+  echo "Building peacock-mkinitfs $pkgver for GOARCH=$GOARCH (ARCH=${ARCH:-?})..."
+  go build -trimpath \
+    -ldflags "-s -w -X main.version=${pkgver:?build driver must set pkgver}" \
+    -o peacock-mkinitfs ./cmd/peacock-mkinitfs
 }
 
 package() {
