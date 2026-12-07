@@ -1,6 +1,6 @@
 [package]
 name = "peacock-mobile-lockscreen"
-version = "1.0.0"
+version = "1.0.1"
 description = "PeacockOS mobile lock-screen and idle helpers"
 depends = []
 

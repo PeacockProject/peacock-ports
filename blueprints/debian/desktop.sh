@@ -36,7 +36,7 @@ case "$ANS_desktop" in
 	Phosh)        de_pkgs="phosh gnome-session-bin gnome-session-common gnome-settings-daemon \
 		feedbackd squeekboard phosh-mobile-settings" ;;
 	"Plasma Mobile") de_pkgs="plasma-mobile hfd-service" ;;
-	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
+	Sway)         de_pkgs="sway swayidle swaylock swaybg foot wvkbd" ;;
 	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
 esac
 
