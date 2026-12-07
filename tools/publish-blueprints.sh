@@ -25,7 +25,7 @@ SEC="${GENMIRROR_SEC:-$HOME/.local/var/peacock/genmirror-keys/genmirror.sec}"
 PUB="${GENMIRROR_PUB:-$HOME/.local/var/peacock/genmirror-keys/genmirror.pub}"
 HOST="${GENMIRROR_HOST:-lijiang_ts}"
 CHANNEL="${CHANNEL:-edge}"
-DEST="${GENMIRROR_DIR:-/home/tiel/peacock-services/caddy/config/genmirror/blueprints}/$CHANNEL"
+DEST="${GENMIRROR_DIR:-/home/tiel/peacock/peacock-services/caddy/config/genmirror/blueprints}/$CHANNEL"
 COMMENT="${SIGN_COMMENT:-peacock blueprints}"
 
 die() { printf 'publish-blueprints: %s\n' "$*" >&2; exit 1; }

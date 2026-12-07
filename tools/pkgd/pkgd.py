@@ -49,7 +49,7 @@ LISTEN = os.environ.get("PKGD_LISTEN", "0.0.0.0:8080")
 # the container mounts the same tree at /state. Map the host prefix back to
 # the container mount before reading a job log.
 LOG_HOST_ROOT = os.environ.get(
-    "PKGD_LOG_HOST_ROOT", "/home/tiel/peacock-build/state"
+    "PKGD_LOG_HOST_ROOT", "/home/tiel/peacock/peacock-builder/state"
 ).rstrip("/")
 LOG_ROOT = os.environ.get("PKGD_LOG_ROOT", "/state").rstrip("/")
 

@@ -43,11 +43,11 @@ import jobqueue
 
 LOG = logging.getLogger("pkg-worker")
 
-ROOT = Path(os.environ.get("PKGD_ROOT", "/home/tiel/peacock-build")).resolve()
+ROOT = Path(os.environ.get("PKGD_ROOT", "/home/tiel/peacock/peacock-builder")).resolve()
 PORTS = Path(os.environ.get("PEACOCK_PORTS_DIR", ROOT / "repo/peacock-ports")).resolve()
 LIVE = Path(
     os.environ.get(
-        "PKGD_LIVE", "/home/tiel/peacock-services/caddy/config/genmirror"
+        "PKGD_LIVE", "/home/tiel/peacock/peacock-services/caddy/config/genmirror"
     )
 ).resolve()
 BIN = Path(os.environ.get("PKGD_BIN", ROOT / "bin")).resolve()

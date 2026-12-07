@@ -226,32 +226,32 @@ token, restart `pkgd` (or wait out the TTL) before expecting `401`.
 
 | Path | Purpose |
 | --- | --- |
-| `/home/tiel/peacock-build` | Build root (`PKGD_ROOT`). |
-| `/home/tiel/peacock-build/service` | Deployed `pkgd.py`, `worker.py`, `jobqueue.py`; mounted read-only at `/app` in the container. |
-| `/home/tiel/peacock-build/bin` | `ftr`, `peacock`, `peacock-native`, and the `pkg-worker` wrapper. |
-| `/home/tiel/peacock-build/repo/peacock-ports-feather` | Working checkout (`PEACOCK_PORTS_DIR`); the worker fetches refs here. |
-| `/home/tiel/peacock-build/state/pkgd.sqlite` | Shared job queue (`PKGD_DB`). |
-| `/home/tiel/peacock-build/state/logs` | Per-job logs. |
-| `/home/tiel/peacock-build/state/worktrees` | Detached per-ref ports worktrees; removed after each job. |
-| `/home/tiel/peacock-build/state/pkg-worker.log` | Worker service log. |
-| `/home/tiel/peacock-build/out` | Staging trees; published from here. |
-| `/home/tiel/peacock-build/keys` | Signing keys; never commit. |
-| `/home/tiel/peacock-build/feather` | Feather build staging root (`PKGD_FEATHER_ROOT`). |
-| `/home/tiel/peacock-build/feather/peacock` | Feather work dir (`PKGD_FEATHER_WORK`); keeps the literal `/peacock/` segment and is the sandbox `work_dir`. |
-| `/home/tiel/peacock-build/peacock-var/rootfs-feather/aarch64` | Installed aarch64 feather rootfs. |
-| `/home/tiel/peacock-build/peacock-var/rootfs-feather/x86_64` | Installed x86_64 feather rootfs (host-arch cross builds). |
-| `/home/tiel/peacock-build/state/peacock-sandbox.json` | Peacock config for sandbox builds; the worker rewrites it with `work_dir=FEATHER_WORK`. |
-| `/home/tiel/peacock-build/state/peacock-native.json` | Peacock config for native builds; the worker rewrites it with `work_dir=NATIVE_WORK`. |
-| `/home/tiel/peacock-build/native/peacock` | Native build work dir (`PKGD_NATIVE_WORK`); rootfs trees live in `native-root/<flavor>/<arch>`. |
-| `/home/tiel/peacock-build/out/native` | Native staging trees (`PKGD_NATIVE_OUT`), seeded from the live repo. |
-| `/home/tiel/peacock-build/out/native-build` | Per-job `build-native` output (`PKGD_NATIVE_BUILD`). |
-| `/home/tiel/peacock-build/keys/native` | Native signing keys (`PKGD_NATIVE_KEYS`); see below. |
-| `/home/tiel/peacock-services/caddy/config/genmirror` | Live Caddy tree (`PKGD_LIVE`). |
-| `/home/tiel/peacock-services/stack` | Compose stack and Caddyfile. |
+| `/home/tiel/peacock/peacock-builder` | Build root (`PKGD_ROOT`). |
+| `/home/tiel/peacock/peacock-builder/service` | Deployed `pkgd.py`, `worker.py`, `jobqueue.py`; mounted read-only at `/app` in the container. |
+| `/home/tiel/peacock/peacock-builder/bin` | `ftr`, `peacock`, `peacock-native`, and the `pkg-worker` wrapper. |
+| `/home/tiel/peacock/peacock-builder/repo/peacock-ports-feather` | Working checkout (`PEACOCK_PORTS_DIR`); the worker fetches refs here. |
+| `/home/tiel/peacock/peacock-builder/state/pkgd.sqlite` | Shared job queue (`PKGD_DB`). |
+| `/home/tiel/peacock/peacock-builder/state/logs` | Per-job logs. |
+| `/home/tiel/peacock/peacock-builder/state/worktrees` | Detached per-ref ports worktrees; removed after each job. |
+| `/home/tiel/peacock/peacock-builder/state/pkg-worker.log` | Worker service log. |
+| `/home/tiel/peacock/peacock-builder/out` | Staging trees; published from here. |
+| `/home/tiel/peacock/peacock-builder/keys` | Signing keys; never commit. |
+| `/home/tiel/peacock/peacock-builder/feather` | Feather build staging root (`PKGD_FEATHER_ROOT`). |
+| `/home/tiel/peacock/peacock-builder/feather/peacock` | Feather work dir (`PKGD_FEATHER_WORK`); keeps the literal `/peacock/` segment and is the sandbox `work_dir`. |
+| `/home/tiel/peacock/peacock-builder/peacock-var/rootfs-feather/aarch64` | Installed aarch64 feather rootfs. |
+| `/home/tiel/peacock/peacock-builder/peacock-var/rootfs-feather/x86_64` | Installed x86_64 feather rootfs (host-arch cross builds). |
+| `/home/tiel/peacock/peacock-builder/state/peacock-sandbox.json` | Peacock config for sandbox builds; the worker rewrites it with `work_dir=FEATHER_WORK`. |
+| `/home/tiel/peacock/peacock-builder/state/peacock-native.json` | Peacock config for native builds; the worker rewrites it with `work_dir=NATIVE_WORK`. |
+| `/home/tiel/peacock/peacock-builder/native/peacock` | Native build work dir (`PKGD_NATIVE_WORK`); rootfs trees live in `native-root/<flavor>/<arch>`. |
+| `/home/tiel/peacock/peacock-builder/out/native` | Native staging trees (`PKGD_NATIVE_OUT`), seeded from the live repo. |
+| `/home/tiel/peacock/peacock-builder/out/native-build` | Per-job `build-native` output (`PKGD_NATIVE_BUILD`). |
+| `/home/tiel/peacock/peacock-builder/keys/native` | Native signing keys (`PKGD_NATIVE_KEYS`); see below. |
+| `/home/tiel/peacock/peacock-services/caddy/config/genmirror` | Live Caddy tree (`PKGD_LIVE`). |
+| `/home/tiel/peacock/peacock-services/stack` | Compose stack and Caddyfile. |
 
 `PKGD_FEATHER_WORK` must contain a literal `/peacock/` segment because Peacock
 rejects work dirs that do not. The deployment uses
-`/home/tiel/peacock-build/feather/peacock`.
+`/home/tiel/peacock/peacock-builder/feather/peacock`.
 
 ### Build dependencies
 
@@ -283,11 +283,11 @@ pkgd:
     PKGD_GROUP: peacock-maintainers
     PKGD_GROUP_ID: 29efe3cf-6c0f-4de1-b627-1bed5bf9c185
     PKGD_LISTEN: 0.0.0.0:8080
-    PKGD_LOG_HOST_ROOT: /home/tiel/peacock-build/state
+    PKGD_LOG_HOST_ROOT: /home/tiel/peacock/peacock-builder/state
     PKGD_LOG_ROOT: /state
   volumes:
-    - /home/tiel/peacock-build/service:/app:ro
-    - /home/tiel/peacock-build/state:/state
+    - /home/tiel/peacock/peacock-builder/service:/app:ro
+    - /home/tiel/peacock/peacock-builder/state:/state
   tmpfs:
     - /tmp:size=16m
   command: ["python3", "/app/pkgd.py"]
@@ -300,7 +300,7 @@ pkgd:
   depends_on: [authentik-server]
 ```
 
-Run Compose from `/home/tiel/peacock-services/stack` with `sudo`; `.env`
+Run Compose from `/home/tiel/peacock/peacock-services/stack` with `sudo`; `.env`
 is root-only.
 
 ### Caddy
@@ -327,7 +327,7 @@ All normal `GET` requests continue to be served from the live tree. Validate
 and reload Caddy after editing:
 
 ```sh
-cd /home/tiel/peacock-services/stack
+cd /home/tiel/peacock/peacock-services/stack
 sudo docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile
 sudo docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
 ```
@@ -337,7 +337,7 @@ sudo docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
 Install the wrapper and unit, then enable the service:
 
 ```sh
-install -m 0755 pkg-worker /home/tiel/peacock-build/bin/pkg-worker
+install -m 0755 pkg-worker /home/tiel/peacock/peacock-builder/bin/pkg-worker
 sudo install -m 0755 pkg-worker.initd /etc/init.d/pkg-worker
 sudo rc-update add pkg-worker default
 sudo /etc/init.d/pkg-worker start
@@ -377,11 +377,11 @@ Deploying a source change:
 
 ```sh
 install -m 0644 pkgd.py worker.py jobqueue.py \
-  /home/tiel/peacock-build/service/
-install -m 0755 pkg-worker /home/tiel/peacock-build/bin/pkg-worker
+  /home/tiel/peacock/peacock-builder/service/
+install -m 0755 pkg-worker /home/tiel/peacock/peacock-builder/bin/pkg-worker
 # Build the native CLI from the Peacock checkout, then install it:
-(cd /home/tiel/peacock-build/repo/Peacock && go build -o \
-  /home/tiel/peacock-build/bin/peacock-native ./cmd/peacock)
+(cd /home/tiel/peacock/peacock-builder/repo/Peacock && go build -o \
+  /home/tiel/peacock/peacock-builder/bin/peacock-native ./cmd/peacock)
 sudo docker compose restart pkgd
 sudo /etc/init.d/pkg-worker restart
 ```
@@ -398,11 +398,11 @@ keys/native/void/peacock-native.rsa      PKCS#1 PEM (+ .plist)
 
 The worker opens the queue directly, so `pkgd` and `pkg-worker` must see the
 same `pkgd.sqlite`. The container sees it as `/state/pkgd.sqlite`; the host
-sees `/home/tiel/peacock-build/state/pkgd.sqlite`.
+sees `/home/tiel/peacock/peacock-builder/state/pkgd.sqlite`.
 
 ## Signing keys
 
-Keys live only on the build host under `/home/tiel/peacock-build/keys`.
+Keys live only on the build host under `/home/tiel/peacock/peacock-builder/keys`.
 They are never mounted into `pkgd`, and must never be committed.
 
 | Artifact | Key | Notes |
@@ -627,7 +627,7 @@ curl -fsS https://genmirror.peacockos.org/_update/health
 
 # Worker status and log
 sudo /etc/init.d/pkg-worker status
-tail -f /home/tiel/peacock-build/state/pkg-worker.log
+tail -f /home/tiel/peacock/peacock-builder/state/pkg-worker.log
 
 # Queue counts / recent jobs (needs a maintainer token)
 curl -H "Authorization: Bearer $TOKEN" \
@@ -635,7 +635,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 ```
 
 Per-job logs are written to
-`/home/tiel/peacock-build/state/logs/job-<id>-<uuid>.log`; the API returns
+`/home/tiel/peacock/peacock-builder/state/logs/job-<id>-<uuid>.log`; the API returns
 the tail with `?log=1`. The worker stores absolute host paths, so the
 container maps them from `PKGD_LOG_HOST_ROOT` to `PKGD_LOG_ROOT` before
 reading.

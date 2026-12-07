@@ -7,7 +7,7 @@
 # contain it.
 set -eu
 
-ROOT=/home/tiel/peacock-build
+ROOT=/home/tiel/peacock/peacock-builder
 
 export HOME="$ROOT/home"
 export PYTHONDONTWRITEBYTECODE=1
@@ -27,7 +27,7 @@ export PKGD_NATIVE_OUT="$ROOT/out/native"
 export PKGD_NATIVE_BUILD="$ROOT/out/native-build"
 export PKGD_NATIVE_JOBS="${PKGD_NATIVE_JOBS:-4}"
 export PKGD_DB="$ROOT/state/pkgd.sqlite"
-export PKGD_LIVE=/home/tiel/peacock-services/caddy/config/genmirror
+export PKGD_LIVE=/home/tiel/peacock/peacock-services/caddy/config/genmirror
 export PATH="$ROOT/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 exec /usr/bin/python3 "$ROOT/service/worker.py"
