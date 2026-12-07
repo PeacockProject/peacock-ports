@@ -21,7 +21,7 @@ target_arch = "aarch64"
 capabilities = ["c-toolchain"]
 # This port builds two kernels from one source tree: the full kernel
 # (kernel_config) staged as an LZ4-legacy compressed zImage, and a PRP-trimmed
-# recovery kernel (prp_kernel_config) staged as a gzip zImage-prp. The PRP
+# recovery kernel (prp_kernel_config) staged as an LZ4-legacy zImage-prp. The PRP
 # recovery reuses zImage-prp instead of a separate linux-<dev>-prp port — one
 # download, one toolchain. The script references these via $KERNEL_CONFIG /
 # $PRP_KERNEL_CONFIG (injected by the builder).
