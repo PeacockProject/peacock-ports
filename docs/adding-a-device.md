@@ -216,6 +216,28 @@ seat-init, SDDM, or Xorg files provides `build.sh` with a `package()` hook
 the wiki widget; the schema lives in `peacock-ports/device/STATUS.md`. Build/flash
 geometry belongs in `device.toml`, not there.
 
+### 3.2.1 Flavor-facing device files: the base device overlay
+
+Some device quirks are consumed by the guest distro, not by the base: udev
+rules, Xorg snippets, and similar files. The base's own `/etc` is **not**
+visible inside a flavor — `peacock-init` shares only `/apps`, `/compat`,
+`/data`, `/dev`, and `/run` — so staging them in the device package's `/etc`
+does nothing for the running desktop.
+
+Stage flavor-facing files under `usr/lib/peacock/device/rootfs/<path>` in the
+device package instead. `peacock-init` mounts that base-owned tree at
+`/run/peacock/device` (which the flavor already sees) and projects every
+regular file as a symlink into the active flavor root before the flavor's init
+starts. The projection is idempotent, records what it owns in
+`/var/lib/peacock/device-overlay.list`, removes stale links when a base
+package drops a file, and never overwrites a path already owned by the flavor.
+This keeps device support in the base layer: do **not** copy a device quirk
+into every `blueprints/<flavor>/` script.
+
+Init-system-specific services are the exception: they are not portable across
+systemd, OpenRC, and runit, so keep those in the flavor's own packaging (or a
+dedicated native package) rather than the generic overlay.
+
 ### 3.3 Kernel: `device/linux-<name>/package.toml`
 
 Two patterns are in the tree:

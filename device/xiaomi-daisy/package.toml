@@ -1,6 +1,6 @@
 [package]
 name = "device-xiaomi-daisy"
-version = "1.0.5"
+version = "1.0.6"
 description = "Xiaomi Mi A2 Lite device package"
 # MinKernel stays a runtime dependency so installed systems keep receiving the
 # boot image through ftr. A future install hook can tell a build environment

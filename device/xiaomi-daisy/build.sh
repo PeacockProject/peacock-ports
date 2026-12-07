@@ -7,8 +7,6 @@ package() {
   mkdir -p \
       "$pkgdir/etc/init.d" \
       "$pkgdir/etc/X11/xinit/xinitrc.d" \
-      "$pkgdir/etc/X11/xorg.conf.d" \
-      "$pkgdir/etc/udev/rules.d" \
       "$pkgdir/etc/sddm.conf.d" \
       "$pkgdir/etc/runlevels/boot" \
       "$pkgdir/etc/runlevels/default" \
@@ -16,7 +14,9 @@ package() {
       "$pkgdir/usr/local/share/xsessions" \
       "$pkgdir/usr/local/share/wayland-sessions" \
       "$pkgdir/usr/bin" \
-      "$pkgdir/usr/lib/peacock"
+      "$pkgdir/usr/lib/peacock" \
+      "$pkgdir/usr/lib/peacock/device/rootfs/etc/X11/xorg.conf.d" \
+      "$pkgdir/usr/lib/peacock/device/rootfs/etc/udev/rules.d"
 
   cat > "$pkgdir/usr/bin/peacock-daisy-seat-init" <<'EOF'
 #!/bin/sh
@@ -91,8 +91,11 @@ Name=Xfce Session (Wayland)
 Hidden=true
 EOF
 
-  # Daisy touch calibration for Goodix panel under Xorg/libinput.
-  cat > "$pkgdir/etc/X11/xorg.conf.d/40-peacock-daisy-touch.conf" <<'EOF'
+  # Flavor-facing touch calibration. These files go into the base-owned device
+  # overlay, not the base's own /etc: peacock-init projects the overlay into the
+  # active flavor (udev and Xorg both read it), so the quirk is defined once
+  # here instead of in every distro blueprint.
+  cat > "$pkgdir/usr/lib/peacock/device/rootfs/etc/X11/xorg.conf.d/40-peacock-daisy-touch.conf" <<'EOF'
 Section "InputClass"
     Identifier "Peacock Daisy Touch Calibration"
     MatchProduct "Goodix Capacitive TouchScreen"
@@ -102,16 +105,17 @@ Section "InputClass"
 EndSection
 EOF
 
-  # The Xorg matrix above does nothing under Wayland: Phosh drives the panel
-  # through phoc, and libinput reads the calibration from udev instead. The
-  # GT917D reports raw coordinates in panel pixels (0..1079 x 0..2279) while
-  # the kernel advertises 0..4095 on both axes, so without this the pointer
-  # only reaches ~26% of the width and ~56% of the height.
-  cat > "$pkgdir/etc/udev/rules.d/99-peacock-daisy-touch.rules" <<'EOF'
+  # Wayland/libinput reads the equivalent udev property. The GT917D reports raw
+  # coordinates in panel pixels (0..1079 x 0..2279) while the kernel advertises
+  # 0..4095 on both axes, so without this the pointer only reaches ~26% of the
+  # width and ~56% of the height.
+  cat > "$pkgdir/usr/lib/peacock/device/rootfs/etc/udev/rules.d/99-peacock-daisy-touch.rules" <<'EOF'
 # Goodix GT917D on daisy reports panel pixels but advertises 0..4095.
 ACTION=="add|change", SUBSYSTEM=="input", ENV{ID_INPUT_TOUCHSCREEN}=="1", ATTRS{name}=="Goodix Capacitive TouchScreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="3.841 0 -0.0075 0 1.811 -0.0075"
 EOF
-  chmod 0644 "$pkgdir/etc/udev/rules.d/99-peacock-daisy-touch.rules"
+  chmod 0644 \
+    "$pkgdir/usr/lib/peacock/device/rootfs/etc/X11/xorg.conf.d/40-peacock-daisy-touch.conf" \
+    "$pkgdir/usr/lib/peacock/device/rootfs/etc/udev/rules.d/99-peacock-daisy-touch.rules"
 
   # --- Wi-Fi MAC policy -----------------------------------------------------
   # daisy's wcn36xx has no DT local-mac-address; mac80211 leaves wlan0 at

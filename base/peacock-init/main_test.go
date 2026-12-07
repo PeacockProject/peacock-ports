@@ -690,3 +690,152 @@ func TestSystemdUnitFromCmdline(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectDeviceOverlay(t *testing.T) {
+	saveSrc, saveRun := deviceOverlaySrc, deviceOverlayRun
+	defer func() { deviceOverlaySrc, deviceOverlayRun = saveSrc, saveRun }()
+
+	src := t.TempDir()
+	run := src // stageDeviceOverlay bind-mounts src at run; tests model that with one dir.
+	deviceOverlaySrc, deviceOverlayRun = src, run
+
+	rule := filepath.Join("etc", "udev", "rules.d", "99-peacock-daisy-touch.rules")
+	xorg := filepath.Join("etc", "X11", "xorg.conf.d", "40-peacock-daisy-touch.conf")
+	writeTestFile(t, filepath.Join(src, rule), "rule\n")
+	writeTestFile(t, filepath.Join(src, xorg), "xorg\n")
+
+	root := t.TempDir()
+	projectDeviceOverlay(root)
+
+	for _, rel := range []string{rule, xorg} {
+		target, err := os.Readlink(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatalf("readlink %s: %v", rel, err)
+		}
+		if want := filepath.Join(run, rel); target != want {
+			t.Errorf("link %s -> %q, want %q", rel, target, want)
+		}
+	}
+	manifest := filepath.Join(root, "var", "lib", "peacock", "device-overlay.list")
+	data, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatalf("read manifest: %v", err)
+	}
+	if !strings.Contains(string(data), rule) || !strings.Contains(string(data), xorg) {
+		t.Errorf("manifest = %q, want both overlay paths", data)
+	}
+
+	// Remove one overlay file and add another: the stale link must disappear
+	// and the new one must appear on the next projection.
+	if err := os.Remove(filepath.Join(src, xorg)); err != nil {
+		t.Fatal(err)
+	}
+	newRel := filepath.Join("etc", "udev", "rules.d", "98-peacock-new.rules")
+	writeTestFile(t, filepath.Join(src, newRel), "new\n")
+	projectDeviceOverlay(root)
+
+	if _, err := os.Lstat(filepath.Join(root, xorg)); !os.IsNotExist(err) {
+		t.Errorf("stale overlay link survived (err=%v)", err)
+	}
+	if _, err := os.Readlink(filepath.Join(root, newRel)); err != nil {
+		t.Errorf("new overlay link missing: %v", err)
+	}
+}
+
+func TestProjectDeviceOverlayKeepsFlavorFile(t *testing.T) {
+	saveSrc, saveRun := deviceOverlaySrc, deviceOverlayRun
+	defer func() { deviceOverlaySrc, deviceOverlayRun = saveSrc, saveRun }()
+
+	src := t.TempDir()
+	run := src // stageDeviceOverlay bind-mounts src at run; tests model that with one dir.
+	deviceOverlaySrc, deviceOverlayRun = src, run
+	rel := filepath.Join("etc", "udev", "rules.d", "99-peacock-daisy-touch.rules")
+	writeTestFile(t, filepath.Join(src, rel), "base\n")
+
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, rel), "flavor\n")
+	projectDeviceOverlay(root)
+
+	got, err := os.ReadFile(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "flavor\n" {
+		t.Errorf("flavor-owned file = %q, want %q", got, "flavor\n")
+	}
+	data, _ := os.ReadFile(filepath.Join(root, "var", "lib", "peacock", "device-overlay.list"))
+	if strings.Contains(string(data), rel) {
+		t.Errorf("manifest claims a flavor-owned file: %q", data)
+	}
+}
+
+func TestProjectDeviceOverlayFollowsInternalSymlink(t *testing.T) {
+	saveSrc, saveRun := deviceOverlaySrc, deviceOverlayRun
+	defer func() { deviceOverlaySrc, deviceOverlayRun = saveSrc, saveRun }()
+
+	src := t.TempDir()
+	run := src
+	deviceOverlaySrc, deviceOverlayRun = src, run
+	rel := filepath.Join("etc", "udev", "rules.d", "99-peacock-test.rules")
+	writeTestFile(t, filepath.Join(src, rel), "rule\n")
+
+	root := t.TempDir()
+	// A usr-merged /etc/udev that stays inside the flavor is legitimate and
+	// must be followed; only links that leave the root are refused.
+	if err := os.MkdirAll(filepath.Join(root, "usr", "lib", "udev"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "etc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "usr", "lib", "udev"), filepath.Join(root, "etc", "udev")); err != nil {
+		t.Fatal(err)
+	}
+	projectDeviceOverlay(root)
+
+	target, err := os.Readlink(filepath.Join(root, "usr", "lib", "udev", "rules.d", "99-peacock-test.rules"))
+	if err != nil {
+		t.Fatalf("readlink through internal symlink: %v", err)
+	}
+	if want := filepath.Join(run, rel); target != want {
+		t.Errorf("link -> %q, want %q", target, want)
+	}
+}
+
+func TestProjectDeviceOverlayRejectsTraversal(t *testing.T) {
+	saveSrc, saveRun := deviceOverlaySrc, deviceOverlayRun
+	defer func() { deviceOverlaySrc, deviceOverlayRun = saveSrc, saveRun }()
+
+	src := t.TempDir()
+	run := src // stageDeviceOverlay bind-mounts src at run; tests model that with one dir.
+	deviceOverlaySrc, deviceOverlayRun = src, run
+	root := t.TempDir()
+
+	// A manifest line that escapes the root must not remove anything outside.
+	outside := filepath.Join(filepath.Dir(root), "outside")
+	writeTestFile(t, outside, "keep\n")
+	manifest := filepath.Join(root, "var", "lib", "peacock", "device-overlay.list")
+	writeTestFile(t, manifest, "../outside\n/abs/outside\n")
+	projectDeviceOverlay(root)
+	if _, err := os.Stat(outside); err != nil {
+		t.Errorf("traversal manifest removed a file outside the root: %v", err)
+	}
+
+	// A symlinked parent that leaves the root must not be followed, and must
+	// not have directories created through it.
+	outsideDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "etc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideDir, filepath.Join(root, "etc", "udev")); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(src, "etc", "udev", "evil.rules"), "evil\n")
+	projectDeviceOverlay(root)
+	if _, err := os.Lstat(filepath.Join(outsideDir, "evil.rules")); !os.IsNotExist(err) {
+		t.Errorf("overlay followed a symlink outside the flavor (err=%v)", err)
+	}
+	if _, err := os.Stat(filepath.Join(outsideDir, "rules.d")); !os.IsNotExist(err) {
+		t.Errorf("overlay created directories outside the flavor (err=%v)", err)
+	}
+}

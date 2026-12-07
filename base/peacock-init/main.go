@@ -29,6 +29,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -94,6 +95,17 @@ var (
 // active flavor — the meta-distro payoff. /etc/peacock and /var/lib/peacock
 // stay L1-only; the flavor-ready marker and broker socket use /run/peacock.
 var baseOwnedTrees = []string{"/apps", "/compat", "/data"}
+
+// Device packages stage flavor-facing quirks (udev rules, Xorg snippets, …)
+// under deviceOverlaySrc. peacock-init mounts that base-owned tree at
+// deviceOverlayRun — under /run, which stageFlavorRoot already shares with the
+// guest — and projects each file as a symlink into the active flavor root.
+// Device support therefore stays in the base layer instead of every flavor
+// blueprint. Tests override both paths.
+var (
+	deviceOverlaySrc = "/usr/lib/peacock/device/rootfs"
+	deviceOverlayRun = "/run/peacock/device"
+)
 
 // pseudoMounts are the kernel pseudo-filesystems the base itself needs.
 var pseudoMounts = []struct{ source, target, fstype, data string }{
@@ -194,9 +206,16 @@ func main() {
 	useNS := namespacesSupported()
 	logf("active flavor: %s (%s); namespaces=%v", flavor, root, useNS)
 
+	// Device quirks live in the base, but a flavor's udev/Xorg read the
+	// flavor's own /etc. Mount the base-owned overlay under /run before the
+	// recursive /run bind, then project it into the active flavor root.
+	if err := stageDeviceOverlay(); err != nil {
+		logf("device overlay: %v (continuing without it)", err)
+	}
 	if err := stageFlavorRoot(root, useNS); err != nil {
 		fatalf("staging flavor root: %v", err)
 	}
+	projectDeviceOverlay(root)
 
 	maybeRunOOBE(flavor, root) // first boot: configure the freshly-installed flavor before entering it
 
@@ -794,6 +813,247 @@ func stageFlavorRoot(root string, useNS bool) error {
 		_ = os.MkdirAll(filepath.Join(root, "sys"), 0o755)
 	}
 	return nil
+}
+
+// stageDeviceOverlay mounts the base-owned device overlay under /run, before
+// stageFlavorRoot binds /run into the guest. The mount is recursive so the
+// overlay rides along with that bind; the read-only remount keeps the guest
+// from editing base-owned device files.
+func stageDeviceOverlay() error {
+	if !isDir(deviceOverlaySrc) {
+		return nil
+	}
+	if err := os.MkdirAll(deviceOverlayRun, 0o755); err != nil {
+		return fmt.Errorf("mkdir %s: %w", deviceOverlayRun, err)
+	}
+	if isMountpoint(deviceOverlayRun) {
+		return nil
+	}
+	if err := syscall.Mount(deviceOverlaySrc, deviceOverlayRun, "", syscall.MS_BIND|syscall.MS_REC, ""); err != nil {
+		return fmt.Errorf("bind %s -> %s: %w", deviceOverlaySrc, deviceOverlayRun, err)
+	}
+	if err := syscall.Mount("", deviceOverlayRun, "", syscall.MS_REMOUNT|syscall.MS_BIND|syscall.MS_RDONLY, ""); err != nil {
+		logf("device overlay: read-only remount failed (continuing writable): %v", err)
+	}
+	logf("device overlay: mounted %s at %s", deviceOverlaySrc, deviceOverlayRun)
+	return nil
+}
+
+// projectDeviceOverlay links every regular file from the base-owned device
+// overlay into the active flavor root. Symlinks (not copies) keep the guest
+// current when the base package is upgraded. Existing flavor-owned files are
+// never overwritten: a distro package that ships the same path wins. A
+// manifest under /var/lib/peacock records the links we own, so files removed
+// from the overlay are cleaned up on the next boot.
+func projectDeviceOverlay(root string) {
+	manifestRel := filepath.Join("var", "lib", "peacock", "device-overlay.list")
+	var managed []string
+	if manifestPath, ok := safeFlavorPath(root, manifestRel, false); ok {
+		managed = readDeviceOverlayManifest(manifestPath)
+	}
+
+	// Drop links from the previous boot first. Only remove a path if it is
+	// still a symlink into our overlay; a distro package may have replaced it.
+	for _, rel := range managed {
+		p, ok := safeFlavorPath(root, rel, false)
+		if !ok || !isDeviceOverlayLink(p) {
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			logf("device overlay: remove stale %s: %v", p, err)
+		}
+	}
+
+	// No overlay (device package removed, or the bind mount failed): the old
+	// links are dangling, so clear the manifest and leave nothing behind.
+	if !isDir(deviceOverlayRun) {
+		if manifestPath, ok := safeFlavorPath(root, manifestRel, true); ok {
+			writeDeviceOverlayManifest(manifestPath, nil)
+		}
+		return
+	}
+
+	var next []string
+	_ = filepath.WalkDir(deviceOverlayRun, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			logf("device overlay: walk %s: %v", path, err)
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(deviceOverlayRun, path)
+		if err != nil || !safeOverlayRel(rel) {
+			logf("device overlay: skip unsafe path %q", path)
+			return nil
+		}
+		if rel == manifestRel {
+			logf("device overlay: refusing to project the manifest path %s", rel)
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			logf("device overlay: skip non-regular %s", path)
+			return nil
+		}
+		dst, ok := safeFlavorPath(root, rel, true)
+		if !ok {
+			return nil
+		}
+		target := filepath.Join(deviceOverlayRun, rel)
+		if fi, err := os.Lstat(dst); err == nil {
+			if fi.Mode()&os.ModeSymlink != 0 {
+				if cur, _ := os.Readlink(dst); cur == target {
+					next = append(next, rel)
+					return nil
+				}
+			}
+			logf("device overlay: %s already exists in the flavor; leaving it alone", dst)
+			return nil
+		}
+		if err := os.Symlink(target, dst); err != nil {
+			logf("device overlay: link %s -> %s: %v", dst, target, err)
+			return nil
+		}
+		next = append(next, rel)
+		return nil
+	})
+
+	manifestPath, ok := safeFlavorPath(root, manifestRel, true)
+	if !ok {
+		logf("device overlay: projected %d file(s); manifest path unavailable", len(next))
+		return
+	}
+	writeDeviceOverlayManifest(manifestPath, next)
+	logf("device overlay: projected %d file(s) into %s", len(next), root)
+}
+
+// safeOverlayRel rejects absolute paths and paths that escape their root.
+func safeOverlayRel(rel string) bool {
+	if rel == "" || filepath.IsAbs(rel) {
+		return false
+	}
+	clean := filepath.Clean(rel)
+	return clean != "." && clean != ".." &&
+		!strings.HasPrefix(clean, ".."+string(os.PathSeparator))
+}
+
+// ensureFlavorDir creates dir inside root only after confirming that its
+// deepest existing ancestor resolves inside the flavor. Checking before
+// MkdirAll matters: an absolute symlink in the guest (e.g. /etc/udev ->
+// /somewhere) would otherwise make MkdirAll create directories in the base or
+// host root.
+func ensureFlavorDir(rootReal, dir string) error {
+	existing := dir
+	for {
+		if _, err := os.Lstat(existing); err == nil {
+			break
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return fmt.Errorf("no existing ancestor for %s", dir)
+		}
+		existing = parent
+	}
+	existingReal, err := filepath.EvalSymlinks(existing)
+	if err != nil {
+		return err
+	}
+	inside, err := filepath.Rel(rootReal, existingReal)
+	if err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(os.PathSeparator)) {
+		return fmt.Errorf("%s resolves outside the flavor root", existing)
+	}
+	return os.MkdirAll(dir, 0o755)
+}
+
+// safeFlavorPath resolves rel inside root and refuses to write through a
+// symlink that leaves the flavor root. The check runs on the parent directory
+// after resolving symlinks, so a distro's usr-merged /etc symlinks still work
+// while an absolute symlink into the base (or the host) is rejected.
+func safeFlavorPath(root, rel string, create bool) (string, bool) {
+	if !safeOverlayRel(rel) {
+		return "", false
+	}
+	rootReal, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", false
+	}
+	dst := filepath.Join(rootReal, rel)
+	parent := filepath.Dir(dst)
+	if create {
+		if err := ensureFlavorDir(rootReal, parent); err != nil {
+			logf("device overlay: mkdir %s: %v", parent, err)
+			return "", false
+		}
+	}
+	parentReal, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", false
+	}
+	inside, err := filepath.Rel(rootReal, parentReal)
+	if err != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(os.PathSeparator)) {
+		logf("device overlay: refusing path outside the flavor: %s", dst)
+		return "", false
+	}
+	return dst, true
+}
+
+// isDeviceOverlayLink reports whether p is a symlink into the device overlay.
+func isDeviceOverlayLink(p string) bool {
+	target, err := os.Readlink(p)
+	if err != nil {
+		return false
+	}
+	return target == deviceOverlayRun ||
+		strings.HasPrefix(target, deviceOverlayRun+string(os.PathSeparator))
+}
+
+func readDeviceOverlayManifest(path string) []string {
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var rels []string
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if safeOverlayRel(line) {
+			rels = append(rels, line)
+		}
+	}
+	return rels
+}
+
+func writeDeviceOverlayManifest(path string, rels []string) {
+	sort.Strings(rels)
+	data := []byte(strings.Join(rels, "\n"))
+	if len(rels) > 0 {
+		data = append(data, '\n')
+	}
+	tmp := path + ".tmp"
+	_ = os.Remove(tmp)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		logf("device overlay: create manifest %s: %v", tmp, err)
+		return
+	}
+	if _, err := f.Write(data); err != nil {
+		logf("device overlay: write manifest %s: %v", tmp, err)
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return
+	}
+	if err := f.Close(); err != nil {
+		logf("device overlay: close manifest %s: %v", tmp, err)
+		_ = os.Remove(tmp)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		logf("device overlay: replace manifest %s: %v", path, err)
+		_ = os.Remove(tmp)
+	}
 }
 
 func flavorInitPath(root string) string {

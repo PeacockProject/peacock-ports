@@ -184,18 +184,6 @@ EOF
 chmod 644 "$input_rules/72-peacock-input-seat.rules"
 bp_log "installed input seat/uaccess udev rule"
 
-# daisy's GT917D reports raw coordinates in panel pixels (0..1079 x 0..2279) but its evdev axes
-# advertise 0..4095, so Wayland/libinput maps taps to only the top-left quarter of the panel. Xorg
-# sessions get a CalibrationMatrix from the device package; Wayland reads the equivalent udev
-# property. Gate on the DT compatible so other Goodix devices keep the default calibration.
-if grep -qa "xiaomi,daisy" /proc/device-tree/compatible 2>/dev/null; then
-	cat > "$input_rules/99-peacock-daisy-touch.rules" <<'EOF'
-# Goodix GT917D on daisy reports panel pixels but advertises 0..4095.
-ACTION=="add|change", SUBSYSTEM=="input", ENV{ID_INPUT_TOUCHSCREEN}=="1", ATTRS{name}=="Goodix Capacitive TouchScreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="3.841 0 -0.0075 0 1.811 -0.0075"
-EOF
-	chmod 644 "$input_rules/99-peacock-daisy-touch.rules"
-	bp_log "installed daisy touch calibration udev rule"
-fi
 bp_progress 90
 
 # The DM is the one service whose absence would leave a graphical install with no way in, so this
