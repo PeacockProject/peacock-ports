@@ -227,18 +227,25 @@ kernel_dtb="mediatek/oppo6765_20379"
 ```
 
 The shared `peacock-ports/lib/build/kernel.sh` then runs
-`defconfig → olddefconfig → Image.gz + DTB → stage`. It stages:
+`defconfig → olddefconfig → Image → compressed zImage + DTB → stage`. It
+compresses the Image into `boot/zImage` with an LZ4 legacy frame by default
+(MinKernel's qcom stage0 decodes that several times faster than inflate). A
+bootloader with a frozen gzip-only decompressor sets `kernel_compress="gzip"`
+in `build.sh` — `linux-oppo-a16` does, because MediaTek's stage0 only inflates
+gzip. The LZ4 path fails the build when the compressed kernel exceeds
+MinKernel's 20 MiB staging cap. It stages:
 
 ```
-stage/boot/zImage              kernel image
+stage/boot/zImage              compressed kernel image (LZ4 legacy by default)
 stage/boot/dtbs/<vendor>/<dtb> device tree
 stage/boot/config              resolved .config
 stage/usr/lib/modules/...      modules when CONFIG_MODULES=y
 ```
 
-`kernel_config` / `kernel_dtb` / `prp_kernel_config` can also be declared in
-`package.toml`; `build.sh` is the place for per-device config or DTS fixups
-(`kernel_prepare_tree`, `kernel_configure`, `prp_configure`).
+`kernel_config` / `kernel_dtb` / `kernel_compress` / `prp_kernel_config` can
+also be declared in `package.toml`; `build.sh` is the place for per-device
+config or DTS fixups (`kernel_prepare_tree`, `kernel_configure`,
+`prp_configure`).
 
 **Raw script.** Set `type = "raw"` and provide a `build.sh` (or an inline
 `build.script`) that stages the same layout. `linux-xiaomi-daisy` is the
@@ -271,6 +278,10 @@ port, built from the same source tree in one recipe, in this order:
 2. Reconfigure the same tree with `config-prp` and build the all-built-in
    recovery kernel into `stage-prp/`. The harness packages that tree as the
    `<name>-prp` subpackage.
+
+The shared kernel build type uses the same compression for both passes
+(`kernel_compress`, LZ4 legacy by default); there is no reason to make recovery
+pay the gzip decode cost on a bootloader that can do LZ4.
 
 Set `prp_kernel_config` (and optionally `prp_configure`) in the main kernel
 port. Do not run `make clean` between the passes: the second pass is an

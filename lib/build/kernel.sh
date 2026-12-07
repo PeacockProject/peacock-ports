@@ -1,10 +1,16 @@
 # shellcheck shell=sh
 # build_type = "kernel"
 #
-# arm64 (or $kernel_arch) kernel: a defconfig or in-port .config -> Image.gz +
+# arm64 (or $kernel_arch) kernel: a defconfig or in-port .config -> Image +
 # dtb -> $pkgdir/boot/{zImage,config,dtbs/...} (+ modules). Optionally a second,
 # PRP-trimmed kernel when a PRP config is set -> staged into stage-prp/, which
 # the harness packages as the <name>-prp subpackage (a PRP build dep).
+#
+# The kernel is staged as a compressed boot/zImage, not a raw Image:
+#   kernel_compress   "lz4" (default) or "gzip". LZ4 uses the legacy frame that
+#                     MinKernel's qcom stage0 decodes several times faster than
+#                     inflate. Bootloaders with a frozen gzip-only decompressor
+#                     (MediaTek oppo-a16) must set "gzip".
 #
 # The port's ./build.sh sets:
 #   kernel_defconfig   `make <defconfig>`     (or use kernel_config instead)
@@ -39,6 +45,14 @@ _kmake() {
   make "$@"
 }
 
+# Compression for the staged boot/zImage. Resolved at call time so a port's
+# build.sh (sourced before this lib) can set kernel_compress=gzip.
+_kernel_compress() { printf '%s' "${kernel_compress:-lz4}"; }
+
+# MinKernel's qcom stage0 loads the compressed kernel into a 20 MiB window.
+# Enforced only on the LZ4 path, which exists to feed that loader.
+KERNEL_MAX_LZ4_BYTES=20971520
+
 # Strip baked-in compiler-capability symbols so they re-derive for the toolchain
 # actually building here (an imported .config bakes in the original compiler's).
 kernel_sanitize_config() {
@@ -70,18 +84,42 @@ _kernel_load_config() {  # $1: optional config file; else use $kernel_defconfig
   yes "" | _kmake olddefconfig
 }
 
-# Stage the just-built kernel image + dtb + config (+ modules) into a tree.
+# Stage the just-built kernel Image + dtb + config (+ modules) into a tree.
 # $1 = destination tree (e.g. "$pkgdir" or "stage-prp"); $2 = "modules" to also
 # modules_install (OS kernel only).
 _kernel_stage() {
   _dest="$1"; arch="$(_karch)"
   mkdir -p "$_dest/boot/dtbs/$(dirname "$kernel_dtb")"
-  if [ -f "arch/$arch/boot/Image.gz" ]; then
-    cp "arch/$arch/boot/Image.gz" "$_dest/boot/zImage"
-  elif [ -f "arch/$arch/boot/Image" ]; then
-    cp "arch/$arch/boot/Image" "$_dest/boot/zImage"
+  _img="arch/$arch/boot/Image"
+  _zimage="$_dest/boot/zImage"
+  if [ -f "$_img" ]; then
+    case "$(_kernel_compress)" in
+      lz4)
+        command -v lz4 >/dev/null 2>&1 ||
+          peacock_die "kernel: lz4 not found (add lz4 to build_deps or set kernel_compress=gzip)"
+        lz4 -l -9 -c "$_img" > "$_zimage"
+        ;;
+      gzip)
+        # -n keeps the gzip header free of a timestamp (reproducible output).
+        gzip -n -9 -c "$_img" > "$_zimage"
+        ;;
+      *)
+        peacock_die "kernel: unknown kernel_compress '$(_kernel_compress)' (use lz4 or gzip)"
+        ;;
+    esac
+  elif [ -f "arch/$arch/boot/Image.gz" ]; then
+    # Defensive fallback for trees that only produce Image.gz. This keeps the
+    # package buildable, but boot then pays the gzip decode cost.
+    cp "arch/$arch/boot/Image.gz" "$_zimage"
   else
     peacock_die "kernel image not found"
+  fi
+  [ -s "$_zimage" ] || peacock_die "kernel: staged zImage is empty"
+  if [ "$(_kernel_compress)" = lz4 ]; then
+    _zsize=$(wc -c < "$_zimage")
+    if [ "$_zsize" -gt "$KERNEL_MAX_LZ4_BYTES" ]; then
+      peacock_die "kernel: staged zImage is $_zsize bytes, over MinKernel's 20 MiB kernel cap"
+    fi
   fi
   dtb_out="arch/$arch/boot/dts/${kernel_dtb}.dtb"
   [ -s "$dtb_out" ] || peacock_die "DTB not built: $dtb_out"
@@ -104,7 +142,7 @@ default_build() {
   _kernel_load_config "${kernel_config:-${KERNEL_CONFIG:-}}"
   kernel_configure
   yes "" | _kmake olddefconfig
-  _kmake -j"${jobs:-1}" Image.gz "${kernel_dtb}.dtb"
+  _kmake -j"${jobs:-1}" Image "${kernel_dtb}.dtb"
   # Do not mask a modules failure: modules_install consumes modules.builtin,
   # which only a successful modules/modpost pass generates. A masked failure
   # here just resurfaces as a confusing _modinst_ error later.
@@ -122,7 +160,7 @@ default_build() {
     _kernel_load_config "$prp_cfg"
     prp_configure
     yes "" | _kmake olddefconfig
-    _kmake -j"${jobs:-1}" Image.gz "${kernel_dtb}.dtb"
+    _kmake -j"${jobs:-1}" Image "${kernel_dtb}.dtb"
     _kernel_stage stage-prp
     peacock_msg "staged PRP kernel -> stage-prp/boot/zImage"
   fi

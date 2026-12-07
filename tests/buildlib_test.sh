@@ -105,12 +105,12 @@ test_kernel_two_pass() {
 echo "make $*" >> "$CALLS"
 for a in "$@"; do
 	case "$a" in
-		Image.gz)
+		Image)
 			n=$(cat "$TREE/.imgcount" 2>/dev/null || echo 0)
 			n=$((n + 1))
 			echo "$n" > "$TREE/.imgcount"
 			mkdir -p "$TREE/arch/arm64/boot"
-			printf 'IMG%s' "$n" > "$TREE/arch/arm64/boot/Image.gz"
+			printf 'IMG%s' "$n" > "$TREE/arch/arm64/boot/Image"
 			;;
 		qcom/test.dtb)
 			mkdir -p "$TREE/arch/arm64/boot/dts/qcom"
@@ -134,6 +134,15 @@ done
 exit 0
 EOF
 	chmod +x "$bin/make"
+	# Compression stub: pass the Image through so the staged bytes identify the
+	# build that produced them, and record the invocation.
+	cat > "$bin/lz4" <<'EOF'
+#!/bin/sh
+echo "lz4 $*" >> "$CALLS"
+for a in "$@"; do last="$a"; done
+cat "$last"
+EOF
+	chmod +x "$bin/lz4"
 	printf 'CONFIG_MODULES=y\n' > "$tree/config-os"
 	printf '# CONFIG_MODULES is not set\n' > "$tree/config-prp"
 	if ! out=$(
@@ -154,6 +163,11 @@ EOF
 		fail "kernel helper ran make clean between passes"
 	else
 		ok "kernel two-pass: no make clean between passes"
+	fi
+	if [ "$(grep -c '^lz4 -l -9 -c' "$log" 2>/dev/null)" = 2 ]; then
+		ok "kernel two-pass: both images LZ4-compressed"
+	else
+		fail "kernel two-pass: expected two LZ4 invocations"
 	fi
 	[ "$(cat "$tree/stage/boot/zImage" 2>/dev/null)" = "IMG1" ] \
 		&& ok "kernel two-pass: OS image staged before PRP pass" \
@@ -182,12 +196,69 @@ EOF
 	rm -rf "$t"
 }
 
+# --- kernel type: kernel_compress=gzip keeps gzip-only bootloaders working ---
+test_kernel_compress_gzip() {
+	t=$(mktemp -d); bin="$t/bin"; log="$t/calls.log"; tree="$t/build"
+	mkdir -p "$bin" "$tree"
+	cat > "$bin/make" <<'EOF'
+#!/bin/sh
+echo "make $*" >> "$CALLS"
+for a in "$@"; do
+	case "$a" in
+		Image)
+			mkdir -p "$TREE/arch/arm64/boot"
+			printf 'IMG' > "$TREE/arch/arm64/boot/Image"
+			;;
+		qcom/test.dtb)
+			mkdir -p "$TREE/arch/arm64/boot/dts/qcom"
+			printf 'DTB' > "$TREE/arch/arm64/boot/dts/qcom/test.dtb"
+			;;
+	esac
+done
+exit 0
+EOF
+	chmod +x "$bin/make"
+	cat > "$bin/gzip" <<'EOF'
+#!/bin/sh
+echo "gzip $*" >> "$CALLS"
+for a in "$@"; do last="$a"; done
+printf 'GZ'
+cat "$last"
+EOF
+	chmod +x "$bin/gzip"
+	printf 'CONFIG_MODULES=y\n' > "$tree/config"
+	if ! out=$(
+		PATH="$bin:$PATH"
+		export TREE="$tree" CALLS="$log"
+		cd "$tree"
+		srcdir="$tree"; builddir="$tree"; pkgdir="$tree/stage"; jobs=1
+		kernel_dtb="qcom/test"
+		kernel_config="$tree/config"
+		kernel_compress="gzip"
+		. "$LIB/default.sh"
+		. "$LIB/kernel.sh"
+		default_build
+	) 2>&1; then
+		fail "kernel gzip override failed: $out"
+	fi
+	[ "$(cat "$tree/stage/boot/zImage" 2>/dev/null)" = "GZIMG" ] \
+		&& ok "kernel gzip override: gzip compression used" \
+		|| fail "kernel gzip override: wrong zImage"
+	if grep -q '^gzip -n -9 -c' "$log" 2>/dev/null && ! grep -q '^lz4 ' "$log" 2>/dev/null; then
+		ok "kernel gzip override: lz4 not invoked"
+	else
+		fail "kernel gzip override: compressor selection wrong"
+	fi
+	rm -rf "$t"
+}
+
 test_extract
 test_prepare_no_tarball
 test_autotools_override
 test_die
 test_entrypoints
 test_kernel_two_pass
+test_kernel_compress_gzip
 
 if [ "$fails" -eq 0 ]; then
 	echo "buildlib_test.sh: PASS"

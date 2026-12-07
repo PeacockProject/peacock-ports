@@ -411,8 +411,8 @@ EOF
     echo "Error: daisy DTB source not found"
     exit 1
   fi
-  echo "Compiling PRP kernel Image.gz + daisy DTB only..."
-  make $MAKE_ARGS -j"$JOBS" Image.gz "$DTB_MAKE_TARGET"
+  echo "Compiling PRP kernel Image + daisy DTB only..."
+  make $MAKE_ARGS -j"$JOBS" Image "$DTB_MAKE_TARGET"
 
   # Build + stage the (wifi) modules. They are NOT in the boot kernel — they ship
   # under stage-prp/usr/lib/modules and get modprobe'd from the PRP rootfs after
@@ -426,7 +426,7 @@ EOF
   # PRP-kernel package tree (stage-prp/) — packaged separately as
   # linux-xiaomi-daisy-prp, a build dependency of PRP images only, never
   # shipped in the OS rootfs. It IS the kernel within that package, so it
-  # is just boot/zImage (Image.gz + dtb concatenated).
+  # is just boot/zImage (LZ4-legacy Image + dtb concatenated).
   prp_dtb=""
   for d in \
     arch/arm64/boot/dts/qcom/msm8953-xiaomi-daisy.dtb \
@@ -434,8 +434,21 @@ EOF
     [ -f "$d" ] && prp_dtb="$d" && break
   done
   [ -n "$prp_dtb" ] || { echo "Error: PRP daisy DTB not found after build"; exit 1; }
+  command -v lz4 >/dev/null 2>&1 || {
+    echo "Error: lz4 not found (add lz4 to [build].build_deps)"
+    exit 1
+  }
   mkdir -p stage-prp/boot
-  cat arch/arm64/boot/Image.gz "$prp_dtb" > stage-prp/boot/zImage
+  lz4 -l -9 -c arch/arm64/boot/Image > stage-prp/boot/zImage.lz4
+  [ -s stage-prp/boot/zImage.lz4 ] || { echo "Error: PRP LZ4 kernel is empty"; exit 1; }
+  prp_size=$(wc -c < stage-prp/boot/zImage.lz4)
+  if [ "$prp_size" -gt 20971520 ]; then
+    echo "Error: PRP LZ4 kernel is $prp_size bytes, over MinKernel's 20 MiB kernel cap"
+    exit 1
+  fi
+  cat stage-prp/boot/zImage.lz4 "$prp_dtb" > stage-prp/boot/zImage
+  rm -f stage-prp/boot/zImage.lz4
+  [ -s stage-prp/boot/zImage ] || { echo "Error: staged PRP zImage is empty"; exit 1; }
   cp .config stage-prp/boot/config
 fi
 
