@@ -1,8 +1,14 @@
 [package]
 name = "device-xiaomi-daisy"
-version = "1.0.3"
+version = "1.0.4"
 description = "Xiaomi Mi A2 Lite device package"
 depends = ["linux-xiaomi-daisy", "firmware-xiaomi-daisy", "firmware-qcom-adreno-a530", "minkernel-xiaomi-daisy"]
+
+# daisy boots via MinKernel in boot_a. lk2nd is an orphan from pre-MinKernel
+# images, and its post-install hook would overwrite boot_a when
+# PEACOCK_BOOT_DEV is set, so refuse to co-install it.
+[conflicts]
+lk2nd-msm8953 = "*"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
 [install]
