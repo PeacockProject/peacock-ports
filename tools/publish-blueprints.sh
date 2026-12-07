@@ -6,9 +6,13 @@
 # top-level index.toml (the flavor list the PRP wizard reads). Signing happens HERE, locally — the
 # secret key must never touch the mirror. Only the file + its .sig are uploaded.
 #
-#   ./tools/publish-blueprints.sh arch debian        # publish specific flavors
-#   ./tools/publish-blueprints.sh --all              # every dir under blueprints/
+#   ./tools/publish-blueprints.sh arch debian        # publish specific flavors (+ catalog)
+#   ./tools/publish-blueprints.sh --all              # every flavor dir (+ catalog)
 #   ./tools/publish-blueprints.sh --index-only       # re-sign + push just index.toml
+#
+# Every publish also signs + uploads catalog/desktops.toml, the shared
+# desktop/login package matrix. The verifier runs first: structural errors
+# block the publish, missing per-flavor package mappings only warn.
 #
 # Env overrides:
 #   GENMIRROR_SEC   secret key            (default ~/.local/var/peacock/genmirror-keys/genmirror.sec)
@@ -38,7 +42,7 @@ FLAVORS=()
 for a in "$@"; do
 	case "$a" in
 		--all)        while IFS= read -r d; do FLAVORS+=("$(basename "$d")"); done \
-		                   < <(find "$BP_SRC" -mindepth 1 -maxdepth 1 -type d | sort) ;;
+		                   < <(find "$BP_SRC" -mindepth 1 -maxdepth 1 -type d ! -name catalog | sort) ;;
 		--index-only) INDEX_ONLY=1 ;;
 		-h|--help)    sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
 		-*)           die "unknown flag: $a" ;;
@@ -46,6 +50,13 @@ for a in "$@"; do
 	esac
 done
 [ "$INDEX_ONLY" = 1 ] || [ "${#FLAVORS[@]}" -gt 0 ] || die "nothing to do — pass flavor ids, --all, or --index-only"
+
+# Refuse to publish a channel whose catalog does not parse or whose bindings are
+# structurally broken. A catalog entry with no packages/native for a flavor is
+# only a warning: the OOBE hides that option, and the warning keeps the missing
+# mapping visible until it is implemented.
+python3 "$REPO_ROOT/tools/verify-blueprints.py" \
+	|| die "blueprint verification failed — fix the errors above before publishing"
 
 # Sign $1 into $1.sig (in a temp staging dir so we never write .sig files into the git tree).
 STAGE="$(mktemp -d)"
@@ -71,6 +82,14 @@ for f in "${FLAVORS[@]}"; do
 	done < <(find "$src" -maxdepth 1 -type f \( -name '*.toml' -o -name '*.sh' \) | sort)
 	printf 'signed %-14s %2d file(s)\n' "$f" "$n"
 done
+
+# The shared desktop/login catalog is published beside the flavor directories,
+# so its [catalog] file path ("catalog/desktops.toml") resolves for both the
+# remote OOBE and the builder's --local path.
+if [ "$INDEX_ONLY" = 0 ] && [ -f "$BP_SRC/catalog/desktops.toml" ]; then
+	sign_into_stage "$BP_SRC/catalog/desktops.toml" "catalog/desktops.toml"
+	printf 'signed %-14s catalog/desktops.toml\n' "(catalog)"
+fi
 
 if [ -f "$BP_SRC/index.toml" ]; then
 	sign_into_stage "$BP_SRC/index.toml" "index.toml"

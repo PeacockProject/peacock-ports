@@ -4,21 +4,19 @@
 # own zypper, then enables the DM so it starts after the OOBE completes.
 #
 # Provided by the blueprint runner:
-#   $ANS_desktop $ANS_dm   captured answers
+#   $BP_DESKTOP_* / $BP_DM_*   resolved desktop/login catalog selection
 #   run_in_target <cmd>    chroot "$ROOT" <cmd>   ($ROOT = flavor rootfs / /flavors/<active>)
 #   bp_log / bp_progress / bp_fail   line-protocol helpers
 set -u
 
-[ "$ANS_desktop" = "none" ] && { bp_log "no desktop selected — console only"; exit 0; }
+[ -z "${BP_DESKTOP_ID:-}" ] && { bp_log "no desktop selected — console only"; exit 0; }
 
 # Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
 # accel probe, which the UI uses to hide them. Re-check here so a direct or stale
 # answer cannot install a session that needs a GPU this kernel does not provide.
-accel=${BP_CAP_ACCEL:-${cap_accel:-0}}
-case "$ANS_desktop" in
-	"KDE Plasma"|GNOME|Phosh|"Plasma Mobile"|"GNOME Mobile")
-		[ "$accel" = "1" ] || bp_fail "$ANS_desktop needs hardware acceleration (no DRM render node)"
-		;;
+case " ${BP_DESKTOP_REQUIRES:-} " in
+	*" accel "*) [ "${BP_CAP_ACCEL:-${cap_accel:-0}}" = "1" ] \
+		|| bp_fail "$BP_DESKTOP_LABEL needs hardware acceleration (no DRM render node)" ;;
 esac
 
 # The base's util-linux mount/umount are dynamic binaries but the base ships no working glibc
@@ -58,32 +56,16 @@ if [ -s /etc/resolv.conf ]; then
 	cp /etc/resolv.conf "$ROOT/etc/resolv.conf" 2>/dev/null || true
 fi
 
-# openSUSE ships desktops as *patterns*. These package names were checked against the live
-# ports/aarch64 Tumbleweed OSS repo: patterns-xfce-xfce and patterns-gnome-gnome are built per-arch
-# (aarch64), patterns-kde-kde_plasma is noarch. XFCE additionally gets an X server pulled in
-# explicitly because it has no Wayland session to fall back on.
-case "$ANS_desktop" in
-	XFCE)         de_pkgs="patterns-xfce-xfce xorg-x11-server" ;;
-	"KDE Plasma") de_pkgs="patterns-kde-kde_plasma" ;;
-	GNOME|"GNOME Mobile") de_pkgs="patterns-gnome-gnome" ;;
-	# Phosh comes from the PinePhone OBS repo added below (the OSS repo has
-	# no phosh/phoc). Plasma Mobile is the OSS plasma6-mobile package.
-	# PinePhone's phosh does not require an OSK; squeekboard is in the same repo.
-	Phosh)        de_pkgs="phosh phoc phosh-mobile-settings squeekboard xdg-desktop-portal-phosh" ;;
-	# plasma6-mobile requires neither the keyboard nor the settings app.
-	"Plasma Mobile") de_pkgs="plasma6-mobile plasma6-keyboard plasma-settings" ;;
-	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
-	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
-esac
-
-# Login manager -> package(s) + systemd unit.
-case "${ANS_dm:-none}" in
-	SDDM)    dm_pkg="sddm";                        dm_svc="sddm" ;;
-	LightDM) dm_pkg="lightdm lightdm-gtk-greeter"; dm_svc="lightdm" ;;
-	GDM)     dm_pkg="gdm";                         dm_svc="gdm" ;;
-	none)    dm_pkg="";                            dm_svc="" ;;
-	*)       bp_fail "unknown login manager: $ANS_dm" ;;
-esac
+# Package sets come from the shared catalog. openSUSE ships desktops as *patterns*; the catalog
+# uses the ports/aarch64 Tumbleweed OSS names (patterns-xfce-xfce and patterns-gnome-gnome are
+# per-arch, patterns-kde-kde_plasma is noarch). XFCE additionally gets an X server because it has
+# no Wayland session to fall back on. Phosh comes from the PinePhone OBS repo added below (the OSS
+# repo has no phosh/phoc); Plasma Mobile is the OSS plasma6-mobile package.
+de_pkgs=${BP_DESKTOP_PACKAGES:-}
+de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
+dm_pkg=${BP_DM_PACKAGES:-}
+dm_native=${BP_DM_NATIVE_PACKAGES:-}
+dm_svc=${BP_DM_SERVICE:-}
 
 bp_progress 10
 
@@ -136,7 +118,7 @@ EOF
 	in_flavor rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-peacock-pinephone \
 		|| bp_fail "could not import the PinePhone repo key"
 }
-if [ "$ANS_desktop" = "Phosh" ]; then
+if [ "$BP_DESKTOP_ID" = "phosh" ]; then
 	bp_log "adding the PinePhone OBS repo for Phosh"
 	add_pinephone_repo
 fi
@@ -151,11 +133,17 @@ bp_progress 25
 # master-of-seat (seat0 CanGraphical=no) and LightDM/SDDM waits forever with no greeter.
 in_flavor zypper -n install udev || bp_fail "udev install failed (network?)"
 
-bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages"
+bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this downloads packages"
 # NOTE: no --no-recommends. openSUSE patterns pull most of their content through Recommends, so
 # suppressing them would "install" a desktop that is an empty metapackage.
 # shellcheck disable=SC2086
 in_flavor zypper -n install $de_pkgs || bp_fail "desktop install failed (network?)"
+# Native-repo packages (catalog `native`) come after the distro set; native.sh has already added
+# the signed PeacockOS repo + key.
+if [ -n "$de_native" ]; then
+	# shellcheck disable=SC2086
+	in_flavor zypper -n install $de_native || bp_fail "native package install failed (network?)"
+fi
 bp_progress 70
 
 if [ -n "$dm_svc" ]; then
@@ -171,9 +159,10 @@ if [ -n "$dm_svc" ]; then
 	done
 fi
 
-if [ -n "$dm_pkg" ]; then
+if [ -n "$dm_pkg$dm_native" ]; then
 	# shellcheck disable=SC2086
-	in_flavor zypper -n install $dm_pkg || bp_fail "login manager install failed (network?)"
+	in_flavor zypper -n install $dm_pkg $dm_native \
+		|| bp_fail "login manager install failed (network?)"
 fi
 bp_progress 85
 

@@ -9,19 +9,18 @@
 # with `ln -sf` against the FLAVOR's own path names (not $ROOT-prefixed) via run_in_target, so the
 # link target is correct from inside the guest.
 #
-# Provided by the runner: $ANS_desktop $ANS_dm, run_in_target, bp_log/bp_progress/bp_fail.
+# Provided by the runner: $BP_DESKTOP_* / $BP_DM_* (resolved catalog selection),
+# run_in_target, bp_log/bp_progress/bp_fail.
 set -u
 
-[ "$ANS_desktop" = "none" ] && { bp_log "no desktop selected — console only"; exit 0; }
+[ -z "${BP_DESKTOP_ID:-}" ] && { bp_log "no desktop selected — console only"; exit 0; }
 
 # Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
 # accel probe, which the UI uses to hide them. Re-check here so a direct or stale
 # answer cannot install a session that needs a GPU this kernel does not provide.
-accel=${BP_CAP_ACCEL:-${cap_accel:-0}}
-case "$ANS_desktop" in
-	"KDE Plasma"|GNOME|Phosh|"Plasma Mobile"|"GNOME Mobile")
-		[ "$accel" = "1" ] || bp_fail "$ANS_desktop needs hardware acceleration (no DRM render node)"
-		;;
+case " ${BP_DESKTOP_REQUIRES:-} " in
+	*" accel "*) [ "${BP_CAP_ACCEL:-${cap_accel:-0}}" = "1" ] \
+		|| bp_fail "$BP_DESKTOP_LABEL needs hardware acceleration (no DRM render node)" ;;
 esac
 
 # Everything a graphical session needs regardless of which DE was picked. The Void DE metapackages
@@ -30,29 +29,14 @@ esac
 common_pkgs="xorg-server xorg-input-drivers xorg-video-drivers xorg-fonts mesa-dri \
 dbus elogind polkit"
 
-# kde5 exists but is now a transitional dummy package — use the real Plasma packages.
-case "$ANS_desktop" in
-	XFCE)         de_pkgs="xfce4 xfce4-terminal" ;;
-	"KDE Plasma") de_pkgs="plasma-desktop plasma-workspace konsole dolphin" ;;
-	GNOME|"GNOME Mobile") de_pkgs="gnome" ;;
-	# Phosh and Plasma Mobile come from the PeacockOS native repo. Phosh is
-	# paired with phoc (its compositor), the settings app and phrog (the
-	# greetd greeter built for Phosh); Plasma Mobile pulls its own shell,
-	# keyboard and applets from plasma-mobile's dependencies.
-	Phosh)        de_pkgs="phosh phoc phosh-mobile-settings phrog squeekboard" ;;
-	"Plasma Mobile") de_pkgs="plasma-mobile plasma-nano plasma-keyboard kf6-bluez-qt feedbackd" ;;
-	# Sway is the mobile option that works without a GPU.
-	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
-	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
-esac
-
-case "${ANS_dm:-none}" in
-	SDDM)    dm_pkg="sddm";                          dm_svc="sddm" ;;
-	LightDM) dm_pkg="lightdm lightdm-gtk-greeter";   dm_svc="lightdm" ;;
-	GDM)     dm_pkg="gdm";                           dm_svc="gdm" ;;
-	none)    dm_pkg="";                              dm_svc="" ;;
-	*)       bp_fail "unknown login manager: $ANS_dm" ;;
-esac
+# Package sets come from the shared catalog. kde5 exists but is now a transitional dummy package —
+# the catalog uses the real Plasma packages. Void's Phosh stack, and Plasma Mobile's shell +
+# feedbackd, come from the PeacockOS native repo (`native` in the catalog); the rest is upstream.
+de_pkgs=${BP_DESKTOP_PACKAGES:-}
+de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
+dm_pkg=${BP_DM_PACKAGES:-}
+dm_native=${BP_DM_NATIVE_PACKAGES:-}
+dm_svc=${BP_DM_SERVICE:-}
 
 # xbps's libfetch has no read timeout: if the mirror or Wi-Fi drops mid-package it can wait forever
 # on a partial download. Watch the .part file and reconnect when it stops growing. Completed
@@ -116,10 +100,17 @@ bp_log "updating the Void base — this downloads packages"
 run_xbps xbps-install -Syu || bp_fail "system update failed (network?)"
 bp_progress 40
 
-bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages"
+bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this downloads packages"
 # shellcheck disable=SC2086
 run_xbps xbps-install -Sy $common_pkgs $de_pkgs $dm_pkg \
 	|| bp_fail "package install failed (network?)"
+# Native-repo packages (catalog `native`) come after the distro set; native.sh has already added
+# the signed PeacockOS repo + key.
+if [ -n "$de_native$dm_native" ]; then
+	# shellcheck disable=SC2086
+	run_xbps xbps-install -Sy $de_native $dm_native \
+		|| bp_fail "native package install failed (network?)"
+fi
 bp_progress 75
 
 # dbus is needed by every DE here; udevd (device nodes for input/DRM) is already linked into the
@@ -189,7 +180,7 @@ bp_progress 90
 # The DM is the one service whose absence would leave a graphical install with no way in, so this
 # one IS fatal.
 if [ -n "$dm_svc" ]; then
-	run_in_target test -d "/etc/sv/$dm_svc" || bp_fail "$dm_pkg installed but /etc/sv/$dm_svc is missing"
+	run_in_target test -d "/etc/sv/$dm_svc" || bp_fail "$BP_DM_LABEL installed but /etc/sv/$dm_svc is missing"
 	run_in_target ln -sf "/etc/sv/$dm_svc" "/etc/runit/runsvdir/default/$dm_svc" \
 		|| bp_fail "could not enable $dm_svc (runit)"
 	bp_log "enabled $dm_svc"

@@ -20,6 +20,11 @@ channel    = "edge"
 key_name   = "RPM-GPG-KEY-peacock-native"
 key_sha256 = "d6c1914fd7186138c7fb6b878ab86885e30b81f546341070af3bf7d92a93fe3b"
 
+# Shared desktop/login catalog: one signed file supplies the option labels and the
+# per-flavor packages, so every flavor offers the same choices without repeating them.
+[catalog]
+file = "catalog/desktops.toml"
+
 # Hardware capability probes. `accel` means a DRM render node exists; the
 # gated desktops need a working GPU driver, while XFCE and Sway can fall back
 # to software rendering. A failed or undeclared probe hides the option.
@@ -90,46 +95,49 @@ script      = "locale.sh"
   options = ["en_US.UTF-8","en_GB.UTF-8","de_DE.UTF-8","fr_FR.UTF-8","es_ES.UTF-8","tr_TR.UTF-8","ru_RU.UTF-8","zh_CN.UTF-8","ja_JP.UTF-8"]
   default = "en_US.UTF-8"
 
+# Native package repo: install the signed PeacockOS repo + key before the
+# desktop stage, so packages supplied by the Peacock native repo resolve.
+# This runs for every desktop (including none); it is an apply-only stage
+# with no wizard page.
+[[stage]]
+id          = "native"
+title       = "Adding the PeacockOS package repo"
+description = "Installing the native repo signing key and package source."
+requires    = ["account"]
+hidden      = true
+script      = "native.sh"
+
 [[stage]]
 id          = "desktop"
 title       = "Choose a desktop"
 description = "A desktop environment + login manager (installed from the network)."
-requires    = ["account"]
+requires    = ["account", "native"]
 script      = "desktop.sh"
 
   [[stage.field]]
   key     = "desktop"
   type    = "dropdown"
   label   = "DESKTOP"
-  options = ["none","XFCE","KDE Plasma","GNOME","Phosh","Plasma Mobile","GNOME Mobile","Sway"]
+  catalog = "desktop"
   default = "none"
-  option_requires = { "KDE Plasma" = "accel", GNOME = "accel", Phosh = "accel", "Plasma Mobile" = "accel", "GNOME Mobile" = "accel" }
 
   [[stage.field]]
   key     = "dm"
   type    = "dropdown"
   label   = "LOGIN MANAGER"
-  options = ["none","SDDM","LightDM","GDM"]
+  catalog = "login"
   default = "none"
   when    = "desktop != none"
 
-# Native package repo: install the signed PeacockOS repo + key before the
-# mobile stage, which installs its helpers from that repo. This runs for
-# every desktop (including none), so the repo is available to the flavor.
-[[stage]]
-id          = "native"
-title       = "Adding the PeacockOS package repo"
-description = "Installing the native repo signing key and package source."
-requires    = ["desktop"]
-script      = "native.sh"
 
 # Mobile UX: install the Peacock mobile helpers and configure autologin for
 # the selected mobile session. The native stage above has already added the
-# repo + key; mobile.sh repeats that setup idempotently when run standalone.
+# repo + key. Apply-only: no wizard page.
 [[stage]]
 id          = "mobile"
 title       = "Mobile session"
 description = "Installing the Peacock mobile helpers and enabling autologin."
 requires    = ["desktop", "native"]
 when        = "desktop != none"
+hidden      = true
 script      = "mobile.sh"

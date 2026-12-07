@@ -1,0 +1,251 @@
+# Shared desktop/login catalog — the single source of truth for what the OOBE
+# offers and which packages supply it on each flavor.
+#
+# Published (signed) as blueprints/<channel>/catalog/desktops.toml and fetched
+# by the OOBE/PRP runner alongside configure.toml. A flavor's configure.toml
+# points at this file with:
+#
+#   [catalog]
+#   file = "catalog/desktops.toml"
+#
+# Resolution rules:
+#   packages[flavor]  -> install from the flavor's own distro repo
+#   native[flavor]    -> install from the PeacockOS native repo (native.sh runs
+#                        before the desktop stage, so these are available)
+#   fallback[flavor]  -> optional second package set tried when the primary
+#                        install fails (Fedora environment -> group fallback)
+#   both packages and native -> install both, distro first
+#   neither -> the option is HIDDEN for that flavor; tools/verify-blueprints.py
+#              prints a warning so the missing mapping gets implemented
+#
+# `label` is the user-visible option AND the stored answer value, so existing
+# answers ("XFCE", "KDE Plasma", "SDDM", …) keep working. `id` is the stable
+# lowercase identifier scripts receive as $BP_DESKTOP_ID / $BP_DM_ID.
+#
+# `preview` is an image URL for the selection UI. It may be absolute
+# (https://…) or relative to this catalog's directory (previews/xfce.png).
+# The OOBE does not render it yet; it is carried in the parsed catalog so the
+# preview work can land without another schema change.
+#
+# `requires` names [capabilities] probes from configure.toml. A desktop whose
+# requirement is unavailable is hidden and its answer is rejected.
+
+schema = 1
+id = "desktops"
+
+# ---------------------------------------------------------------------------
+# Desktop environments
+# ---------------------------------------------------------------------------
+
+[[desktop]]
+id      = "xfce"
+label   = "XFCE"
+session = "xfce"
+mobile  = false
+preview = "previews/xfce.png"
+
+  [desktop.packages]
+  arch     = ["xfce4", "xfce4-goodies", "xorg-server"]
+  alpine   = ["xfce4", "xfce4-session", "xfce4-terminal"]
+  debian   = ["xfce4", "xfce4-goodies", "xfce4-terminal", "xserver-xorg"]
+  kali     = ["kali-desktop-xfce", "xserver-xorg"]
+  fedora   = ["@xfce-desktop-environment"]
+  opensuse = ["patterns-xfce-xfce", "xorg-x11-server"]
+  void     = ["xfce4", "xfce4-terminal"]
+
+  [desktop.fallback]
+  fedora   = ["xfce-desktop"]
+
+[[desktop]]
+id      = "kde-plasma"
+label   = "KDE Plasma"
+session = "plasma"
+mobile  = false
+requires = ["accel"]
+preview = "previews/kde-plasma.png"
+
+  [desktop.packages]
+  arch     = ["plasma-meta", "kde-applications-meta"]
+  alpine   = ["plasma-desktop", "plasma-workspace", "konsole", "dolphin"]
+  debian   = ["kde-plasma-desktop", "konsole", "xserver-xorg"]
+  kali     = ["kali-desktop-kde", "xserver-xorg"]
+  fedora   = ["@kde-desktop-environment"]
+  opensuse = ["patterns-kde-kde_plasma"]
+  void     = ["plasma-desktop", "plasma-workspace", "konsole", "dolphin"]
+
+  [desktop.fallback]
+  fedora   = ["kde-desktop"]
+
+[[desktop]]
+id      = "gnome"
+label   = "GNOME"
+session = "gnome"
+mobile  = false
+requires = ["accel"]
+preview = "previews/gnome.png"
+
+  [desktop.packages]
+  arch     = ["gnome-shell", "gnome-session", "gnome-control-center", "gnome-terminal",
+              "nautilus", "gnome-keyring", "gnome-backgrounds", "xdg-desktop-portal-gnome"]
+  alpine   = ["gnome"]
+  debian   = ["gnome-core", "xserver-xorg"]
+  kali     = ["kali-desktop-gnome", "xserver-xorg"]
+  fedora   = ["@gnome-desktop"]
+  opensuse = ["patterns-gnome-gnome"]
+  void     = ["gnome"]
+
+  [desktop.fallback]
+  fedora   = ["gnome-desktop"]
+
+[[desktop]]
+id      = "phosh"
+label   = "Phosh"
+session = "phosh"
+mobile  = true
+requires = ["accel"]
+preview = "previews/phosh.png"
+
+  [desktop.packages]
+  arch     = ["phosh", "squeekboard", "phosh-mobile-settings"]
+  alpine   = ["phosh", "squeekboard", "phosh-mobile-settings"]
+  debian   = ["phosh", "gnome-session-bin", "gnome-session-common",
+              "gnome-settings-daemon", "feedbackd", "squeekboard",
+              "phosh-mobile-settings"]
+  kali     = ["phosh", "gnome-session-bin", "gnome-session-common",
+              "gnome-settings-daemon", "feedbackd", "phosh-osk-stevia",
+              "phosh-mobile-settings"]
+  fedora   = ["phosh", "phosh-mobile-settings"]
+  # openSUSE supplies Phosh from the PinePhone OBS repo, which desktop.sh adds
+  # when BP_DESKTOP_ID=phosh.
+  opensuse = ["phosh", "phoc", "phosh-mobile-settings", "squeekboard",
+              "xdg-desktop-portal-phosh"]
+  # Void's Phosh stack is built and served by the PeacockOS native repo.
+  [desktop.native]
+  void     = ["phosh", "phoc", "phosh-mobile-settings", "phrog", "squeekboard"]
+
+[[desktop]]
+id      = "plasma-mobile"
+label   = "Plasma Mobile"
+session = "plasma-mobile"
+mobile  = true
+requires = ["accel"]
+preview = "previews/plasma-mobile.png"
+
+  [desktop.packages]
+  arch     = ["plasma-mobile", "plasma-settings"]
+  alpine   = ["plasma-mobile"]
+  debian   = ["plasma-mobile", "hfd-service"]
+  kali     = ["plasma-mobile", "hfd-service"]
+  fedora   = ["plasma-mobile", "plasma-keyboard", "plasma-settings"]
+  opensuse = ["plasma6-mobile", "plasma6-keyboard", "plasma-settings"]
+  # The shell and feedbackd come from the PeacockOS native repo; the keyboard,
+  # nano shell and bluez applet come from Void itself.
+  void     = ["plasma-nano", "plasma-keyboard", "kf6-bluez-qt"]
+  [desktop.native]
+  void     = ["plasma-mobile", "feedbackd"]
+
+[[desktop]]
+id      = "gnome-mobile"
+label   = "GNOME Mobile"
+session = "gnome-mobile"
+mobile  = true
+requires = ["accel"]
+preview = "previews/gnome-mobile.png"
+
+  [desktop.packages]
+  arch     = ["gnome-shell", "gnome-session", "gnome-control-center", "gnome-terminal",
+              "nautilus", "gnome-keyring", "gnome-backgrounds", "xdg-desktop-portal-gnome"]
+  alpine   = ["gnome"]
+  debian   = ["gnome-core", "xserver-xorg"]
+  kali     = ["kali-desktop-gnome", "xserver-xorg"]
+  fedora   = ["@gnome-desktop"]
+  opensuse = ["patterns-gnome-gnome"]
+  void     = ["gnome"]
+
+  [desktop.fallback]
+  fedora   = ["gnome-desktop"]
+
+[[desktop]]
+id      = "sway"
+label   = "Sway"
+session = "sway"
+mobile  = true
+preview = "previews/sway.png"
+
+  [desktop.packages]
+  arch     = ["sway", "swayidle", "swaylock", "swaybg", "foot"]
+  alpine   = ["sway", "swayidle", "swaylock", "swaybg", "foot"]
+  debian   = ["sway", "swayidle", "swaylock", "swaybg", "foot", "wvkbd"]
+  kali     = ["sway", "swayidle", "swaylock", "swaybg", "foot"]
+  fedora   = ["sway", "swayidle", "swaylock", "swaybg", "foot"]
+  opensuse = ["sway", "swayidle", "swaylock", "swaybg", "foot"]
+  void     = ["sway", "swayidle", "swaylock", "swaybg", "foot"]
+
+# ---------------------------------------------------------------------------
+# Login managers (DM + its default greeter, kept as one bundle)
+# ---------------------------------------------------------------------------
+
+[[login]]
+id      = "sddm"
+label   = "SDDM"
+preview = "previews/sddm.png"
+
+  [login.packages]
+  arch     = ["sddm"]
+  alpine   = ["sddm", "sddm-openrc"]
+  debian   = ["sddm"]
+  kali     = ["sddm"]
+  fedora   = ["sddm"]
+  opensuse = ["sddm"]
+  void     = ["sddm"]
+
+  [login.service]
+  default  = "sddm"
+
+  [login.binary]
+  default  = "/usr/bin/sddm"
+
+[[login]]
+id      = "lightdm"
+label   = "LightDM"
+preview = "previews/lightdm.png"
+
+  [login.packages]
+  arch     = ["lightdm", "lightdm-gtk-greeter"]
+  alpine   = ["lightdm", "lightdm-gtk-greeter", "lightdm-openrc"]
+  debian   = ["lightdm", "lightdm-gtk-greeter"]
+  kali     = ["lightdm", "lightdm-gtk-greeter"]
+  fedora   = ["lightdm", "lightdm-gtk"]
+  opensuse = ["lightdm", "lightdm-gtk-greeter"]
+  void     = ["lightdm", "lightdm-gtk-greeter"]
+
+  [login.service]
+  default  = "lightdm"
+
+  [login.binary]
+  default  = "/usr/sbin/lightdm"
+
+[[login]]
+id      = "gdm"
+label   = "GDM"
+preview = "previews/gdm.png"
+
+  [login.packages]
+  arch     = ["gdm"]
+  alpine   = ["gdm", "gdm-openrc"]
+  debian   = ["gdm3"]
+  kali     = ["gdm3"]
+  fedora   = ["gdm"]
+  opensuse = ["gdm"]
+  void     = ["gdm"]
+
+  # Debian/Kali call the unit and binary gdm3; everyone else uses gdm.
+  [login.service]
+  default  = "gdm"
+  debian   = "gdm3"
+  kali     = "gdm3"
+
+  [login.binary]
+  default  = "/usr/sbin/gdm"
+  debian   = "/usr/sbin/gdm3"
+  kali     = "/usr/sbin/gdm3"

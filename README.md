@@ -212,22 +212,25 @@ verification. `flavors/<flavor>/aliases.toml` supplies both the build-dep
 
 Each `blueprints/<flavor>/{configure,install}.toml` carries the same `[native]`
 table (`repo_base`, `channel`, `key_name`, `key_sha256`) pointing at that
-flavor's native repo. A dedicated `native` stage (`native.sh`) adds the repo
-and its pinned signing key in both phases: after `prep-base` during PRP
-install, and before `mobile` in OOBE. On Void it also runs before `desktop`,
-because Void's Phosh and Plasma Mobile packages come from that repo; the other
-flavors run it after `desktop`. The `mobile` stage then installs the Peacock
-mobile helpers (`peacock-mobile-de`, `peacock-mobile-autologin`,
-`peacock-mobile-lockscreen`).
+flavor's native repo. A dedicated hidden `native` stage (`native.sh`) adds the
+repo and its pinned signing key in both phases: after `prep-base` during PRP
+install, and after `account` in OOBE. It runs before `desktop` on every flavor,
+so packages supplied by the native repo (Void's Phosh and Plasma Mobile, and
+the Peacock mobile helpers) resolve without a second repo setup. The hidden
+`mobile` stage then installs the Peacock mobile helpers (`peacock-mobile-de`,
+`peacock-mobile-autologin`, `peacock-mobile-lockscreen`) after the desktop.
 
-The desktop dropdown offers the full session set on every flavor (`none`,
-XFCE, KDE Plasma, GNOME, Phosh, Plasma Mobile, GNOME Mobile, Sway), with GDM
-available as a login manager everywhere. The GPU-dependent sessions are hidden
-unless the signed `accel` capability probe finds a DRM render node, and each
-desktop stage re-checks the exported capability before installing. openSUSE
-sources Phosh from the pinned PinePhone OBS repo; Void builds Phosh, Phoc,
-Phosh Mobile Settings, Phrog, Squeekboard, and Plasma Mobile in its native
-repo.
+The desktop and login dropdowns come from the signed shared catalog
+`blueprints/catalog/desktops.toml`, not from per-flavor option lists. It offers
+the full session set on every flavor (`none`, XFCE, KDE Plasma, GNOME, Phosh,
+Plasma Mobile, GNOME Mobile, Sway), with GDM available as a login manager
+everywhere, and carries the per-flavor distro/native package sets plus the
+preview metadata for the future selection UI. The GPU-dependent sessions are
+hidden unless the signed `accel` capability probe finds a DRM render node, and
+each desktop stage re-checks the exported capability before installing.
+openSUSE sources Phosh from the pinned PinePhone OBS repo; Void builds Phosh,
+Phoc, Phosh Mobile Settings, Phrog, Squeekboard, and Plasma Mobile in its
+native repo.
 
 ### Native repo signing
 

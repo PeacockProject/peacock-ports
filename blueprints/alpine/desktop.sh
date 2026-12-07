@@ -3,26 +3,25 @@
 # (run_in_target = chroot $ROOT) with the flavor's own apk, then enables the services with OpenRC
 # so they come up on the boot after the OOBE finishes.
 #
-# Two Alpine-specific traps this handles:
-#   * Alpine splits every OpenRC init script into a separate `<pkg>-openrc` subpackage. Installing
-#     `sddm` alone gives you the binary and NO /etc/init.d/sddm, so `rc-update add sddm` fails and
-#     the device boots to a console with a display manager it can't start.
+# Package names come from the shared desktop/login catalog (catalog = "desktop"/"login" in
+# configure.toml); this script only carries the Alpine-specific glue:
+#   * Alpine splits every OpenRC init script into a separate `<pkg>-openrc` subpackage. The catalog
+#     names those subpackages for the login managers; installing `sddm` alone gives you the binary
+#     and NO /etc/init.d/sddm.
 #   * The minirootfs has no X stack at all, not even fonts or DRI — the DE metapackages don't pull
 #     an X server, so it's listed explicitly.
 #
-# Provided by the runner: $ANS_desktop $ANS_dm, run_in_target, bp_log/bp_progress/bp_fail.
+# Provided by the runner: $BP_DESKTOP_* / $BP_DM_* (resolved catalog selection),
+# run_in_target, bp_log/bp_progress/bp_fail.
 set -u
 
-[ "$ANS_desktop" = "none" ] && { bp_log "no desktop selected — console only"; exit 0; }
+[ -z "${BP_DESKTOP_ID:-}" ] && { bp_log "no desktop selected — console only"; exit 0; }
 
-# Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
-# accel probe, which the UI uses to hide them. Re-check here so a direct or stale
-# answer cannot install a session that needs a GPU this kernel does not provide.
-accel=${BP_CAP_ACCEL:-${cap_accel:-0}}
-case "$ANS_desktop" in
-	"KDE Plasma"|GNOME|Phosh|"Plasma Mobile"|"GNOME Mobile")
-		[ "$accel" = "1" ] || bp_fail "$ANS_desktop needs hardware acceleration (no DRM render node)"
-		;;
+# A catalog entry may require a capability (e.g. accel). The UI hides it when the probe fails;
+# re-check here so a direct or stale answer cannot install a session this kernel cannot run.
+case " ${BP_DESKTOP_REQUIRES:-} " in
+	*" accel "*) [ "${BP_CAP_ACCEL:-${cap_accel:-0}}" = "1" ] \
+		|| bp_fail "$BP_DESKTOP_LABEL needs hardware acceleration (no DRM render node)" ;;
 esac
 
 # Everything a graphical session needs regardless of which DE was picked. elogind is Alpine's
@@ -31,33 +30,24 @@ esac
 common_pkgs="xorg-server xf86-input-libinput xf86-video-fbdev mesa-dri-gallium font-dejavu \
 setxkbmap dbus dbus-openrc elogind elogind-openrc polkit-elogind"
 
-case "$ANS_desktop" in
-	XFCE)         de_pkgs="xfce4 xfce4-session xfce4-terminal" ;;
-	"KDE Plasma") de_pkgs="plasma-desktop plasma-workspace konsole dolphin" ;;
-	GNOME|"GNOME Mobile") de_pkgs="gnome" ;;
-	# phosh hard-depends on phosh-keyboard (provided by squeekboard) but not on
-	# the settings app, so name both rather than relying on the virtual provider.
-	Phosh)        de_pkgs="phosh squeekboard phosh-mobile-settings" ;;
-	"Plasma Mobile") de_pkgs="plasma-mobile" ;;
-	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
-	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
-esac
-
-# The -openrc subpackage is what provides /etc/init.d/<svc>; without it rc-update has nothing to
-# enable.
-case "${ANS_dm:-none}" in
-	SDDM)    dm_pkg="sddm sddm-openrc";                            dm_svc="sddm" ;;
-	LightDM) dm_pkg="lightdm lightdm-gtk-greeter lightdm-openrc";  dm_svc="lightdm" ;;
-	GDM)     dm_pkg="gdm gdm-openrc";                              dm_svc="gdm" ;;
-	none)    dm_pkg="";                                            dm_svc="" ;;
-	*)       bp_fail "unknown login manager: $ANS_dm" ;;
-esac
+de_pkgs=${BP_DESKTOP_PACKAGES:-}
+de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
+dm_pkg=${BP_DM_PACKAGES:-}
+dm_native=${BP_DM_NATIVE_PACKAGES:-}
+dm_svc=${BP_DM_SERVICE:-}
 
 bp_progress 10
-bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages"
+bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this downloads packages"
 # shellcheck disable=SC2086
 run_in_target apk add --no-cache $common_pkgs $de_pkgs $dm_pkg \
 	|| bp_fail "package install failed (network?)"
+# Native-repo packages (catalog `native`) come after the distro set; native.sh has already added
+# the signed PeacockOS repo + key.
+if [ -n "$de_native$dm_native" ]; then
+	# shellcheck disable=SC2086
+	run_in_target apk add --no-cache $de_native $dm_native \
+		|| bp_fail "native package install failed (network?)"
+fi
 bp_progress 75
 
 # Device nodes for input/DRM come from eudev, which must run in the sysinit runlevel before

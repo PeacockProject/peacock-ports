@@ -21,6 +21,11 @@ channel    = "edge"
 key_name   = "peacock-native.plist"
 key_sha256 = "ba15a2d5380a326bcd11c67ed8f07aa64a0cb1597d82e713a8b8f96c3da0f8a5"
 
+# Shared desktop/login catalog: one signed file supplies the option labels and the
+# per-flavor packages, so every flavor offers the same choices without repeating them.
+[catalog]
+file = "catalog/desktops.toml"
+
 # Hardware capability probes. `accel` means a DRM render node exists; the
 # gated desktops need a working GPU driver, while XFCE and Sway can fall back
 # to software rendering. A failed or undeclared probe hides the option.
@@ -94,12 +99,13 @@ script      = "locale.sh"
 # Native package repo: install the signed PeacockOS repo + key before the
 # desktop stage, because Void's Phosh and Plasma Mobile packages are built by
 # Peacock and are not in the upstream repos. This runs for every desktop
-# (including none), so the repo is available to the whole flavor.
+# (including none); it is an apply-only stage with no wizard page.
 [[stage]]
 id          = "native"
 title       = "Adding the PeacockOS package repo"
 description = "Installing the native repo signing key and package source."
 requires    = ["account"]
+hidden      = true
 script      = "native.sh"
 
 [[stage]]
@@ -113,25 +119,25 @@ script      = "desktop.sh"
   key     = "desktop"
   type    = "dropdown"
   label   = "DESKTOP"
-  options = ["none","XFCE","KDE Plasma","GNOME","Phosh","Plasma Mobile","GNOME Mobile","Sway"]
+  catalog = "desktop"
   default = "none"
-  option_requires = { "KDE Plasma" = "accel", GNOME = "accel", Phosh = "accel", "Plasma Mobile" = "accel", "GNOME Mobile" = "accel" }
 
   [[stage.field]]
   key     = "dm"
   type    = "dropdown"
   label   = "LOGIN MANAGER"
-  options = ["none","SDDM","LightDM","GDM"]
+  catalog = "login"
   default = "none"
   when    = "desktop != none"
 
 # Mobile UX: install the Peacock mobile helpers and configure autologin for
 # the selected mobile session. The native stage above has already added the
-# repo + key; mobile.sh repeats that setup idempotently when run standalone.
+# repo + key. Apply-only: no wizard page.
 [[stage]]
 id          = "mobile"
 title       = "Mobile session"
 description = "Installing the Peacock mobile helpers and enabling autologin."
 requires    = ["desktop", "native"]
 when        = "desktop != none"
+hidden      = true
 script      = "mobile.sh"

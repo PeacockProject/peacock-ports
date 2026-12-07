@@ -4,7 +4,7 @@
 # own dnf, then enables the DM so it starts after the OOBE completes.
 #
 # Provided by the blueprint runner:
-#   $ANS_desktop $ANS_dm   captured answers
+#   $BP_DESKTOP_* / $BP_DM_*   resolved desktop/login catalog selection
 #   run_in_target <cmd>    chroot "$ROOT" <cmd>   ($ROOT = flavor rootfs / /flavors/<active>)
 #   bp_log / bp_progress / bp_fail   line-protocol helpers
 set -u
@@ -27,16 +27,14 @@ ensure_flavor_ready() {
 		"$ROOT/etc/systemd/system-preset/50-peacock.preset"
 }
 
-[ "$ANS_desktop" = "none" ] && { ensure_flavor_ready; bp_log "no desktop selected — console only"; exit 0; }
+[ -z "${BP_DESKTOP_ID:-}" ] && { ensure_flavor_ready; bp_log "no desktop selected — console only"; exit 0; }
 
 # Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
 # accel probe, which the UI uses to hide them. Re-check here so a direct or stale
 # answer cannot install a session that needs a GPU this kernel does not provide.
-accel=${BP_CAP_ACCEL:-${cap_accel:-0}}
-case "$ANS_desktop" in
-	"KDE Plasma"|GNOME|Phosh|"Plasma Mobile"|"GNOME Mobile")
-		[ "$accel" = "1" ] || bp_fail "$ANS_desktop needs hardware acceleration (no DRM render node)"
-		;;
+case " ${BP_DESKTOP_REQUIRES:-} " in
+	*" accel "*) [ "${BP_CAP_ACCEL:-${cap_accel:-0}}" = "1" ] \
+		|| bp_fail "$BP_DESKTOP_LABEL needs hardware acceleration (no DRM render node)" ;;
 esac
 
 # The base's util-linux mount/umount are dynamic binaries but the base ships no working glibc
@@ -76,37 +74,23 @@ if [ -s /etc/resolv.conf ]; then
 	cp /etc/resolv.conf "$ROOT/etc/resolv.conf" 2>/dev/null || true
 fi
 
-# comps ids verified against Fedora 43's comps-Everything.aarch64.xml:
-#   xfce-desktop-environment / kde-desktop-environment are <environment> ids;
-#   GNOME has no such environment — "gnome-desktop-environment" exists only as a <category> — so the
-#   installable id there is the plain <group> gnome-desktop.
-# The "@id" spec is what both dnf4 and dnf5 accept from `install`; the fallback is the leaner
-# same-DE <group> via `group install`, in case this image's dnf5 declines an environment spec.
-case "$ANS_desktop" in
-	XFCE)         de_spec="@xfce-desktop-environment"; de_alt="xfce-desktop" ;;
-	"KDE Plasma") de_spec="@kde-desktop-environment";  de_alt="kde-desktop" ;;
-	GNOME|"GNOME Mobile") de_spec="@gnome-desktop";    de_alt="gnome-desktop" ;;
-	# Fedora's phosh gets its OSK from stevia (Provides: phosh-osk) but only
-	# Recommends the settings app. Plasma Mobile leaves the keyboard and settings
-	# app to the user; both exist in Fedora 43.
-	Phosh)        de_spec="phosh phosh-mobile-settings";        de_alt="" ;;
-	"Plasma Mobile") de_spec="plasma-mobile plasma-keyboard plasma-settings"; de_alt="" ;;
-	Sway)         de_spec="sway swayidle swaylock swaybg foot"; de_alt="" ;;
-	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
-esac
-
-# Login manager -> package(s) + systemd unit. Fedora's GTK greeter package is `lightdm-gtk`; there is
-# no `lightdm-gtk-greeter` (that name only exists as lightdm-gtk-greeter-settings).
-case "${ANS_dm:-none}" in
-	SDDM)    dm_pkg="sddm";                dm_svc="sddm" ;;
-	LightDM) dm_pkg="lightdm lightdm-gtk"; dm_svc="lightdm" ;;
-	GDM)     dm_pkg="gdm";                 dm_svc="gdm" ;;
-	none)    dm_pkg="";                    dm_svc="" ;;
-	*)       bp_fail "unknown login manager: $ANS_dm" ;;
-esac
+# Package sets come from the shared catalog. Fedora-specific notes:
+#   * XFCE/KDE/GNOME use comps environment specs (`@xfce-desktop-environment`, …) verified against
+#     Fedora 43's comps-Everything.aarch64.xml; GNOME has no environment id, so its spec is the
+#     plain `@gnome-desktop` group.
+#   * the catalog's `fallback` is the leaner same-DE <group> for `group install`, in case this
+#     image's dnf5 declines an environment spec.
+de_spec=${BP_DESKTOP_PACKAGES:-}
+de_alt=${BP_DESKTOP_FALLBACK:-}
+de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
+# Fedora's GTK greeter package is `lightdm-gtk`; there is no `lightdm-gtk-greeter` (that name only
+# exists as lightdm-gtk-greeter-settings).
+dm_pkg=${BP_DM_PACKAGES:-}
+dm_native=${BP_DM_NATIVE_PACKAGES:-}
+dm_svc=${BP_DM_SERVICE:-}
 
 bp_progress 10
-bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages"
+bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this downloads packages"
 # Weak deps deliberately stay ON here: a Fedora desktop group leans on Recommends for its session
 # plumbing (portals, audio, themes, input) and comes out unusable without them. Phosh/Plasma
 # Mobile/Sway are plain package lists (de_alt empty), so only fall back to a group when there is one.
@@ -114,6 +98,12 @@ bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages
 in_flavor dnf -y install $de_spec \
 	|| { [ -n "$de_alt" ] && in_flavor dnf -y group install "$de_alt"; } \
 	|| bp_fail "desktop install failed (network?)"
+# Native-repo packages (catalog `native`) come after the distro set; native.sh has already added
+# the signed PeacockOS repo + key.
+if [ -n "$de_native" ]; then
+	# shellcheck disable=SC2086
+	in_flavor dnf -y install $de_native || bp_fail "native package install failed (network?)"
+fi
 ensure_flavor_ready
 bp_progress 70
 
@@ -131,9 +121,10 @@ if [ -n "$dm_svc" ]; then
 	done
 fi
 
-if [ -n "$dm_pkg" ]; then
+if [ -n "$dm_pkg$dm_native" ]; then
 	# shellcheck disable=SC2086
-	in_flavor dnf -y install $dm_pkg || bp_fail "login manager install failed (network?)"
+	in_flavor dnf -y install $dm_pkg $dm_native \
+		|| bp_fail "login manager install failed (network?)"
 	ensure_flavor_ready
 fi
 bp_progress 85

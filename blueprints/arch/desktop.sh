@@ -4,52 +4,32 @@
 # own pacman, then enables the DM so it starts after the OOBE completes.
 #
 # Provided by the blueprint runner:
-#   $ANS_desktop $ANS_dm   captured answers
+#   $BP_DESKTOP_* / $BP_DM_*   resolved desktop/login catalog selection
 #   run_in_target <cmd>    chroot "$ROOT" <cmd>   ($ROOT = flavor rootfs / /flavors/<active>)
 #   bp_log / bp_progress / bp_fail   line-protocol helpers
 set -u
 
-[ "$ANS_desktop" = "none" ] && { bp_log "no desktop selected — console only"; exit 0; }
+[ -z "${BP_DESKTOP_ID:-}" ] && { bp_log "no desktop selected — console only"; exit 0; }
 
 # Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
 # accel probe, which the UI uses to hide them. Re-check here so a direct or stale
 # answer cannot install a session that needs a GPU this kernel does not provide.
-accel=${BP_CAP_ACCEL:-${cap_accel:-0}}
-case "$ANS_desktop" in
-	"KDE Plasma"|GNOME|Phosh|"Plasma Mobile"|"GNOME Mobile")
-		[ "$accel" = "1" ] || bp_fail "$ANS_desktop needs hardware acceleration (no DRM render node)"
-		;;
+case " ${BP_DESKTOP_REQUIRES:-} " in
+	*" accel "*) [ "${BP_CAP_ACCEL:-${cap_accel:-0}}" = "1" ] \
+		|| bp_fail "$BP_DESKTOP_LABEL needs hardware acceleration (no DRM render node)" ;;
 esac
 
-# Arch ARM's `gnome`/`gnome-extra` groups still pull long-removed libsoup 2.x
-# packages (gnome-books/boxes/documents), so install the current core set
-# explicitly. gnome-shell/session pull gsd, mutter, pipewire and xwayland.
-gnome_pkgs="gnome-shell gnome-session gnome-control-center gnome-terminal nautilus gnome-keyring gnome-backgrounds xdg-desktop-portal-gnome"
-
-# Desktop environment -> package set. The mobile sessions are native Arch
-# packages (extra); Sway also gets its idle/lock helpers because the Peacock
-# lockscreen port hooks into swayidle/swaylock.
-case "$ANS_desktop" in
-	XFCE)         de_pkgs="xfce4 xfce4-goodies xorg-server" ;;
-	"KDE Plasma") de_pkgs="plasma-meta kde-applications-meta" ;;
-	GNOME|"GNOME Mobile") de_pkgs="$gnome_pkgs" ;;
-	# phosh depends on the phosh-osk-provider virtual (squeekboard provides it);
-	# install the keyboard and settings app explicitly so the session is complete.
-	Phosh)        de_pkgs="phosh squeekboard phosh-mobile-settings" ;;
-	# plasma-settings is only an optdepend of plasma-mobile, not a hard dependency.
-	"Plasma Mobile") de_pkgs="plasma-mobile plasma-settings" ;;
-	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
-	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
-esac
-
-# Login manager -> package + service name (openrc service id; systemd unit is <name>.service).
-case "${ANS_dm:-none}" in
-	SDDM)    dm_pkg="sddm";    dm_svc="sddm" ;;
-	LightDM) dm_pkg="lightdm lightdm-gtk-greeter"; dm_svc="lightdm" ;;
-	GDM)     dm_pkg="gdm";     dm_svc="gdm" ;;
-	none)    dm_pkg="";        dm_svc="" ;;
-	*)       bp_fail "unknown login manager: $ANS_dm" ;;
-esac
+# Package sets come from the shared catalog. Arch ARM's `gnome`/`gnome-extra`
+# groups still pull long-removed libsoup 2.x packages (gnome-books/boxes/
+# documents), so the catalog lists the current core set explicitly; it also
+# names Phosh's keyboard/settings app and Plasma Mobile's settings app, which
+# are only optdepends upstream. Sway gets its idle/lock helpers because the
+# Peacock lockscreen port hooks into swayidle/swaylock.
+de_pkgs=${BP_DESKTOP_PACKAGES:-}
+de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
+dm_pkg=${BP_DM_PACKAGES:-}
+dm_native=${BP_DM_NATIVE_PACKAGES:-}
+dm_svc=${BP_DM_SERVICE:-}
 
 # ---- shell helpers (the base is busybox; a full flavor has util-linux) ----
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -167,9 +147,16 @@ bp_log "upgrading the Arch base (required before a desktop install)"
 run_in_target pacman -Syu --noconfirm || bp_fail "system upgrade failed (network?)"
 
 bp_progress 55
-bp_log "installing $ANS_desktop${ANS_dm:+ ($ANS_dm)} — this downloads packages"
+bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this downloads packages"
 # shellcheck disable=SC2086
 run_in_target pacman -S --noconfirm --needed $de_pkgs $dm_pkg || bp_fail "package install failed (network?)"
+# Native-repo packages (catalog `native`) come after the distro set; native.sh
+# has already added the signed PeacockOS repo + key.
+if [ -n "$de_native$dm_native" ]; then
+	# shellcheck disable=SC2086
+	run_in_target pacman -S --noconfirm --needed $de_native $dm_native \
+		|| bp_fail "native package install failed (network?)"
+fi
 bp_progress 90
 
 # Enable the DM so it starts on the next boot (after OOBE finishes). Detect the flavor's init.

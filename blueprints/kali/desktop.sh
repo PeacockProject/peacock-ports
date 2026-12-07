@@ -4,55 +4,38 @@
 # up at boot.
 #
 # Provided by the blueprint runner:
-#   $ANS_desktop $ANS_dm   captured answers
+#   $BP_DESKTOP_* / $BP_DM_*   resolved desktop/login catalog selection
 #   run_in_target <cmd>    chroot "$ROOT" <cmd>   ($ROOT = flavor rootfs / /flavors/<active>)
 #   bp_log / bp_progress / bp_fail   line-protocol helpers
 set -u
 
-[ "$ANS_desktop" = "none" ] && { bp_log "no desktop selected — console only"; exit 0; }
+[ -z "${BP_DESKTOP_ID:-}" ] && { bp_log "no desktop selected — console only"; exit 0; }
 
 # Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
 # accel probe, which the UI uses to hide them. Re-check here so a direct or stale
 # answer cannot install a session that needs a GPU this kernel does not provide.
-accel=${BP_CAP_ACCEL:-${cap_accel:-0}}
-case "$ANS_desktop" in
-	"KDE Plasma"|GNOME|Phosh|"Plasma Mobile"|"GNOME Mobile")
-		[ "$accel" = "1" ] || bp_fail "$ANS_desktop needs hardware acceleration (no DRM render node)"
-		;;
+case " ${BP_DESKTOP_REQUIRES:-} " in
+	*" accel "*) [ "${BP_CAP_ACCEL:-${cap_accel:-0}}" = "1" ] \
+		|| bp_fail "$BP_DESKTOP_LABEL needs hardware acceleration (no DRM render node)" ;;
 esac
 
-# Kali is Debian-derived, so plain `xfce4` / `kde-plasma-desktop` / `gnome-core` would install fine
-# — but they'd give you a stock Debian desktop wearing Kali's name. The kali-desktop-* metapackages
-# are what carry Kali: they pull kali-desktop-core (kali-themes, kali-menu, kali-defaults-desktop,
-# kali-grant-root) on top of the DE, which is the whole point of running Kali rather than Debian.
-# That is also why we don't add xfce4-terminal/konsole here the way the Debian blueprint does —
-# each kali-desktop-* already names Kali's chosen terminal as a hard dependency (qterminal,
-# konsole, gnome-terminal). xserver-xorg is still explicit: kali-desktop-core only pulls
-# xserver-xorg-legacy, i.e. the X *server* without the input/video driver metapackages.
-# Like Debian, we install with --no-install-recommends, so Phosh's session glue and its
-# on-screen keyboard have to be named explicitly. Kali's newer phosh recommends Stevia
-# (phosh-osk-stevia) rather than squeekboard — squeekboard is not in the Kali archive.
-case "$ANS_desktop" in
-	XFCE)         de_pkgs="kali-desktop-xfce xserver-xorg" ;;
-	"KDE Plasma") de_pkgs="kali-desktop-kde xserver-xorg" ;;
-	GNOME|"GNOME Mobile") de_pkgs="kali-desktop-gnome xserver-xorg" ;;
-	Phosh)        de_pkgs="phosh gnome-session-bin gnome-session-common gnome-settings-daemon \
-		feedbackd phosh-osk-stevia phosh-mobile-settings" ;;
-	"Plasma Mobile") de_pkgs="plasma-mobile hfd-service" ;;
-	Sway)         de_pkgs="sway swayidle swaylock swaybg foot" ;;
-	*)            bp_fail "unknown desktop: $ANS_desktop" ;;
-esac
-
-# Login manager -> package, systemd unit, and the binary path Debian/Kali record in
-# /etc/X11/default-display-manager — the file every DM's postinst consults (through the shared
-# default-x-display-manager debconf question) to decide which DM owns the display.
-case "${ANS_dm:-none}" in
-	SDDM)    dm_pkg="sddm";                        dm_svc="sddm";    dm_bin="/usr/bin/sddm" ;;
-	LightDM) dm_pkg="lightdm lightdm-gtk-greeter"; dm_svc="lightdm"; dm_bin="/usr/sbin/lightdm" ;;
-	GDM)     dm_pkg="gdm3";                        dm_svc="gdm3";    dm_bin="/usr/sbin/gdm3" ;;
-	none)    dm_pkg="";                            dm_svc="";        dm_bin="" ;;
-	*)       bp_fail "unknown login manager: $ANS_dm" ;;
-esac
+# Package sets come from the shared catalog. Kali is Debian-derived, but the catalog uses the
+# kali-desktop-* metapackages: they pull kali-desktop-core (kali-themes, kali-menu,
+# kali-defaults-desktop, kali-grant-root) on top of the DE, which is the whole point of running
+# Kali rather than Debian. xserver-xorg is explicit because kali-desktop-core only pulls
+# xserver-xorg-legacy (the X server without the input/video driver metapackages).
+# Like Debian, we install with --no-install-recommends, so the catalog names Phosh's session glue
+# and its on-screen keyboard explicitly. Kali's newer phosh recommends Stevia (phosh-osk-stevia)
+# rather than squeekboard — squeekboard is not in the Kali archive.
+de_pkgs=${BP_DESKTOP_PACKAGES:-}
+de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
+dm_pkg=${BP_DM_PACKAGES:-}
+dm_native=${BP_DM_NATIVE_PACKAGES:-}
+dm_svc=${BP_DM_SERVICE:-}
+# The binary path is recorded in /etc/X11/default-display-manager — the file every DM's postinst
+# consults (through the shared default-x-display-manager debconf question) to decide which DM owns
+# the display.
+dm_bin=${BP_DM_BINARY:-}
 
 # dpkg maintainer scripts expect /proc. peacock-init binds /dev, /run and the base-owned trees into
 # the flavor before the OOBE, but on a namespace-capable kernel it leaves $ROOT/proc an empty
@@ -94,13 +77,21 @@ if [ -n "$dm_bin" ]; then
 fi
 
 bp_progress 10
-bp_log "installing $ANS_desktop ${ANS_dm:+($ANS_dm)} — this downloads packages"
+bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this downloads packages"
 run_in_target env DEBIAN_FRONTEND=noninteractive apt-get update || bp_fail "apt-get update failed (no network?)"
 bp_progress 25
 # shellcheck disable=SC2086
 run_in_target env DEBIAN_FRONTEND=noninteractive DEBIAN_PRIORITY=critical \
 	apt-get -y --no-install-recommends install $de_pkgs $dm_pkg \
 	|| bp_fail "package install failed (network? disk space?)"
+# Native-repo packages (catalog `native`) come after the distro set; native.sh has already added
+# the signed PeacockOS repo + key.
+if [ -n "$de_native$dm_native" ]; then
+	# shellcheck disable=SC2086
+	run_in_target env DEBIAN_FRONTEND=noninteractive DEBIAN_PRIORITY=critical \
+		apt-get -y --no-install-recommends install $de_native $dm_native \
+		|| bp_fail "native package install failed (network?)"
+fi
 bp_progress 80
 
 # Where a unit file lives differs between usr-merged and older layouts; resolve it rather than

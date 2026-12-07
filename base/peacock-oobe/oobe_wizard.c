@@ -45,7 +45,9 @@ static struct {
 
     bp_blueprint *bp;
     bp_answers *ans;
-    const bp_stage *ord[64];
+    const bp_stage *ord[64];  // visible (wizard-page) stages
+    const bp_stage *all[64];  // full phase order, including hidden apply-only stages
+    int n_all;
 
     // widgets of the current stage page, for capture
     lv_obj_t *bp_w[24];
@@ -76,9 +78,10 @@ static struct {
     lv_timer_t *net_gate_timer;
     int net_kicked_fetch;
 
-    // background configure.toml fetch (NEVER block the LVGL thread on the network)
+    // background configure.toml + catalog fetch (NEVER block the LVGL thread on the network)
     pid_t fetch_pid;
     lv_timer_t *fetch_timer;
+    int fetch_stage;          // 0 = configure.toml, 1 = shared desktop/login catalog
     // fetch retry/backoff: a DHCP or mirror hiccup right after association must not strand the user
     // on "couldn't reach setup" for the whole session.
     int fetch_tries;
@@ -97,6 +100,16 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 static int PAGE_CONFIRM(void) { return FIRST_STAGE_PAGE + W.n_stages; }
 static int PAGE_PROGRESS(void) { return PAGE_CONFIRM() + 1; }
 static int PAGE_DONE(void) { return PAGE_CONFIRM() + 2; }
+
+/* Split the phase order into visible wizard pages and the full apply order. Hidden stages are
+ * implementation details (native repo setup, mobile autologin): the wizard never shows a page for
+ * them, but `--apply` still runs them in order. */
+static void build_stage_order(void) {
+    W.n_all = W.bp ? (int)bp_phase_order(W.bp, BP_PHASE_OOBE, W.all) : 0;
+    W.n_stages = 0;
+    for(int i = 0; i < W.n_all && W.n_stages < 64; i++)
+        if(!W.all[i]->hidden) W.ord[W.n_stages++] = W.all[i];
+}
 
 static void render_page(void);
 static void start_fetch_if_needed(void);
@@ -644,6 +657,12 @@ static int start_real_apply(void) {
         const char *s = (W.ord[i] && W.ord[i]->id) ? bp_stage_status(disk, W.ord[i]->id) : NULL;
         if(s) bp_set_stage_status(W.ans, W.ord[i]->id, s);
     }
+    /* Hidden stages have no page, so they can never be edited: always trust the applier's status. */
+    for(int i = 0; i < W.n_all && i < 64; i++) {
+        if(!W.all[i]->hidden) continue;
+        const char *s = W.all[i]->id ? bp_stage_status(disk, W.all[i]->id) : NULL;
+        if(s) bp_set_stage_status(W.ans, W.all[i]->id, s);
+    }
     W.ans->install_done = disk->install_done;
     W.ans->oobe_done = disk->oobe_done;
     bp_answers_free(disk);
@@ -854,17 +873,27 @@ static void render_page(void) {
     style_btn(W.next, W.next_lbl, W.page == PAGE_CONFIRM());
 }
 
-/* Poll the background configure.toml fetch (started in start_fetch_if_needed). Loads the blueprint
- * + stage count when the child finishes; never blocks. Failed attempts are retried with backoff
- * (5s, 10s, 15s) before the gate offers "Continue anyway". */
+/* Poll the background configure.toml + catalog fetch (started in start_fetch_if_needed). Loads the
+ * blueprint, then fetches the shared desktop/login catalog it binds to; never blocks. Failed
+ * attempts are retried with backoff (5s, 10s, 15s) before the gate offers "Continue anyway". */
+#define OOBE_CONFIGURE_PATH "/tmp/oobe-configure.toml"
+#define OOBE_CATALOG_PATH   "/tmp/oobe-catalog.toml"
+
 static void fetch_spawn(void) {
     if(!(W.cfg.blueprint_base_url && W.cfg.blueprint_pubkey)) return; /* nothing to fetch */
     W.fetch_tries++;
     W.fetch_pid = fork();
     if(W.fetch_pid == 0) {
         char url[700], err[256];
-        snprintf(url, sizeof url, "%s/configure.toml", W.cfg.blueprint_base_url);
-        _exit(bp_fetch_verify(url, W.cfg.blueprint_pubkey, "/tmp/oobe-configure.toml", err, sizeof err) == 0 ? 0 : 1);
+        const char *out = OOBE_CONFIGURE_PATH;
+        if(W.fetch_stage == 0) {
+            snprintf(url, sizeof url, "%s/configure.toml", W.cfg.blueprint_base_url);
+        } else {
+            if(!W.bp || !W.bp->catalog_file) _exit(1);
+            if(bp_catalog_url(W.cfg.blueprint_base_url, W.bp->catalog_file, url, sizeof url) != 0) _exit(1);
+            out = OOBE_CATALOG_PATH;
+        }
+        _exit(bp_fetch_verify(url, W.cfg.blueprint_pubkey, out, err, sizeof err) == 0 ? 0 : 1);
     }
     if(W.fetch_pid < 0) { W.fetch_pid = 0; return; } /* gate retries below */
     if(!W.fetch_timer) W.fetch_timer = lv_timer_create(fetch_poll_cb, 200, NULL);
@@ -889,13 +918,30 @@ static void fetch_poll_cb(lv_timer_t *t) {
     if(W.fetch_pid <= 0) { lv_timer_del(t); W.fetch_timer = NULL; return; }
     int st;
     if(waitpid(W.fetch_pid, &st, WNOHANG) != W.fetch_pid) return; /* still fetching */
-    lv_timer_del(t); W.fetch_timer = NULL; W.fetch_pid = 0;
-    if(WIFEXITED(st) && WEXITSTATUS(st) == 0) {
+    W.fetch_pid = 0;
+    int ok = WIFEXITED(st) && WEXITSTATUS(st) == 0;
+    if(ok && W.fetch_stage == 0) {
         char err[256];
-        W.bp = bp_load("/tmp/oobe-configure.toml", err, sizeof err);
+        W.bp = bp_load(OOBE_CONFIGURE_PATH, err, sizeof err);
+        if(W.bp && W.bp->catalog_file) {
+            W.fetch_stage = 1;
+            fetch_spawn(); /* keep the same poll timer for the catalog */
+            return;
+        }
         if(W.bp) {
-            W.n_stages = (int)bp_phase_order(W.bp, BP_PHASE_OOBE, W.ord);
+            build_stage_order();
             W.bp_ready = 1;
+            lv_timer_del(t); W.fetch_timer = NULL;
+            if(W.page <= PAGE_NETWORK) render_page();
+            return;
+        }
+    } else if(ok && W.fetch_stage == 1) {
+        char err[256];
+        if(W.bp && bp_bind_catalog(W.bp, OOBE_CATALOG_PATH, err, sizeof err) == 0) {
+            if(W.ans) bp_canonicalize_catalog_answers(W.bp, W.ans);
+            build_stage_order();
+            W.bp_ready = 1;
+            lv_timer_del(t); W.fetch_timer = NULL;
             if(W.page <= PAGE_NETWORK) render_page();
             return;
         }
@@ -912,6 +958,7 @@ static void start_fetch_if_needed(void) {
     W.net_kicked_fetch = 1;
     if(!(W.cfg.blueprint_base_url && W.cfg.blueprint_pubkey)) return;
     W.fetch_tries = 0;
+    W.fetch_stage = 0;
     fetch_spawn();
     if(W.fetch_pid == 0) fetch_schedule_retry();
 }
@@ -929,10 +976,20 @@ void prp_oobe_show(const oobe_cfg_t *cfg) {
         char localbuf[640], err[256];
         snprintf(localbuf, sizeof localbuf, "%s/configure.toml", cfg->blueprint_local);
         W.bp = bp_load(localbuf, err, sizeof err);
+        if(W.bp && W.bp->catalog_file) {
+            char cat[700];
+            if(bp_catalog_local_path(cfg->blueprint_local, W.bp->catalog_file,
+                                     cat, sizeof cat) != 0 ||
+               bp_bind_catalog(W.bp, cat, err, sizeof err) != 0) {
+                bp_free(W.bp);
+                W.bp = NULL;
+            }
+        }
     }
     /* Reload persisted answers so a resumed OOBE keeps its stage status. */
     W.ans = bp_answers_load(answers_path());
-    W.n_stages = W.bp ? (int)bp_phase_order(W.bp, BP_PHASE_OOBE, W.ord) : 0;
+    if(W.bp) bp_canonicalize_catalog_answers(W.bp, W.ans);
+    build_stage_order();
     W.bp_ready = (W.bp != NULL); /* local copy is ready now; remote is set by fetch_poll_cb */
 
     const int w = cfg->screen_w, h = cfg->screen_h;

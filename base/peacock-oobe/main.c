@@ -208,9 +208,47 @@ int main(int argc, char **argv) {
 		return 1;
 	}
 
+	/* Shared desktop/login catalog: configure.toml binds its desktop/dm fields to a signed
+	 * catalog published beside the flavor directory. Fetch + bind it before seeding defaults or
+	 * checking answers so the option lists (and their capability gates) are populated. */
+	if (bp->catalog_file) {
+		char cat_path[700];
+		if (local) {
+			if (bp_catalog_local_path(local, bp->catalog_file, cat_path, sizeof cat_path) != 0) {
+				printf("ERROR catalog path too long\n");
+				bp_free(bp);
+				return 1;
+			}
+		} else {
+			char cat_url[800];
+			const char *bn = strrchr(bp->catalog_file, '/');
+			bn = bn ? bn + 1 : bp->catalog_file;
+			snprintf(cat_path, sizeof cat_path, "%s/%s", WORKDIR, bn);
+			if (bp_catalog_url(base, bp->catalog_file, cat_url, sizeof cat_url) != 0) {
+				printf("ERROR catalog URL too long\n");
+				bp_free(bp);
+				return 1;
+			}
+			if (!cached_verified(cat_path, pubkey, err, sizeof err) &&
+			    bp_fetch_verify(cat_url, pubkey, cat_path, err, sizeof err) != 0) {
+				printf("ERROR fetch catalog: %s\n", err);
+				bp_free(bp);
+				return 1;
+			}
+		}
+		if (bp_bind_catalog(bp, cat_path, err, sizeof err) != 0) {
+			printf("ERROR catalog: %s\n", err);
+			bp_free(bp);
+			return 1;
+		}
+	}
+
 	bp_answers *a = bp_answers_load(answers_file ? answers_file : "");
 	for (size_t i = 0; i < n_set; i++) bp_answers_set(a, set_k[i], set_v[i]);
 	seed_defaults(bp, a);
+	/* The builder and `--set` pass lowercase ids ("xfce", "plasma", "sddm"); store the catalog
+	 * label so the capability gate and the desktop/login env export see the UI's value. */
+	bp_canonicalize_catalog_answers(bp, a);
 
 	/* Capability probes run at load time. Export them for the stage scripts and reject a
 	 * captured/--set answer that selects a gated option on hardware that cannot run it. */
@@ -260,7 +298,7 @@ int main(int argc, char **argv) {
 		 * marks a stage pending again if the user actually changes one of its answers.) */
 		const char *st_status = bp_stage_status(a, st->id);
 		if (st_status && !strcmp(st_status, "done")) {
-			printf("STEP %s\n", st->title ? st->title : st->id);
+			if (!st->hidden) printf("STEP %s\n", st->title ? st->title : st->id);
 			printf("LOG already applied; skipping\n");
 			fflush(stdout);
 			continue;
@@ -273,8 +311,12 @@ int main(int argc, char **argv) {
 			rc = 1;
 			break;
 		}
-		printf("STEP %s\n", st->title ? st->title : st->id);
-		if (st->description) printf("LOG %s\n", st->description);
+		/* Hidden stages are implementation details (repo setup, autologin): run them, but keep
+		 * them out of the progress UI's step list. */
+		if (!st->hidden) {
+			printf("STEP %s\n", st->title ? st->title : st->id);
+			if (st->description) printf("LOG %s\n", st->description);
+		}
 		fflush(stdout);
 
 		/* fetch + verify the step's script before running it */
@@ -292,7 +334,7 @@ int main(int argc, char **argv) {
 			}
 		}
 
-		if (bp_run_stage_action(st, a, root, scripts_dir, sec_k, sec_v, n_sec, 1) != 0) {
+		if (bp_run_stage_action(bp, st, a, root, scripts_dir, sec_k, sec_v, n_sec, 1) != 0) {
 			printf("ERROR stage %s failed\n", st->id);
 			bp_set_stage_status(a, st->id, "pending"); /* resumable */
 			if (answers_file) bp_answers_save(a, answers_file);

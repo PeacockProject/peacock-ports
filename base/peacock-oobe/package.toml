@@ -1,7 +1,7 @@
 [package]
 name = "peacock-oobe"
-version = "0.2.11"
-description = "PeacockOS base first-boot OOBE + headless blueprint applier. --apply runs a flavor's signed install/configure blueprint headlessly (fetch+verify TOML + step scripts, verify the base archive digest, run stages), emitting the STEP/PROGRESS/LOG/DONE/ERROR line-protocol; the framebuffer UI mode renders it as a progress bar on first boot and gates the fetch on both connectivity and a valid NTP clock, reading peacock-net's phase state and peacock-ntp's time state. Both modes sync the clock before a remote fetch (prp-ntp in recovery, peacock-ntp in the installed base). Shares the blueprint engine with the PRP installer."
+version = "0.2.12"
+description = "PeacockOS base first-boot OOBE + headless blueprint applier. --apply runs a flavor's signed install/configure blueprint headlessly (fetch+verify TOML + step scripts, verify the base archive digest, run stages), emitting the STEP/PROGRESS/LOG/DONE/ERROR line-protocol; the framebuffer UI mode renders it as a progress bar on first boot and gates the fetch on both connectivity and a valid NTP clock, reading peacock-net's phase state and peacock-ntp's time state. Both modes sync the clock before a remote fetch (prp-ntp in recovery, peacock-ntp in the installed base). Desktop/login options bind to the shared signed catalog, and hidden stages run without a wizard page. Shares the blueprint engine with the PRP installer."
 
 [install]
 layout = "system"
