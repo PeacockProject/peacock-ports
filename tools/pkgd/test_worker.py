@@ -8,6 +8,7 @@ Run from this directory:
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -90,6 +91,32 @@ class BuildCommandTest(unittest.TestCase):
         self.assertIn(str(rootfs), argv)
         self.assertIn("peacock-splash", argv)
         self.assertNotIn("feather-jail", " ".join(argv))
+
+
+class PublishImagesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ports = Path(self.tmp.name)
+        (self.ports / "tools").mkdir()
+        self.script = self.ports / "tools/publish-images.py"
+        self.script.write_text("")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_signing_paths_are_passed_explicitly(self) -> None:
+        with mock.patch.object(worker, "run_cmd") as run_cmd:
+            worker.publish_images(self.ports, mock.Mock())
+        argv = run_cmd.call_args.args[0]
+        self.assertEqual(argv[0], sys.executable)
+        self.assertEqual(argv[1], self.script)
+        self.assertEqual(argv[argv.index("--live") + 1], str(worker.LIVE))
+        self.assertEqual(
+            argv[argv.index("--sign-bin") + 1], str(worker.BIN / "ftr-sign")
+        )
+        self.assertEqual(
+            argv[argv.index("--sign-key") + 1], str(worker.GENMIRROR_SEC)
+        )
 
 
 class BuildDirCleanupTest(unittest.TestCase):

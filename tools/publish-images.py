@@ -38,9 +38,9 @@ KINDS = {
     "prp-": ("prp", "files/usr/share/peacock/recovery"),
     "minkernel-": ("mk", "files/usr/share/peacock/bootloaders"),
 }
-DEFAULT_LIVE = "/home/tiel/sda1/peacock-services/caddy/config/genmirror"
-DEFAULT_SIGN_BIN = "/home/tiel/sda1/peacock-build/bin/ftr-sign"
-DEFAULT_SIGN_KEY = "/home/tiel/sda1/peacock-build/keys/genmirror/genmirror.sec"
+DEFAULT_LIVE = "/home/tiel/peacock-services/caddy/config/genmirror"
+DEFAULT_SIGN_BIN = "/home/tiel/peacock-build/bin/ftr-sign"
+DEFAULT_SIGN_KEY = "/home/tiel/peacock-build/keys/genmirror/genmirror.sec"
 ARCHES = ("aarch64", "armv7h", "x86_64")
 
 

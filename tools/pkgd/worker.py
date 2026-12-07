@@ -43,11 +43,11 @@ import jobqueue
 
 LOG = logging.getLogger("pkg-worker")
 
-ROOT = Path(os.environ.get("PKGD_ROOT", "/home/tiel/sda1/peacock-build")).resolve()
+ROOT = Path(os.environ.get("PKGD_ROOT", "/home/tiel/peacock-build")).resolve()
 PORTS = Path(os.environ.get("PEACOCK_PORTS_DIR", ROOT / "repo/peacock-ports")).resolve()
 LIVE = Path(
     os.environ.get(
-        "PKGD_LIVE", "/home/tiel/sda1/peacock-services/caddy/config/genmirror"
+        "PKGD_LIVE", "/home/tiel/peacock-services/caddy/config/genmirror"
     )
 ).resolve()
 BIN = Path(os.environ.get("PKGD_BIN", ROOT / "bin")).resolve()
@@ -686,7 +686,16 @@ def publish_images(ports_root: Path, log) -> None:
     if not script.is_file():
         raise BuildError(f"image publisher not found: {script}")
     run_cmd(
-        [sys.executable, script, "--live", str(LIVE)],
+        [
+            sys.executable,
+            script,
+            "--live",
+            str(LIVE),
+            "--sign-bin",
+            str(BIN / "ftr-sign"),
+            "--sign-key",
+            str(GENMIRROR_SEC),
+        ],
         log,
         env=base_env(ports_root),
         timeout=3600,

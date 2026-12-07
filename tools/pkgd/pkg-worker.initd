@@ -3,12 +3,12 @@
 name="pkg-worker"
 description="Peacock genmirror package build worker (pkgd queue consumer)"
 
-command="/home/tiel/sda1/peacock-build/bin/pkg-worker"
+command="/home/tiel/peacock-build/bin/pkg-worker"
 command_user="tiel:tiel"
 command_background="yes"
 pidfile="/run/${RC_SVCNAME}.pid"
-output_log="/home/tiel/sda1/peacock-build/state/pkg-worker.log"
-error_log="/home/tiel/sda1/peacock-build/state/pkg-worker.log"
+output_log="/home/tiel/peacock-build/state/pkg-worker.log"
+error_log="/home/tiel/peacock-build/state/pkg-worker.log"
 
 depend() {
 	need localmount
@@ -17,7 +17,7 @@ depend() {
 
 start_pre() {
 	checkpath --directory --owner tiel:tiel --mode 0755 \
-		/home/tiel/sda1/peacock-build/state
+		/home/tiel/peacock-build/state
 	checkpath --directory --owner tiel:tiel --mode 0755 \
-		/home/tiel/sda1/peacock-build/state/logs
+		/home/tiel/peacock-build/state/logs
 }
