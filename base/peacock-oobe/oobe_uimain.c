@@ -100,8 +100,9 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answ
 
     // Pick the ACTUAL touchscreen (scored by ABS/MT/BTN_TOUCH/DIRECT/name), not the first event
     // node — grabbing gpio-keys is why "Get started" couldn't be tapped. Input nodes can appear a
-    // touch after fbdev, so retry briefly. v9's evdev driver owns the fd and calibrates raw ABS
-    // coordinates to this display's (logical) resolution.
+    // touch after fbdev, so retry briefly. v9's evdev driver calibrates raw ABS coordinates to this
+    // display's (logical) resolution, but Android touch drivers report panel pixels even when
+    // EVIOCGABS claims 0..4095 (daisy's Goodix does), so pin the true input range explicitly.
     bool ok = false;
     char ev[64] = {0};
     for(int tries = 0; tries < 30 && !ok; tries++) {
@@ -109,6 +110,7 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answ
             lv_indev_t *indev = lv_evdev_create(LV_INDEV_TYPE_POINTER, ev);
             if(indev) {
                 lv_indev_set_display(indev, disp);
+                lv_evdev_set_calibration(indev, 0, 0, (int)fb.width - 1, (int)fb.height - 1);
                 ok = true;
             }
         }
