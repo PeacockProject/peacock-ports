@@ -4,8 +4,17 @@
 # $pkgdir (OS kernel package); stage-prp/ kept as-is (the harness packages it
 # as the linux-xiaomi-daisy-prp subpackage). prepare() extracts the source.
 # UNVERIFIED — lead device + dual kernel; run a real build before trusting.
+#
+# Carries one local fix: apcs-msm8953-rcg-restore.patch makes the APCS clock
+# driver re-apply the CPU RCG mux/divider on CPU_PM_EXIT. PSCI cluster power
+# collapse parks that RCG on XO, but CCF keeps caching the pre-collapse rate,
+# so after an idle wake the core can run at ~19.2 MHz while cpufreq reports
+# GHz. See Peacock/docs/design/lvgl9-gui-port.md (daisy post-idle freeze).
 
 build() {
+echo "Applying APCS CPU clock restore patch..."
+patch -p1 < apcs-msm8953-rcg-restore.patch
+
 ARCH_DEF="${ARCH:-arm64}"
 MAKE_ARGS="ARCH=$ARCH_DEF"
 if [ -n "${CROSS_COMPILE:-}" ]; then

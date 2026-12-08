@@ -1,6 +1,6 @@
 [package]
 name = "linux-xiaomi-daisy"
-version = "6.16.3.r2"
+version = "6.16.3.r3"
 description = "Mainline kernel for Xiaomi Mi A2 Lite (daisy / msm8953); also builds a PRP-trimmed kernel (zImage-prp) in the same tree"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
@@ -11,7 +11,7 @@ layout = "system"
 type = "raw"
 source = "https://github.com/msm8953-mainline/linux/archive/v6.16.3-r0.tar.gz"
 checksum = "f84c20e6dd6acf205fe1b64632a00d66307cc4676f5dc9b1d5ff7fe7867e2b1e"
-build_deps = ["gcc", "make", "bc", "bison", "flex", "dtc", "kmod", "cpio", "python", "perl", "openssl", "gawk", "diffutils", "lz4"]
+build_deps = ["gcc", "make", "patch", "bc", "bison", "flex", "dtc", "kmod", "cpio", "python", "perl", "openssl", "gawk", "diffutils", "lz4"]
 use_qemu = false
 # Cross toolchain + CROSS_COMPILE are resolved from target_arch + the
 # c-toolchain capability via toolchains.toml — no hardcoded cross packages

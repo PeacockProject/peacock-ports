@@ -1,0 +1,101 @@
+--- a/drivers/clk/qcom/apcs-msm8953.c
++++ b/drivers/clk/qcom/apcs-msm8953.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ #include <linux/clk-provider.h>
+ #include <linux/clk.h>
++#include <linux/cpu_pm.h>
+ #include <linux/interconnect-clk.h>
+ #include <linux/interconnect-provider.h>
+ #include <linux/kernel.h>
+@@ -9,6 +10,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/pm_opp.h>
+ #include <linux/regmap.h>
++#include <linux/smp.h>
+ 
+ #include <dt-bindings/clock/qcom,apcs-msm8953.h>
+ 
+@@ -171,6 +173,45 @@
+ 
+ #define to_apcs_md(_hw) container_of(_hw, struct apcs_md_clk, md.clkr.hw)
+ 
++static struct apcs_md_clk *apcs_cpu_clks[APCS_NUM_CLOCKS];
++
++static int apcs_cpu_pm_notifier(struct notifier_block *nb,
++				unsigned long action, void *data)
++{
++	struct apcs_md_clk *clk;
++	unsigned int cpu;
++	int ret;
++
++	if (action != CPU_PM_EXIT)
++		return NOTIFY_OK;
++
++	cpu = smp_processor_id();
++	clk = apcs_cpu_clks[cpu < 4 ? APCS_CPU0_CLK_SRC : APCS_CPU4_CLK_SRC];
++	if (!clk || !clk->md.div)
++		return NOTIFY_OK;
++
++	/*
++	 * The APCS power domain parks the CPU RCG on the always-on XO clock
++	 * when the cluster collapses, but does not restore the previous mux
++	 * and divider on wake-up.  Cached clock rates keep reporting the old
++	 * (fast) rate, so nothing else rewrites the RCG either.
++	 *
++	 * Restore the cached configuration from the CPU that just woke up:
++	 * its cluster is powered and out of retention, so the write cannot be
++	 * lost the way a write from another cluster can be.
++	 */
++	ret = mux_div_set_src_div(&clk->md, clk->md.src, clk->md.div);
++	if (ret)
++		pr_err_ratelimited("%s: failed to restore RCG: %d\n",
++				   clk_hw_get_name(&clk->md.clkr.hw), ret);
++
++	return NOTIFY_OK;
++}
++
++static struct notifier_block apcs_cpu_pm_nb = {
++	.notifier_call = apcs_cpu_pm_notifier,
++};
++
+ static struct clk_ops apcs_md_ops;
+ 
+ static int apcs_msm8953_determine_rate(struct clk_hw *hw,
+@@ -292,6 +333,9 @@
+ 	if (ret)
+ 		return ret;
+ 
++	if (id == APCS_CPU0_CLK_SRC || id == APCS_CPU4_CLK_SRC)
++		apcs_cpu_clks[id] = apclk;
++
+ 	return devm_clk_notifier_register(dev, hws[id]->clk, &md->clk_nb);
+ }
+ 
+@@ -426,9 +470,18 @@
+ 	if (ret)
+ 		return ret;
+ 
++	ret = cpu_pm_register_notifier(&apcs_cpu_pm_nb);
++	if (ret)
++		return ret;
++
+ 	return apcs_msm8953_icc_init(dev, data->hws[APCS_CCI_CLK]);
+ }
+ 
++static void apcs_msm8953_remove(struct platform_device *pdev)
++{
++	cpu_pm_unregister_notifier(&apcs_cpu_pm_nb);
++}
++
+ static const struct of_device_id apcs_msm8953_match_table[] = {
+ 	{ .compatible = "qcom,apcs-cc-msm8953", },
+ 	{},
+@@ -436,6 +489,7 @@
+ 
+ static struct platform_driver apcscc_msm8953_driver = {
+ 	.probe = apcs_msm8953_probe,
++	.remove = apcs_msm8953_remove,
+ 	.driver = {
+ 		.name = "qcom-apcs-cc-msm8953",
+ 		.of_match_table = apcs_msm8953_match_table,
