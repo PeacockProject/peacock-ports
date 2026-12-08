@@ -4,7 +4,8 @@
 # A flavor is served as a directory of files that the installer fetches and VERIFIES individually:
 # install.toml, configure.toml and every stage *.sh, each with a detached .sig alongside, plus the
 # top-level index.toml (the flavor list the PRP wizard reads). Signing happens HERE, locally — the
-# secret key must never touch the mirror. Only the file + its .sig are uploaded.
+# secret key must never touch the mirror. Only the file + its .sig are uploaded. A selected flavor's
+# directory is pruned to match its blueprint dir, so removed files do not linger on the mirror.
 #
 #   ./tools/publish-blueprints.sh arch debian        # publish specific flavors (+ catalog)
 #   ./tools/publish-blueprints.sh --all              # every flavor dir (+ catalog)
@@ -96,11 +97,25 @@ if [ -f "$BP_SRC/index.toml" ]; then
 	printf 'signed %-14s index.toml\n' "(root)"
 fi
 
-# Upload. rsync in ONE pass over the staging tree so a file and its .sig always land together —
-# publishing a .toml whose .sig is missing/stale makes the installer reject the flavor outright.
+# Upload. Each selected flavor is synced as its own directory with --delete-after, so files that
+# were removed upstream (a renamed stage script, say) also disappear from the mirror, while flavors
+# NOT selected in this run are left untouched. --delete-after keeps the old files if a transfer
+# fails instead of leaving a half-pruned flavor. The file and its .sig still travel in the same
+# rsync pass, so the installer never sees a .toml whose signature is missing or stale.
 printf 'uploading to %s:%s …\n' "$HOST" "$DEST"
 ssh "$HOST" "mkdir -p '$DEST'" || die "cannot reach $HOST"
-rsync -a "$STAGE"/ "$HOST:$DEST/" || die "upload failed"
+for f in "${FLAVORS[@]}"; do
+	rsync -a --delete-after "$STAGE/$f/" "$HOST:$DEST/$f/" || die "upload failed for $f"
+done
+if [ "$INDEX_ONLY" = 0 ] && [ -f "$STAGE/catalog/desktops.toml" ]; then
+	# previews/ is served beside the catalog but is not part of the staging tree; protect it.
+	rsync -a --delete-after --exclude 'previews/' "$STAGE/catalog/" "$HOST:$DEST/catalog/" \
+		|| die "upload failed for catalog"
+fi
+if [ -f "$STAGE/index.toml" ]; then
+	rsync -a "$STAGE/index.toml" "$STAGE/index.toml.sig" "$HOST:$DEST/" \
+		|| die "upload failed for index.toml"
+fi
 
 # Verify what the world actually SEES: re-fetch every published file + sig over HTTP and check the
 # signature with the PUBLIC key, using the device's own verification code (PRP/gui/bp_verify.c) so
