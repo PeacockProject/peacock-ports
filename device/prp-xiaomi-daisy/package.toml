@@ -13,7 +13,7 @@
 
 [package]
 name = "prp-xiaomi-daisy"
-version = "0.0.42"
+version = "0.0.43"
 description = "PRP (Peacock Recovery Project) recovery boot.img for Xiaomi Mi A2 Lite (daisy / MSM8953)"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
@@ -22,11 +22,13 @@ layout = "system"
 
 [build]
 # Pinned to the commit the verified PRP images were built from; a moving
-# branch cannot be checksum-verified. 9b0d283 adds the installer protocol
-# isolation fix on top of 9ced6fc (static-musl TLS stack, clock sync before
-# HTTPS fetches, accelerated-desktop capability gating).
-source = "https://github.com/PeacockProject/PRP/archive/9b0d28364a436708e85f9a98db581cf0f7d87632.tar.gz"
-checksum = "c2f0211128e82b1c93b4abbe3636d85901ad604b961818484650f3f3689ab875"
+# branch cannot be checksum-verified. ddde314 carries the LVGL 9.6.0 GUI
+# port (fork-safe spawn, calibrated touch, blueprint catalogs, coalesced
+# fbdev flush) on top of 9b0d283 (installer protocol isolation, itself on
+# 9ced6fc: static-musl TLS stack, clock sync before HTTPS fetches,
+# accelerated-desktop capability gating).
+source = "https://github.com/PeacockProject/PRP/archive/ddde3143c847a67f3840c51fd56ca2a76da2822f.tar.gz"
+checksum = "f561c1b7a9fc6c4c8ddeb5f9be47daa11abba254c7c08149cdda15516420dd4c"
 # zig: PRP cross-compiles its static musl initramfs binaries with `zig cc`
 # (ZIG_TARGET, e.g. aarch64-linux-musl).
 # NOTE: curl (build-gui/build-dropbear downloads) is intentionally NOT listed:
