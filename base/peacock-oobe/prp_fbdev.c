@@ -10,12 +10,26 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
 static prp_fbdev_t g_fb;
+
+#ifdef PRP_BENCH
+#include <time.h>
+static prp_fbdev_stats_t g_stats;
+
+void prp_fbdev_stats_reset(void) {
+    memset(&g_stats, 0, sizeof(g_stats));
+}
+
+void prp_fbdev_stats_get(prp_fbdev_stats_t *out) {
+    if(out) *out = g_stats;
+}
+#endif
 
 static inline uint32_t scale_chan(uint32_t v, uint32_t in_bits, uint32_t out_bits) {
     if(in_bits == 0 || out_bits == 0) return 0;
@@ -47,6 +61,23 @@ static inline uint32_t pack_pixel(const prp_fbdev_t *fb, uint16_t rgb565) {
     out |= (b & ((1u << fb->blen) - 1u)) << fb->boff;
     if(fb->alen) out |= (a & ((1u << fb->alen) - 1u)) << fb->aoff;
     return out;
+}
+
+// RGB565 -> native framebuffer pixel, precomputed once at init. The old flush
+// ran three integer divisions (scale_chan takes runtime bit counts, so the
+// compiler cannot turn them into shifts) per pixel, per duplicated row; a
+// full-screen 2x flush spent well over 100 ms doing arithmetic. 256 KiB of
+// BSS is cheap next to LVGL's pool; pages are only touched for colors used.
+static uint32_t g_pal32[65536];
+static bool g_pal32_ready;
+
+static void build_palette(const prp_fbdev_t *fb) {
+    g_pal32_ready = false;
+    if(fb->bpp != 24 && fb->bpp != 32) return;
+    for(uint32_t c = 0; c < 65536u; c++) {
+        g_pal32[c] = pack_pixel(fb, (uint16_t)c);
+    }
+    g_pal32_ready = true;
 }
 
 bool prp_fbdev_init(prp_fbdev_t *fb, const char *path) {
@@ -101,6 +132,7 @@ bool prp_fbdev_init(prp_fbdev_t *fb, const char *path) {
 
     // Keep a global for the LVGL flush callback.
     g_fb = *fb;
+    build_palette(&g_fb);
 
     // Debug: write fb format info for on-device troubleshooting.
     FILE *df = fopen("/tmp/prp-gui-fbinfo.txt", "w");
@@ -179,7 +211,22 @@ void prp_fbdev_clear(prp_fbdev_t *fb, uint16_t rgb565) {
 static int g_scale = 1;
 void prp_fbdev_set_scale(int factor) { g_scale = (factor < 1) ? 1 : factor; }
 
-void prp_fbdev_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
+// Scratch line for the upscale path: one logical row converted to native
+// framebuffer pixels, reused for every duplicated physical row.
+static uint8_t *g_line_buf;
+static size_t g_line_cap;
+
+static uint8_t *line_reserve(size_t need) {
+    if(need > g_line_cap) {
+        uint8_t *p = (uint8_t *)realloc(g_line_buf, need);
+        if(!p) return NULL;
+        g_line_buf = p;
+        g_line_cap = need;
+    }
+    return g_line_buf;
+}
+
+static void flush_impl(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
     const prp_fbdev_t *fb = &g_fb;
     /* v9 renders RGB565: reinterpret the draw buffer as native-order 16-bit
      * pixels (lv_color16_t is a bitfield struct with no `.full` in 9.6). */
@@ -200,38 +247,85 @@ void prp_fbdev_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     int32_t y2 = area->y2 > (int32_t)fb->height - 1 ? (int32_t)fb->height - 1 : area->y2;
 
     const int32_t w = (x2 - x1 + 1);
+    if(w <= 0) {
+        lv_display_flush_ready(disp);
+        return;
+    }
+
+    // 24/32bpp framebuffers convert every source pixel through the palette.
+    // (16bpp is assumed to already be RGB565.)
+    if((fb->bpp == 24 || fb->bpp == 32) && !g_pal32_ready) build_palette(fb);
 
     // Upscale path: LVGL rendered at a logical resolution; write each logical
     // pixel as a g_scale×g_scale block. area/color_p are in logical coords.
+    // Convert each logical row once into a scratch line, then duplicate that
+    // line with memcpy — the old code repacked and bounds-checked every
+    // physical pixel.
     if(g_scale > 1) {
         const int s = g_scale;
         const uint32_t bytespp = fb->bpp / 8u;
+        if(bytespp == 0) {
+            lv_display_flush_ready(disp);
+            return;
+        }
+
+        const int32_t fx = x1 * s;
+        const size_t line_px = (size_t)w * (size_t)s;
+        const size_t line_bytes = line_px * bytespp;
+
+        int32_t copy_px = (int32_t)line_px;
+        if(fx >= (int32_t)fb->width) {
+            lv_display_flush_ready(disp);
+            return;
+        }
+        if(fx + copy_px > (int32_t)fb->width) copy_px = (int32_t)fb->width - fx;
+        if(copy_px <= 0) {
+            lv_display_flush_ready(disp);
+            return;
+        }
+        const size_t copy_bytes = (size_t)copy_px * bytespp;
+
+        uint8_t *line = line_reserve(line_bytes);
+        if(!line) {
+            lv_display_flush_ready(disp);
+            return;
+        }
+
         for(int32_t ly = y1; ly <= y2; ly++) {
-            for(int sy = 0; sy < s; sy++) {
-                int32_t fy = ly * s + sy;
-                if(fy >= (int32_t)fb->height) break;
+            if(fb->bpp == 32) {
+                uint32_t *out = (uint32_t *)line;
                 for(int32_t lx = 0; lx < w; lx++) {
-                    const uint16_t c = color_p[lx];
-                    const uint32_t packed = (fb->bpp == 16) ? c : pack_pixel(fb, c);
-                    int32_t fx0 = (x1 + lx) * s;
-                    for(int sx = 0; sx < s; sx++) {
-                        int32_t fx = fx0 + sx;
-                        if(fx >= (int32_t)fb->width) break;
-                        uint8_t *dst = row_ptr(fb, fx, fy);
-                        if(!dst) continue;
-                        if(fb->bpp == 16) {
-                            *(uint16_t *)dst = (uint16_t)packed;
-                        } else if(fb->bpp == 32) {
-                            *(uint32_t *)dst = packed;
-                        } else if(fb->bpp == 24) {
-                            dst[0] = (uint8_t)(packed & 0xFFu);
-                            dst[1] = (uint8_t)((packed >> 8) & 0xFFu);
-                            dst[2] = (uint8_t)((packed >> 16) & 0xFFu);
-                        } else {
-                            (void)bytespp;
-                        }
+                    const uint32_t p = g_pal32[color_p[lx]];
+                    for(int k = 0; k < s; k++) *out++ = p;
+                }
+            } else if(fb->bpp == 24) {
+                uint8_t *out = line;
+                for(int32_t lx = 0; lx < w; lx++) {
+                    const uint32_t p = g_pal32[color_p[lx]];
+                    for(int k = 0; k < s; k++) {
+                        *out++ = (uint8_t)(p & 0xFFu);
+                        *out++ = (uint8_t)((p >> 8) & 0xFFu);
+                        *out++ = (uint8_t)((p >> 16) & 0xFFu);
                     }
                 }
+            } else if(fb->bpp == 16) {
+                uint16_t *out = (uint16_t *)line;
+                for(int32_t lx = 0; lx < w; lx++) {
+                    const uint16_t c = color_p[lx];
+                    for(int k = 0; k < s; k++) *out++ = c;
+                }
+            } else {
+                break;   // unsupported bpp
+            }
+
+            const int32_t fy0 = ly * s;
+            for(int sy = 0; sy < s; sy++) {
+                const int32_t fy = fy0 + sy;
+                if(fy >= (int32_t)fb->height) break;
+                uint8_t *dst = row_ptr(fb, fx, fy);
+                if(!dst) break;
+                if((size_t)(dst - fb->mem) + copy_bytes > fb->mem_len) break;
+                memcpy(dst, line, copy_bytes);
             }
             color_p += w;
         }
@@ -244,7 +338,9 @@ void prp_fbdev_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
         for(int32_t y = y1; y <= y2; y++) {
             uint8_t *dst = row_ptr(fb, x1, y);
             if(!dst) break;
-            memcpy(dst, (const void *)color_p, (size_t)w * 2u);
+            const size_t bytes = (size_t)w * 2u;
+            if((size_t)(dst - fb->mem) + bytes > fb->mem_len) break;
+            memcpy(dst, (const void *)color_p, bytes);
             color_p += w;
         }
         lv_display_flush_ready(disp);
@@ -256,11 +352,11 @@ void prp_fbdev_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
         for(int32_t y = y1; y <= y2; y++) {
             uint8_t *dst = row_ptr(fb, x1, y);
             if(!dst) break;
+            const size_t bytes = (size_t)w * 4u;
+            if((size_t)(dst - fb->mem) + bytes > fb->mem_len) break;
             uint32_t *dst32 = (uint32_t *)dst;
             for(int32_t x = 0; x < w; x++) {
-                // The draw buffer is RGB565: lv_color16_t is a packed 16-bit value.
-                const uint16_t c = color_p[x];
-                dst32[x] = pack_pixel(fb, c);
+                dst32[x] = g_pal32[color_p[x]];
             }
             color_p += w;
         }
@@ -273,9 +369,10 @@ void prp_fbdev_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
         for(int32_t y = y1; y <= y2; y++) {
             uint8_t *dst = row_ptr(fb, x1, y);
             if(!dst) break;
+            const size_t bytes = (size_t)w * 3u;
+            if((size_t)(dst - fb->mem) + bytes > fb->mem_len) break;
             for(int32_t x = 0; x < w; x++) {
-                const uint16_t c = color_p[x];
-                const uint32_t p = pack_pixel(fb, c);
+                const uint32_t p = g_pal32[color_p[x]];
                 // This assumes packed 24bpp in the lower 24 bits.
                 dst[x * 3 + 0] = (uint8_t)(p & 0xFFu);
                 dst[x * 3 + 1] = (uint8_t)((p >> 8) & 0xFFu);
@@ -289,4 +386,30 @@ void prp_fbdev_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 
     // Unsupported format: just mark flush complete.
     lv_display_flush_ready(disp);
+}
+
+void prp_fbdev_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
+#ifdef PRP_BENCH
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    flush_impl(disp, area, px_map);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+
+    int64_t dus = (int64_t)(t1.tv_sec - t0.tv_sec) * 1000000 +
+                  (int64_t)(t1.tv_nsec - t0.tv_nsec) / 1000;
+    uint64_t us = dus > 0 ? (uint64_t)dus : 0;
+    g_stats.calls++;
+    g_stats.us_total += us;
+    if(us > g_stats.us_max) g_stats.us_max = us;
+    if(area) {
+        int32_t w = area->x2 - area->x1 + 1;
+        int32_t h = area->y2 - area->y1 + 1;
+        if(w > 0 && h > 0) {
+            g_stats.pixels += (uint64_t)w * (uint64_t)h *
+                              (uint64_t)g_scale * (uint64_t)g_scale;
+        }
+    }
+#else
+    flush_impl(disp, area, px_map);
+#endif
 }

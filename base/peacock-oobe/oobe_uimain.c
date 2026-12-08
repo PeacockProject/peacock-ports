@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
@@ -25,6 +26,14 @@
 
 static volatile sig_atomic_t g_stop = 0;
 static void on_sig(int s) { (void)s; g_stop = 1; }
+
+// Real monotonic time so a slow render/page build does not drag LVGL's timers
+// behind wall time; the old fixed lv_tick_inc(5) accumulated only 5 ms per pass.
+static uint32_t tick_get_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint32_t)((uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u);
+}
 
 // LVGL 9's evdev driver calibrates the panel's raw ABS range to the display
 // resolution at read time, so no manual DPI division is needed even though we
@@ -62,6 +71,7 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answ
     if(gb && flavor[0]) snprintf(bp_base, sizeof bp_base, "%s/%s", gb, flavor);
 
     lv_init();
+    lv_tick_set_cb(tick_get_ms);
     prp_fbdev_t fb;
     if(!prp_fbdev_init(&fb, fbdev)) { fprintf(stderr, "peacock-oobe: fbdev init failed (%s)\n", fbdev); return 1; }
     prp_fbdev_clear(&fb, 0x0000);
@@ -158,7 +168,6 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answ
     prp_oobe_show(&cfg);
 
     while(!g_stop) {
-        lv_tick_inc(5);
         lv_timer_handler();
         usleep(5000);
     }
