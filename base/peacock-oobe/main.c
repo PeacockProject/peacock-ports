@@ -42,7 +42,8 @@ static void usage(void) {
 	fprintf(stderr,
 	    "usage: peacock-oobe --apply --kind install|oobe --root <path>\n"
 	    "         ( --base <url> --pubkey <file> | --local <dir> )\n"
-	    "         [--answers <file>] [--set key=val]... [--secret key=val]... [--secret-fd <fd>]\n");
+	    "         [--answers <file>] [--set key=val]... [--secret key=val]... [--secret-fd <fd>]\n"
+	    "       peacock-oobe --fetch-verify <url> <pubkey> <out>\n");
 }
 
 /* split "key=val" in place; returns 1 on success */
@@ -118,6 +119,10 @@ int main(int argc, char **argv) {
 	int apply = 0, ui_scale = 0; /* 0 = auto-detect DPI from the panel width */
 	const char *ui_fbdev = NULL;
 	int secret_fd = -1;
+	/* Internal helper: fetch+verify one file in a fresh process. The LVGL wizard
+	 * execs this instead of running crypto/stdio in a fork child. */
+	int fetch_verify = 0;
+	const char *fv_url = NULL, *fv_pubkey = NULL, *fv_out = NULL;
 	char *set_k[64], *set_v[64];
 	size_t n_set = 0;
 	char *sec_k[32], *sec_v[32];
@@ -143,11 +148,28 @@ int main(int argc, char **argv) {
 			ui_scale = atoi(argv[++i]);
 		} else if (!strcmp(argv[i], "--fbdev") && i + 1 < argc) {
 			ui_fbdev = argv[++i];
+		} else if (!strcmp(argv[i], "--fetch-verify")) {
+			if (i + 3 >= argc) { usage(); return 2; }
+			fetch_verify = 1;
+			fv_url = argv[++i];
+			fv_pubkey = argv[++i];
+			fv_out = argv[++i];
 		} else {
 			fprintf(stderr, "peacock-oobe: unknown arg %s\n", argv[i]);
 			usage();
 			return 2;
 		}
+	}
+
+	/* Fetch+verify helper: no LVGL, no threads, no inherited UI state. */
+	if (fetch_verify) {
+		char err[256];
+		if (!fv_url || !fv_pubkey || !fv_out) return 2;
+		if (bp_fetch_verify(fv_url, fv_pubkey, fv_out, err, sizeof err) != 0) {
+			fprintf(stderr, "peacock-oobe: fetch-verify: %s\n", err);
+			return 1;
+		}
+		return 0;
 	}
 
 	/* no --apply: first-boot fbdev UI. peacock-init passes the per-flavor

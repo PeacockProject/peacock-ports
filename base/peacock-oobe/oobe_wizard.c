@@ -25,6 +25,8 @@
 #include "blueprint.h"
 #include "prp_net_ui.h"
 
+extern char **environ;
+
 LV_FONT_DECLARE(pk_serif_30);
 LV_FONT_DECLARE(pk_serif_44);
 LV_FONT_DECLARE(pk_mono_16);
@@ -672,6 +674,22 @@ static int start_real_apply(void) {
     int fds[2], sfds[2];
     if(pipe(fds) != 0) { wlog("FAILED: pipe()"); return 0; }
     if(pipe(sfds) != 0) { close(fds[0]); close(fds[1]); wlog("FAILED: secret pipe()"); return 0; }
+    /* Build argv in the parent. With pthread draw units the fork child may only
+     * call async-signal-safe functions, so it must not allocate or format args. */
+    char *argv[48]; int ac = 0;
+    argv[ac++] = "peacock-oobe"; argv[ac++] = "--apply";
+    argv[ac++] = "--kind"; argv[ac++] = "oobe";
+    argv[ac++] = "--root"; argv[ac++] = (char *)(W.cfg.root ? W.cfg.root : "/");
+    if(W.cfg.blueprint_local) {
+        argv[ac++] = "--local"; argv[ac++] = (char *)W.cfg.blueprint_local;
+    } else {
+        argv[ac++] = "--base"; argv[ac++] = (char *)W.cfg.blueprint_base_url;
+        argv[ac++] = "--pubkey"; argv[ac++] = (char *)W.cfg.blueprint_pubkey;
+    }
+    argv[ac++] = "--answers"; argv[ac++] = (char *)answers_path();
+    argv[ac++] = "--secret-fd"; argv[ac++] = "3";
+    argv[ac] = NULL;
+
     pid_t pid = fork();
     if(pid < 0) {
         close(fds[0]); close(fds[1]); close(sfds[0]); close(sfds[1]);
@@ -683,20 +701,7 @@ static int start_real_apply(void) {
         /* Secrets arrive on fd 3 as key=value lines, never in argv. */
         if(sfds[0] != 3) { if(dup2(sfds[0], 3) < 0) _exit(126); close(sfds[0]); }
         close(sfds[1]);
-        char *argv[48]; int ac = 0;
-        argv[ac++] = "peacock-oobe"; argv[ac++] = "--apply";
-        argv[ac++] = "--kind"; argv[ac++] = "oobe";
-        argv[ac++] = "--root"; argv[ac++] = (char *)(W.cfg.root ? W.cfg.root : "/");
-        if(W.cfg.blueprint_local) {
-            argv[ac++] = "--local"; argv[ac++] = (char *)W.cfg.blueprint_local;
-        } else {
-            argv[ac++] = "--base"; argv[ac++] = (char *)W.cfg.blueprint_base_url;
-            argv[ac++] = "--pubkey"; argv[ac++] = (char *)W.cfg.blueprint_pubkey;
-        }
-        argv[ac++] = "--answers"; argv[ac++] = (char *)answers_path();
-        argv[ac++] = "--secret-fd"; argv[ac++] = "3";
-        argv[ac] = NULL;
-        execvp("peacock-oobe", argv);
+        execve("/proc/self/exe", argv, environ);
         _exit(127);
     }
     close(fds[1]);
@@ -882,18 +887,29 @@ static void render_page(void) {
 static void fetch_spawn(void) {
     if(!(W.cfg.blueprint_base_url && W.cfg.blueprint_pubkey)) return; /* nothing to fetch */
     W.fetch_tries++;
+
+    /* Resolve the URL in the parent. With pthread draw units, the fork child may
+     * only call async-signal-safe functions until exec: no snprintf, malloc,
+     * crypto or stdio. The --fetch-verify helper does the real work in a fresh
+     * process (see main.c). */
+    char url[700];
+    const char *out = OOBE_CONFIGURE_PATH;
+    if(W.fetch_stage == 0) {
+        snprintf(url, sizeof url, "%s/configure.toml", W.cfg.blueprint_base_url);
+    } else {
+        if(!W.bp || !W.bp->catalog_file) return;
+        if(bp_catalog_url(W.cfg.blueprint_base_url, W.bp->catalog_file, url, sizeof url) != 0) return;
+        out = OOBE_CATALOG_PATH;
+    }
+    char *const argv[] = {
+        (char *)"peacock-oobe", (char *)"--fetch-verify",
+        url, (char *)W.cfg.blueprint_pubkey, (char *)out, NULL
+    };
+
     W.fetch_pid = fork();
     if(W.fetch_pid == 0) {
-        char url[700], err[256];
-        const char *out = OOBE_CONFIGURE_PATH;
-        if(W.fetch_stage == 0) {
-            snprintf(url, sizeof url, "%s/configure.toml", W.cfg.blueprint_base_url);
-        } else {
-            if(!W.bp || !W.bp->catalog_file) _exit(1);
-            if(bp_catalog_url(W.cfg.blueprint_base_url, W.bp->catalog_file, url, sizeof url) != 0) _exit(1);
-            out = OOBE_CATALOG_PATH;
-        }
-        _exit(bp_fetch_verify(url, W.cfg.blueprint_pubkey, out, err, sizeof err) == 0 ? 0 : 1);
+        execve("/proc/self/exe", argv, environ);
+        _exit(127);
     }
     if(W.fetch_pid < 0) { W.fetch_pid = 0; return; } /* gate retries below */
     if(!W.fetch_timer) W.fetch_timer = lv_timer_create(fetch_poll_cb, 200, NULL);
