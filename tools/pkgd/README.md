@@ -105,8 +105,8 @@ When the package name starts with `prp-` or `minkernel-`, the worker also runs
 signed `/edge/images/` tree.
 
 The only active device channel is `edge`; the old `peacock` and `stable`
-trees remain read-only legacy. Supported feather build arches are `aarch64`
-and `x86_64`.
+trees were removed from genmirror on 2026-12-08. Supported feather build
+arches are `aarch64` and `x86_64`.
 
 ### Trigger a native rebuild
 
