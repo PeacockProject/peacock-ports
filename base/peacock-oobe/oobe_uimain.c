@@ -16,7 +16,7 @@
 
 #define LV_CONF_INCLUDE_SIMPLE 1
 #include "lvgl/lvgl.h"
-#include "lv_drivers/indev/evdev.h"
+#include "lvgl/drivers/indev/lv_evdev.h"
 
 #include "prp_fbdev.h"
 #include "prp_theme.h"
@@ -26,28 +26,9 @@
 static volatile sig_atomic_t g_stop = 0;
 static void on_sig(int s) { (void)s; g_stop = 1; }
 
-// Touch coords are panel-pixel; when we render at a logical (downscaled) resolution, map them back.
-static int g_touch_div = 1;
-extern int evdev_root_x;
-extern int evdev_root_y;
-static void evdev_read_scaled(lv_indev_drv_t *drv, lv_indev_data_t *data) {
-    evdev_read(drv, data);
-    int raw_x = evdev_root_x, raw_y = evdev_root_y;
-    if(g_touch_div > 1) {
-        data->point.x = (lv_coord_t)(evdev_root_x / g_touch_div);
-        data->point.y = (lv_coord_t)(evdev_root_y / g_touch_div);
-    }
-    // DEBUG: log on ANY change (state or raw coords) — shows whether event2 emits touch events at
-    // all in the base (vs PRP). If nothing logs while tapping, the device isn't producing events.
-    static int dbg_n = 0, pstate = -1, px = -999999, py = -999999;
-    if(dbg_n < 40 && ((int)data->state != pstate || raw_x != px || raw_y != py)) {
-        FILE *f = fopen("/var/log/peacock/oobe-touch-debug.log", "a");
-        if(f) { fprintf(f, "ev%d state=%d raw=(%d,%d) point=(%d,%d) div=%d\n",
-                        dbg_n, (int)data->state, raw_x, raw_y, (int)data->point.x, (int)data->point.y, g_touch_div);
-                fflush(f); fsync(fileno(f)); fclose(f); }
-        pstate = (int)data->state; px = raw_x; py = raw_y; dbg_n++;
-    }
-}
+// LVGL 9's evdev driver calibrates the panel's raw ABS range to the display
+// resolution at read time, so no manual DPI division is needed even though we
+// render at a logical (downscaled) resolution.
 
 // Read one trimmed line from a file into a static buffer; NULL if absent/empty.
 static char *read_trim(const char *path) {
@@ -95,48 +76,45 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answ
         sw = (int)fb.width / factor;
         sh = (int)fb.height / factor;
         prp_fbdev_set_scale(factor);
-        g_touch_div = factor;
         fprintf(stderr, "peacock-oobe: DPI %dx -> logical %dx%d (panel %ux%u)\n",
                 factor, sw, sh, fb.width, fb.height);
     }
 
-    static lv_disp_draw_buf_t draw_buf;
+    // v9 lv_color_t is 24-bit, but the render format is RGB565: size the draw
+    // buffers with lv_color16_t and pass the size in BYTES.
     const uint32_t buf_lines = 64;
     size_t buf_px = (size_t)sw * (size_t)buf_lines;
-    lv_color_t *b1 = malloc(buf_px * sizeof(lv_color_t));
-    lv_color_t *b2 = malloc(buf_px * sizeof(lv_color_t));
+    lv_color16_t *b1 = (lv_color16_t *)malloc(buf_px * sizeof(lv_color16_t));
+    lv_color16_t *b2 = (lv_color16_t *)malloc(buf_px * sizeof(lv_color16_t));
     if(!b1 || !b2) { fprintf(stderr, "peacock-oobe: OOM\n"); return 1; }
-    lv_disp_draw_buf_init(&draw_buf, b1, b2, (uint32_t)buf_px);
 
-    lv_disp_drv_t disp_drv;
-    lv_disp_drv_init(&disp_drv);
-    disp_drv.draw_buf = &draw_buf;
-    disp_drv.flush_cb = prp_fbdev_flush;
-    disp_drv.hor_res = (lv_coord_t)sw;
-    disp_drv.ver_res = (lv_coord_t)sh;
-    lv_disp_t *disp = lv_disp_drv_register(&disp_drv);
-    lv_disp_set_bg_color(disp, lv_color_hex(PK_BG));
-    lv_disp_set_bg_opa(disp, LV_OPA_COVER);
+    lv_display_t *disp = lv_display_create(sw, sh);
+    if(!disp) { fprintf(stderr, "peacock-oobe: display create failed\n"); return 1; }
+    lv_display_set_flush_cb(disp, prp_fbdev_flush);
+    lv_display_set_buffers(disp, b1, b2,
+                           (uint32_t)(buf_px * sizeof(lv_color16_t)),
+                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_obj_t *scr = lv_display_get_screen_active(disp);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(PK_BG), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 
     // Pick the ACTUAL touchscreen (scored by ABS/MT/BTN_TOUCH/DIRECT/name), not the first event
     // node — grabbing gpio-keys is why "Get started" couldn't be tapped. Input nodes can appear a
-    // touch after fbdev, so retry briefly.
-    evdev_init();
+    // touch after fbdev, so retry briefly. v9's evdev driver owns the fd and calibrates raw ABS
+    // coordinates to this display's (logical) resolution.
     bool ok = false;
     char ev[64] = {0};
     for(int tries = 0; tries < 30 && !ok; tries++) {
-        if(pick_touch_event(ev, sizeof ev)) ok = evdev_set_file(ev);
+        if(pick_touch_event(ev, sizeof ev)) {
+            lv_indev_t *indev = lv_evdev_create(LV_INDEV_TYPE_POINTER, ev);
+            if(indev) {
+                lv_indev_set_display(indev, disp);
+                ok = true;
+            }
+        }
         if(!ok) usleep(200000);
     }
     if(ok) {
-        // MUST be static: LVGL v8's lv_indev_drv_register stores a POINTER to this driver, not a
-        // copy. A block/stack local would dangle the moment we leave this scope, and LVGL would
-        // never call read_cb — which is exactly why touch was dead while rendering worked.
-        static lv_indev_drv_t indev;
-        lv_indev_drv_init(&indev);
-        indev.type = LV_INDEV_TYPE_POINTER;
-        indev.read_cb = evdev_read_scaled;
-        lv_indev_drv_register(&indev);
         fprintf(stderr, "peacock-oobe: touch input %s\n", ev);
     } else {
         fprintf(stderr, "peacock-oobe: no touch input\n");
@@ -145,8 +123,8 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answ
     // DEBUG: snapshot the input topology + the pick so we can diagnose touch after a boot.
     FILE *d = fopen("/var/log/peacock/oobe-touch-debug.log", "w");
     if(d) {
-        fprintf(d, "panel %ux%u factor %d logical %dx%d touch_div %d\npicked: %s\n",
-                fb.width, fb.height, factor, sw, sh, g_touch_div, ok ? ev : "NONE");
+        fprintf(d, "panel %ux%u factor %d logical %dx%d\npicked: %s\n",
+                fb.width, fb.height, factor, sw, sh, ok ? ev : "NONE");
         for(int i = 0; i < 16; i++) {
             char p[64]; snprintf(p, sizeof p, "/dev/input/event%d", i);
             int fd = open(p, O_RDONLY | O_NONBLOCK);
