@@ -117,7 +117,7 @@ printf '[[repos]]\\nname = "%s"\\nurl = "%s/%s/%s"\\npubkey = "%s"\\n' \\
 # Shared ports are the published, signature-verified aarch64 artifacts.
 "$FTR" install --root "$STAGE" --arch "$ARCH" \\
   busybox dropbear util-linux-prp e2fsprogs-prp wpa_supplicant peacock-splash \\
-  feather peacock-mkinitfs peacock-init-wrapper mkbootimg
+  ca-certificates openssl-prp curl-prp feather peacock-mkinitfs peacock-init-wrapper mkbootimg
 # prp-gui/prp-runtime/prp-base are built here, not published.
 "$FTR" install --root "$STAGE" --allow-unsigned \\
   "$REPO/prp-gui-0.1.0-$ARCH.feather" \\
