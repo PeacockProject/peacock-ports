@@ -1,0 +1,4 @@
+# Host-simulator artifacts (never part of the package build; the harness
+# copies only the flat top-level sources).
+.cache/
+build/

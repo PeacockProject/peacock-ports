@@ -1,0 +1,267 @@
+# Hardware capability map for the Xiaomi Mi A2 Lite (daisy / MSM8953).
+#
+# This file drives the Peacock hardware-validation image. It is deliberately
+# independent of device.toml: device.toml describes what the OS supports, this
+# describes what the hardware is and how each part can be exercised.
+#
+# Canonical copy: peacock-ports/device/xiaomi-daisy/capabilities.toml
+# Packaged copy:  peacock-ports/device/validation-xiaomi-daisy/capabilities.toml
+# Keep the two identical.
+
+schema = 1
+
+[device]
+name = "Xiaomi Mi A2 Lite"
+codename = "daisy"
+soc = "Qualcomm Snapdragon 625 (MSM8953)"
+arch = "aarch64"
+kernel = "linux-xiaomi-daisy"
+variant = "hardware-validation"
+notes = "Mi A2 Lite global / 4+64 GB. Validation image boots the regular device kernel, not the PRP-trimmed kernel."
+
+[[capability]]
+id = "display.panel"
+label = "DISPLAY"
+kind = "display"
+status = "present"
+summary = "5.84\" IPS // 1080x2280"
+detail = "ILI7807 FHD+ panel behind MSM DRM / DSI. The validator renders at 540x1140 and upscales 2x."
+test = "display"
+test_label = "PANEL TEST"
+info = [
+  "Driver: msm-drm",
+  "Panel: mdss_ili7807_fhdplus",
+  "Mode: 1080x2280 @ 60 Hz",
+  "Logical: 540x1140 // 2x upscale",
+]
+
+[[capability]]
+id = "input.touch"
+label = "TOUCHSCREEN"
+kind = "touch"
+status = "present"
+summary = "Goodix GT917D // 10-point"
+detail = "GT917D capacitive controller on I2C, exposed as an evdev multitouch node."
+test = "touch"
+test_label = "TOUCH TRACE"
+info = [
+  "Controller: Goodix GT917D",
+  "Input: /dev/input/event*",
+  "Protocol: ABS_MT multitouch",
+  "Calibration: panel pixels",
+]
+
+[[capability]]
+id = "camera.rear.1"
+label = "REAR CAM 1"
+kind = "camera"
+status = "present"
+summary = "12 MP // main"
+detail = "Primary rear sensor. V4L2 media pipeline; still capture is the validated path."
+test = "camera"
+test_label = "V4L2 PROBE"
+info = [
+  "Role: wide / main",
+  "Resolution: 12 MP",
+  "Bus: MIPI CSI",
+]
+
+[[capability]]
+id = "camera.rear.2"
+label = "REAR CAM 2"
+kind = "camera"
+status = "present"
+summary = "5 MP // depth"
+detail = "Secondary rear sensor used for depth / portrait capture."
+test = "camera"
+test_label = "V4L2 PROBE"
+info = [
+  "Role: depth",
+  "Resolution: 5 MP",
+  "Bus: MIPI CSI",
+]
+
+[[capability]]
+id = "camera.front.1"
+label = "FRONT CAM"
+kind = "camera"
+status = "present"
+summary = "5 MP // selfie"
+detail = "Front-facing camera. Capture support depends on the loaded sensor driver."
+test = "camera"
+test_label = "V4L2 PROBE"
+info = [
+  "Role: front",
+  "Resolution: 5 MP",
+  "Bus: MIPI CSI",
+]
+
+[[capability]]
+id = "usb.otg"
+label = "USB OTG"
+kind = "usb"
+status = "present"
+summary = "micro-USB 2.0 // OTG"
+detail = "Qualcomm HSUSB controller. Host/device role switching through the UDC."
+test = "usb"
+test_label = "USB PROBE"
+info = [
+  "Connector: micro-USB",
+  "Speed: USB 2.0 high-speed",
+  "Controller: 7000000.usb",
+  "Modes: device + OTG host",
+]
+
+[[capability]]
+id = "gpu.adreno"
+label = "3D ACCEL"
+kind = "gpu"
+status = "partial"
+summary = "Adreno 506 // freedreno"
+detail = "A506 GPU driven by MSM DRM / freedreno. Compute and shader coverage vary by kernel."
+test = "gpu"
+test_label = "DRM PROBE"
+info = [
+  "GPU: Adreno 506",
+  "Driver: msm / freedreno",
+  "Nodes: /dev/dri/card0, renderD128",
+]
+
+[[capability]]
+id = "video.venus"
+label = "VIDEO DECODE"
+kind = "video"
+status = "partial"
+summary = "Venus // H.264 / HEVC"
+detail = "Qualcomm Venus hardware decoder exposed through V4L2 memory-to-memory nodes."
+test = "video"
+test_label = "V4L2 PROBE"
+info = [
+  "Block: Venus",
+  "Codecs: H.264, HEVC, VP9 (kernel-dependent)",
+  "API: V4L2 M2M",
+]
+
+[[capability]]
+id = "modem.baseband"
+label = "MODEM"
+kind = "modem"
+status = "partial"
+summary = "MSM8953 // LTE Cat.4"
+detail = "Integrated X9 LTE baseband. Firmware and QMI bring-up are device-port dependent."
+test = "modem"
+test_label = "WWAN PROBE"
+test_cmd = "echo '-- wwan devices --'; ls -l /dev/wwan* /dev/cdc-wdm* 2>/dev/null || echo 'none'; echo '-- net --'; ip link show 2>/dev/null | grep -E 'wwan|rmnet' || echo 'no wwan netdev'; echo RESULT:INFO"
+info = [
+  "Baseband: MSM8953 integrated",
+  "Access: QMI / rmnet",
+  "SIM: nano-SIM",
+]
+
+[[capability]]
+id = "net.wifi"
+label = "WIFI"
+kind = "wifi"
+status = "present"
+summary = "WCN3680B // 802.11ac"
+detail = "wcn36xx over WCNSS. The validation image does not load firmware at boot; probe sees the kernel side."
+test = "wifi"
+test_label = "WLAN PROBE"
+test_cmd = "echo '-- modules --'; lsmod 2>/dev/null | grep -E 'wcn36xx|wcnss|mac80211|cfg80211' || echo 'not loaded'; echo '-- ifaces --'; ip link show 2>/dev/null | grep -E 'wlan|wlp' || echo 'no wlan netdev'; echo RESULT:INFO"
+info = [
+  "Chip: WCN3680B",
+  "Driver: wcn36xx",
+  "Bands: 2.4 + 5 GHz",
+  "Firmware: stock modem partition",
+]
+
+[[capability]]
+id = "net.cellular"
+label = "CELLULAR"
+kind = "cellular"
+status = "partial"
+summary = "LTE // data validated"
+detail = "Cellular data works on supported ports; VoLTE is not validated by this image."
+test = "cellular"
+test_label = "WWAN PROBE"
+info = [
+  "RAT: GSM / WCDMA / LTE",
+  "Data: rmnet",
+  "Voice: port-dependent",
+]
+
+[[capability]]
+id = "net.bluetooth"
+label = "BLUETOOTH"
+kind = "bluetooth"
+status = "present"
+summary = "BT 4.2 // WCNSS"
+detail = "Bluetooth shares the WCNSS subsystem with Wi-Fi. Probe checks the kernel hci/rfkill side."
+test = "bluetooth"
+test_label = "BT PROBE"
+info = [
+  "Version: Bluetooth 4.2",
+  "Transport: UART / WCNSS",
+  "Nodes: /sys/class/bluetooth, rfkill",
+]
+
+[[capability]]
+id = "audio.codec"
+label = "AUDIO"
+kind = "audio"
+status = "present"
+summary = "WCD9335 // speaker + mic"
+detail = "Qualcomm WCD9335 codec with headphone, earpiece, speaker and DMIC paths."
+test = "audio"
+test_label = "ALSA PROBE"
+info = [
+  "Codec: WCD9335",
+  "Outputs: speaker, earpiece, headphones",
+  "Inputs: headset mic, DMIC",
+]
+
+[[capability]]
+id = "sensors.motion"
+label = "SENSORS"
+kind = "sensors"
+status = "partial"
+summary = "Accel + light + proximity"
+detail = "IIO / input sensors. Gyro coverage is flaky on some daisy revisions."
+test = "sensors"
+test_label = "IIO PROBE"
+info = [
+  "Accelerometer: present",
+  "Ambient light: present",
+  "Proximity: present",
+  "Gyro: revision-dependent",
+]
+
+[[capability]]
+id = "gnss.gps"
+label = "GPS"
+kind = "gps"
+status = "present"
+summary = "GNSS // MSM8953"
+detail = "Qualcomm GNSS subsystem. Probe checks the gnss class and character devices."
+test = "gps"
+test_label = "GNSS PROBE"
+info = [
+  "Constellations: GPS + GLONASS",
+  "Interface: /dev/gnss*",
+  "Antenna: internal",
+]
+
+[[capability]]
+id = "power.battery"
+label = "BATTERY"
+kind = "battery"
+status = "present"
+summary = "4000 mAh // Li-ion"
+detail = "PMI8950 charger / fuel gauge. Probe reads capacity, status and health from power_supply."
+test = "battery"
+test_label = "POWER PROBE"
+info = [
+  "Capacity: 4000 mAh",
+  "Charging: 10 W micro-USB",
+  "Gauge: PMI8950",
+]

@@ -1,0 +1,51 @@
+# Peacock hardware-validation boot.img for Xiaomi Mi A2 Lite (daisy / MSM8953).
+#
+# This is NOT PRP: it reuses only the pinned PRP initramfs/assembly framework
+# as its build source, boots the regular device kernel (linux-xiaomi-daisy,
+# not the PRP-trimmed subpackage), and installs the standalone validation UI
+# as /usr/bin/prp-gui so the existing recovery session launcher starts it.
+#
+# The device capability map lives in peacock-ports/device/xiaomi-daisy/
+# capabilities.toml and is installed at /etc/prp/capabilities.toml. The UI
+# reads it at boot; every card, probe and test is derived from that file.
+#
+# Final artifact installed at:
+#   /usr/share/peacock/recovery/validation-xiaomi-daisy.img  (boot.img)
+
+[package]
+name = "validation-xiaomi-daisy"
+version = "0.1.0"
+description = "Peacock hardware-validation boot.img for Xiaomi Mi A2 Lite (daisy / MSM8953)"
+
+[install]
+layout = "system"
+
+[build]
+# Pinned PRP tree: used ONLY for its initramfs/rootfs assembly and session
+# launcher. No PRP GUI sources are built; the validation binary replaces the
+# GUI payload. ddde314 is the verified PRP commit (LVGL 9.6.0 capable).
+source = "https://github.com/PeacockProject/PRP/archive/ddde3143c847a67f3840c51fd56ca2a76da2822f.tar.gz"
+checksum = "f561c1b7a9fc6c4c8ddeb5f9be47daa11abba254c7c08149cdda15516420dd4c"
+build_deps = [
+  "gcc",
+  "make",
+  "mkbootimg",
+  "python",
+  "cpio",
+  "gzip",
+  "coreutils",
+  "sed",
+  "file",
+  "zig",
+  "e2fsprogs",
+  "tar",
+  "findutils",
+  "gawk",
+]
+# The regular device kernel + modules (NOT linux-xiaomi-daisy-prp), static
+# busybox, splash assets, and dropbear for the recovery runtime.
+build_dep_packages = ["linux-xiaomi-daisy", "busybox", "peacock-splash", "dropbear"]
+type = "raw"
+use_qemu = false
+target_arch = "aarch64"
+capabilities = ["c-toolchain"]
