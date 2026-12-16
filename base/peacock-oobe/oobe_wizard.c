@@ -5,6 +5,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -183,20 +184,23 @@ static lv_obj_t *mk_label(lv_obj_t *p, const char *txt, const lv_font_t *f, uint
     lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
     return l;
 }
-static lv_obj_t *mk_kicker(lv_obj_t *p, const char *txt) {
-    lv_obj_t *l = mk_label(p, txt, W.f_small, PK_TEAL);
-    lv_obj_set_style_text_letter_space(l, 2, 0);
-    return l;
+static lv_obj_t *mk_field_label(lv_obj_t *p, const char *txt) {
+    return mk_label(p, txt, W.f_small, PK_DIM);
 }
 
 /* ---- keyboard wiring ---- */
+static void kb_show_for(lv_obj_t *ta) {
+    lv_keyboard_set_textarea(W.kb, ta);
+    lv_obj_clear_flag(W.kb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(W.kb);
+}
 static void ta_event_cb(lv_event_t *e) {
     lv_event_code_t code = lv_event_get_code(e);
     lv_obj_t *ta = lv_event_get_target(e);
-    if(code == LV_EVENT_FOCUSED) {
-        lv_keyboard_set_textarea(W.kb, ta);
-        lv_obj_clear_flag(W.kb, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_move_foreground(W.kb);
+    if(code == LV_EVENT_FOCUSED || code == LV_EVENT_CLICKED) {
+        /* Clicked matters after the keyboard's own hide button: LVGL only sends FOCUSED when the
+         * tapped object changes, and the same textarea is still the last one pressed. */
+        kb_show_for(ta);
     } else if(code == LV_EVENT_DEFOCUSED) {
         lv_obj_add_flag(W.kb, LV_OBJ_FLAG_HIDDEN);
         lv_keyboard_set_textarea(W.kb, NULL);
@@ -206,8 +210,6 @@ static void kb_event_cb(lv_event_t *e) {
     lv_event_code_t code = lv_event_get_code(e);
     if(code == LV_EVENT_READY || code == LV_EVENT_CANCEL) {
         lv_obj_add_flag(W.kb, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_t *ta = lv_keyboard_get_textarea(W.kb);
-        if(ta) lv_obj_clear_state(ta, LV_STATE_FOCUSED);
     }
 }
 static lv_obj_t *mk_dropdown(const char *label, const char *opts) {
@@ -220,11 +222,14 @@ static lv_obj_t *mk_dropdown(const char *label, const char *opts) {
     lv_obj_set_style_pad_row(wrap, 4, 0);
     lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_COLUMN);
     lv_obj_clear_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
-    mk_kicker(wrap, label);
+    mk_field_label(wrap, label);
     lv_obj_t *dd = lv_dropdown_create(wrap);
-    lv_dropdown_set_options(dd, opts && *opts ? opts : "—");
+    lv_dropdown_set_options(dd, opts && *opts ? opts : "(not set)");
     lv_obj_set_width(dd, lv_pct(100));
     lv_obj_set_style_text_font(dd, W.f_body, 0);
+    lv_obj_set_style_text_font(dd, W.f_body == &pk_mono_20 ? &lv_font_montserrat_20
+                                                                : &lv_font_montserrat_16,
+                               LV_PART_INDICATOR);
     return dd;
 }
 static lv_obj_t *mk_textfield(const char *label, const char *placeholder, bool password) {
@@ -237,7 +242,7 @@ static lv_obj_t *mk_textfield(const char *label, const char *placeholder, bool p
     lv_obj_set_style_pad_row(wrap, 4, 0);
     lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_COLUMN);
     lv_obj_clear_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
-    mk_kicker(wrap, label);
+    mk_field_label(wrap, label);
     lv_obj_t *ta = lv_textarea_create(wrap);
     lv_textarea_set_one_line(ta, true);
     lv_textarea_set_placeholder_text(ta, placeholder);
@@ -246,7 +251,34 @@ static lv_obj_t *mk_textfield(const char *label, const char *placeholder, bool p
     lv_obj_set_style_text_font(ta, W.f_body, 0);
     lv_obj_add_event_cb(ta, ta_event_cb, LV_EVENT_FOCUSED, NULL);
     lv_obj_add_event_cb(ta, ta_event_cb, LV_EVENT_DEFOCUSED, NULL);
+    lv_obj_add_event_cb(ta, ta_event_cb, LV_EVENT_CLICKED, NULL);
     return ta;
+}
+static lv_obj_t *mk_toggle(const char *label, bool on) {
+    lv_obj_t *wrap = lv_obj_create(W.content);
+    lv_obj_set_width(wrap, lv_pct(100));
+    lv_obj_set_height(wrap, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(wrap, 0, 0);
+    lv_obj_set_style_pad_all(wrap, 0, 0);
+    lv_obj_set_style_pad_row(wrap, 4, 0);
+    lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_COLUMN);
+    lv_obj_clear_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
+    mk_field_label(wrap, label);
+    lv_obj_t *sw = lv_switch_create(wrap);
+    lv_obj_set_size(sw, clampi(W.cfg.screen_h / 22, 64, 110),
+                    clampi(W.cfg.screen_h / 32, 36, 56));
+    lv_obj_set_style_bg_color(sw, lv_color_hex(PK_PANEL2), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(sw, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(sw, lv_color_hex(PK_LINE), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sw, lv_color_hex(PK_TEAL),
+                              LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_opa(sw, LV_OPA_COVER,
+                            LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(sw, lv_color_hex(PK_CREAM), LV_PART_KNOB);
+    if(on) lv_obj_add_state(sw, LV_STATE_CHECKED);
+    return sw;
 }
 
 /* ---- polymorphic blueprint fields (from P1) ---- */
@@ -276,8 +308,7 @@ static void render_stage_fields(const bp_stage *st) {
                 dropdown_select_in(w, f->options, initv);
                 break;
             case BP_FIELD_TOGGLE:
-                w = mk_dropdown(f->label, "false\ntrue");
-                dropdown_select_in(w, "false\ntrue", initv);
+                w = mk_toggle(f->label, initv && (!strcmp(initv, "true") || !strcmp(initv, "1")));
                 break;
             case BP_FIELD_PASSWORD:
                 w = mk_textfield(f->label, f->placeholder ? f->placeholder : "", true);
@@ -305,8 +336,11 @@ static int capture_stage_fields(void) {
     for(int i = 0; i < W.n_bp_w; i++) {
         const bp_field *f = W.bp_f[i];
         char val[256] = "";
-        if(f->type == BP_FIELD_DROPDOWN || f->type == BP_FIELD_TOGGLE)
+        if(f->type == BP_FIELD_DROPDOWN)
             lv_dropdown_get_selected_str(W.bp_w[i], val, sizeof val);
+        else if(f->type == BP_FIELD_TOGGLE)
+            snprintf(val, sizeof val, "%s",
+                     lv_obj_has_state(W.bp_w[i], LV_STATE_CHECKED) ? "true" : "false");
         else
             snprintf(val, sizeof val, "%s", lv_textarea_get_text(W.bp_w[i]));
         if(f->required && !*val) return 0;
@@ -334,12 +368,12 @@ static int capture_stage_fields(void) {
 
 /* ---- pages ---- */
 static void render_welcome(void) {
-    char line[200];
-    mk_kicker(W.content, "FIRST-TIME SETUP");
-    mk_label(W.content, "Welcome to PeacockOS", W.f_title, PK_CREAM);
-    snprintf(line, sizeof line, "Let's set up your %s. A few quick questions and your %s desktop "
-             "will be ready.", W.cfg.device_name ? W.cfg.device_name : "device",
-             W.cfg.flavor ? W.cfg.flavor : "system");
+    char line[240];
+    const char *dev = (W.cfg.device_name && *W.cfg.device_name) ? W.cfg.device_name : "this device";
+    const char *flav = (W.cfg.flavor_name && *W.cfg.flavor_name) ? W.cfg.flavor_name : "PeacockOS";
+    snprintf(line, sizeof line,
+             "Let's set up PeacockOS on %s. A few quick questions and the %s desktop will be ready.",
+             dev, flav);
     lv_obj_t *b = mk_label(W.content, line, W.f_small, PK_DIM);
     lv_obj_set_width(b, lv_pct(100));
     lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
@@ -416,33 +450,39 @@ static void net_gate_tick(lv_timer_t *t) {
     int fetch_done = (W.net_kicked_fetch && W.fetch_pid == 0 && !W.fetch_retry_pending);
 
     const char *msg; const char *next_txt = "Continue"; int show_next = 1;
+    uint32_t scol = PK_DIM;
     if(W.bp_ready) {
         msg = "Connected. Your setup is ready.";
     } else if(!online) {
-        if(!strcmp(phase, "starting")) msg = "Starting the network…";
-        else if(!strcmp(phase, "connecting")) msg = "Connecting to saved Wi-Fi…";
-        else if(!strcmp(phase, "no-interface")) msg = "Wi-Fi hardware not found.";
-        else if(!strcmp(phase, "failed")) msg = "Couldn't connect — pick a network below.";
+        if(!strcmp(phase, "starting")) msg = "Starting the network...";
+        else if(!strcmp(phase, "connecting")) msg = "Connecting to saved Wi-Fi...";
+        else if(!strcmp(phase, "no-interface")) { msg = "Wi-Fi hardware not found."; scol = PK_ERROR; }
+        else if(!strcmp(phase, "failed")) { msg = "Couldn't connect. Pick a network below."; scol = PK_ERROR; }
         else msg = "Connect to Wi-Fi to download your setup.";
         show_next = 0;
     } else if(!time_ok) {
-        if(!strcmp(tstate, "failed")) msg = "Connected — clock sync failed, retrying…";
-        else if(!strcmp(tstate, "syncing")) msg = "Connected — setting the clock…";
-        else msg = "Connected — waiting for the clock…";
+        if(!strcmp(tstate, "failed")) { msg = "Connected. Clock sync failed, retrying..."; scol = PK_WARN; }
+        else if(!strcmp(tstate, "syncing")) msg = "Connected. Setting the clock...";
+        else msg = "Connected. Waiting for the clock...";
         show_next = 0;
     } else if(W.fetch_retry_pending) {
-        msg = "Couldn't reach setup — retrying…";
+        msg = "Couldn't reach setup. Retrying...";
+        scol = PK_WARN;
         show_next = 0;
     } else if(!fetch_done) {
-        msg = "Connected — loading your setup…";
+        msg = "Connected. Loading your setup...";
         show_next = 0;
     } else {
         /* online and clock-valid, but the fetch failed (no blueprint / unreachable mirror). Let
          * them through; the OOBE exits non-zero so peacock-init re-runs it next boot. */
         msg = "Couldn't reach setup. Continue and it'll retry on the next boot.";
         next_txt = "Continue anyway";
+        scol = PK_WARN;
     }
-    if(W.net_status) lv_label_set_text(W.net_status, msg);
+    if(W.net_status) {
+        lv_label_set_text(W.net_status, msg);
+        lv_obj_set_style_text_color(W.net_status, lv_color_hex(scol), 0);
+    }
     if(W.next_lbl) lv_label_set_text(W.next_lbl, next_txt);
     if(W.next) {
         if(show_next) lv_obj_clear_flag(W.next, LV_OBJ_FLAG_HIDDEN);
@@ -451,8 +491,6 @@ static void net_gate_tick(lv_timer_t *t) {
 }
 
 static void render_network(void) {
-    mk_kicker(W.content, "FIRST-TIME SETUP");
-    mk_label(W.content, "Get online", W.f_title, PK_CREAM);
     lv_obj_t *d = mk_label(W.content, "PeacockOS downloads your setup over the internet. "
                            "Connect to Wi-Fi to continue.", W.f_small, PK_DIM);
     lv_obj_set_width(d, lv_pct(100));
@@ -476,10 +514,6 @@ static void render_network(void) {
 
 static void render_stage(int idx) {
     const bp_stage *st = W.ord[idx];
-    char kick[32];
-    snprintf(kick, sizeof kick, "STEP %d / %d", idx + 1, W.n_stages);
-    mk_kicker(W.content, kick);
-    mk_label(W.content, st->title ? st->title : st->id, W.f_title, PK_CREAM);
     if(st->description) {
         lv_obj_t *d = mk_label(W.content, st->description, W.f_small, PK_DIM);
         lv_obj_set_width(d, lv_pct(100));
@@ -488,34 +522,121 @@ static void render_stage(int idx) {
     render_stage_fields(st);
 }
 
-static void summary_row(const char *k, const char *v) {
+static void summary_row_cb(lv_event_t *e) {
+    int stage = (int)(intptr_t)lv_event_get_user_data(e);
+    if(stage < 0 || stage >= W.n_stages) return;
+    W.page = FIRST_STAGE_PAGE + stage;
+    render_page();
+}
+
+/* First visible stage page whose fields include key, or -1 when the key only lives in an
+ * apply-only hidden stage. Those summary rows stay non-clickable. */
+static int visible_stage_for_key(const char *key) {
+    if(!W.bp || !key) return -1;
+    for(int s = 0; s < W.n_stages; s++) {
+        const bp_stage *st = W.ord[s];
+        if(!st) continue;
+        for(size_t i = 0; i < st->n_fields; i++) {
+            const bp_field *f = &st->fields[i];
+            if(f->key && strcmp(f->key, key) == 0) return s;
+        }
+    }
+    return -1;
+}
+
+static int visible_stage_for_password(void) {
+    if(!W.bp) return -1;
+    for(int s = 0; s < W.n_stages; s++) {
+        const bp_stage *st = W.ord[s];
+        if(!st) continue;
+        for(size_t i = 0; i < st->n_fields; i++)
+            if(st->fields[i].type == BP_FIELD_PASSWORD) return s;
+    }
+    return -1;
+}
+
+/* Blueprint values store raw option ids for a few fixed choices. Show the human form in the
+ * summary without rewriting the stored answer that apply uses. */
+static const char *summary_value(const char *v) {
+    if(!v || !*v) return "Not set";
+    if(strcmp(v, "none") == 0) return "None";
+    if(strcmp(v, "true") == 0) return "On";
+    if(strcmp(v, "false") == 0) return "Off";
+    return v;
+}
+
+static void summary_row(const char *k, const char *v, int stage) {
     lv_obj_t *row = lv_obj_create(W.content);
     lv_obj_set_width(row, lv_pct(100));
     lv_obj_set_height(row, LV_SIZE_CONTENT);
-    style_card(row);
-    lv_obj_set_style_pad_all(row, clampi(W.gap, 10, 16), 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_color(row, lv_color_hex(PK_LINE), 0);
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_radius(row, 0, 0);
+    lv_obj_set_style_pad_hor(row, 0, 0);
+    lv_obj_set_style_pad_ver(row, clampi(W.gap, 8, 14), 0);
     lv_obj_set_style_pad_column(row, 10, 0);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *kl = mk_kicker(row, k);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    if(stage >= 0) {
+        lv_obj_set_style_bg_color(row, lv_color_hex(PK_PANEL2), LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_set_style_border_color(row, lv_color_hex(PK_TEAL), LV_STATE_PRESSED);
+        lv_obj_add_event_cb(row, summary_row_cb, LV_EVENT_CLICKED, (void *)(intptr_t)stage);
+    } else {
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    }
+    lv_obj_t *kl = mk_field_label(row, k);
     lv_obj_set_width(kl, lv_pct(42));
-    lv_obj_t *vl = mk_label(row, (v && *v) ? v : "—", W.f_body, PK_CREAM);
+    lv_obj_t *vl = mk_label(row, summary_value(v), W.f_body, PK_CREAM);
     lv_obj_set_flex_grow(vl, 1);
     lv_label_set_long_mode(vl, LV_LABEL_LONG_DOT);
 }
 
-static void render_confirm(void) {
-    mk_kicker(W.content, "CONFIRM");
-    mk_label(W.content, "Ready to finish setup", W.f_title, PK_CREAM);
-    /* Show every captured answer (passwords are never in the store). */
-    for(size_t i = 0; i < W.ans->n; i++) {
-        char key[64];
-        snprintf(key, sizeof key, "%s", W.ans->keys[i]);
-        for(char *p = key; *p; p++) *p = (char)(*p >= 'a' && *p <= 'z' ? *p - 32 : *p);
-        summary_row(key, W.ans->vals[i]);
+/* Resolve a stored answer key to its blueprint field label, across every stage including hidden
+ * apply-only ones, so the confirm page never exposes schema keys like "dm" or "host". */
+static const char *bp_field_label_for_key(const char *key) {
+    if(!W.bp || !key) return NULL;
+    for(size_t s = 0; s < W.bp->n_stages; s++) {
+        const bp_stage *st = &W.bp->stages[s];
+        for(size_t i = 0; i < st->n_fields; i++) {
+            const bp_field *f = &st->fields[i];
+            if(f->key && strcmp(f->key, key) == 0 && f->label && *f->label) return f->label;
+        }
     }
-    if(W.n_sec) summary_row("PASSWORD", "•••••••• (set)");
+    return NULL;
+}
+
+static const char *bp_password_label(void) {
+    if(!W.bp) return NULL;
+    for(size_t s = 0; s < W.bp->n_stages; s++) {
+        const bp_stage *st = &W.bp->stages[s];
+        for(size_t i = 0; i < st->n_fields; i++) {
+            const bp_field *f = &st->fields[i];
+            if(f->type == BP_FIELD_PASSWORD && bp_when_eval(f->when, W.ans) &&
+               f->label && *f->label) return f->label;
+        }
+    }
+    return NULL;
+}
+
+static void render_confirm(void) {
+    lv_obj_t *hint = mk_label(W.content, "Tap a row to change that answer.", W.f_small, PK_DIM);
+    lv_obj_set_width(hint, lv_pct(100));
+    lv_label_set_long_mode(hint, LV_LABEL_LONG_WRAP);
+
+    /* Show every captured answer with its blueprint field label (passwords are never in the store). */
+    for(size_t i = 0; i < W.ans->n; i++) {
+        const char *key = W.ans->keys[i];
+        const char *label = bp_field_label_for_key(key);
+        summary_row(label ? label : key, W.ans->vals[i], visible_stage_for_key(key));
+    }
+    if(W.n_sec) {
+        const char *pl = bp_password_label();
+        summary_row(pl ? pl : "Password", "Set (hidden)", visible_stage_for_password());
+    }
 }
 
 /* ---- progress / apply ---- */
@@ -580,14 +701,14 @@ static void parse_apply_line(char *line) {
     if(strncmp(line, "PROGRESS ", 9) == 0) {
         if(W.bar) lv_bar_set_value(W.bar, atoi(line + 9), LV_ANIM_ON);
     } else if(strncmp(line, "STEP ", 5) == 0) {
-        char buf[200]; snprintf(buf, sizeof buf, "%s %s", LV_SYMBOL_RIGHT, line + 5); wlog(buf);
+        char buf[200]; snprintf(buf, sizeof buf, "- %s", line + 5); wlog(buf);
     } else if(strncmp(line, "LOG ", 4) == 0) {
         char buf[220]; snprintf(buf, sizeof buf, "   %s", line + 4); wlog(buf);
     } else if(strcmp(line, "DONE") == 0) {
         if(W.bar) lv_bar_set_value(W.bar, 100, LV_ANIM_ON);
         apply_finish(1);
     } else if(strncmp(line, "ERROR ", 6) == 0) {
-        char buf[240]; snprintf(buf, sizeof buf, "%s %s", LV_SYMBOL_WARNING, line + 6); wlog(buf);
+        char buf[240]; snprintf(buf, sizeof buf, "! %s", line + 6); wlog(buf);
         apply_finish(0);
     } else if(line[0]) {
         /* apk/xbps/pacman/dnf/zypper output and other stage chatter. Forward it: a long download
@@ -733,21 +854,17 @@ static void mock_timer_cb(lv_timer_t *t) {
     const int n = (int)(sizeof k_mock / sizeof k_mock[0]);
     if(W.prog_i >= n) { lv_timer_del(t); W.prog_timer = NULL; W.page = PAGE_DONE(); render_page(); return; }
     if(W.bar) lv_bar_set_value(W.bar, (W.prog_i + 1) * 100 / n, LV_ANIM_ON);
-    char buf[120]; snprintf(buf, sizeof buf, "%s %s", LV_SYMBOL_RIGHT, k_mock[W.prog_i]); wlog(buf);
+    char buf[120]; snprintf(buf, sizeof buf, "- %s", k_mock[W.prog_i]); wlog(buf);
     W.prog_i++;
 }
 
 static void render_progress(void) {
-    mk_kicker(W.content, "SETTING UP");
-    mk_label(W.content, "Hang tight", W.f_title, PK_CREAM);
     W.bar = lv_bar_create(W.content);
     lv_obj_set_width(W.bar, lv_pct(100));
     lv_obj_set_height(W.bar, 12);
     lv_obj_set_style_radius(W.bar, 6, 0);
     lv_obj_set_style_bg_color(W.bar, lv_color_hex(PK_PANEL2), LV_PART_MAIN);
     lv_obj_set_style_bg_color(W.bar, lv_color_hex(PK_TEAL), LV_PART_INDICATOR);
-    lv_obj_set_style_bg_grad_color(W.bar, lv_color_hex(PK_VIOLET), LV_PART_INDICATOR);
-    lv_obj_set_style_bg_grad_dir(W.bar, LV_GRAD_DIR_HOR, LV_PART_INDICATOR);
     lv_bar_set_value(W.bar, 0, LV_ANIM_OFF);
 
     lv_obj_t *box = lv_obj_create(W.content);
@@ -769,7 +886,7 @@ static void render_progress(void) {
     W.apply_fd = -1;
     W.apply_pid = 0;
     if(peacock_oobe_present()) {
-        wlog("Applying your setup…");
+        wlog("Applying your setup...");
         if(!start_real_apply()) { wizard_close(); exit(75); } /* nothing applied → retry next boot */
     } else {
         W.prog_timer = lv_timer_create(mock_timer_cb, 600, NULL);
@@ -788,9 +905,6 @@ static void done_close_cb(lv_event_t *e) {
 
 static void render_done(void) {
     lv_obj_set_flex_align(W.content, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    mk_kicker(W.content, "ALL SET");
-    lv_obj_t *t = mk_label(W.content, "You're ready to go", W.f_title, PK_CREAM);
-    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_t *b = mk_label(W.content, "Your PeacockOS desktop is configured. Tap continue to start it.",
                            W.f_small, PK_DIM);
     lv_obj_set_width(b, lv_pct(85));
@@ -847,32 +961,37 @@ static void set_footer(bool show_back, const char *next_txt, bool footer_visible
 
 static void render_page(void) {
     lv_obj_clean(W.content);
+    lv_obj_scroll_to_y(W.content, 0, LV_ANIM_OFF);
     W.log = NULL; /* the label above just died; apply_poll must not touch it after a page switch */
     W.bar = NULL;
     lv_obj_set_flex_align(W.content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scroll_dir(W.content, LV_DIR_VER);
 
     char ind[24];
-    snprintf(ind, sizeof ind, "%d / %d", W.page + 1, PAGE_DONE() + 1);
+    snprintf(ind, sizeof ind, "STEP %d / %d", W.page + 1, PAGE_DONE() + 1);
     lv_label_set_text(W.stepind, ind);
 
     if(W.page == PAGE_WELCOME) {
-        lv_label_set_text(W.title, "Welcome"); render_welcome();
+        lv_label_set_text(W.title, "Welcome to PeacockOS"); render_welcome();
         set_footer(false, "Get started", true);
     } else if(W.page == PAGE_NETWORK) {
-        lv_label_set_text(W.title, "Network"); render_network();
+        lv_label_set_text(W.title, "Get online"); render_network();
         set_footer(true, "Continue", true);
     } else if(W.page >= FIRST_STAGE_PAGE && W.page < PAGE_CONFIRM()) {
-        lv_label_set_text(W.title, "Setup"); render_stage(W.page - FIRST_STAGE_PAGE);
+        const bp_stage *st = W.ord[W.page - FIRST_STAGE_PAGE];
+        const char *ttl = (st && st->title && *st->title) ? st->title :
+                          (st && st->id && *st->id) ? st->id : "Setup";
+        lv_label_set_text(W.title, ttl);
+        render_stage(W.page - FIRST_STAGE_PAGE);
         set_footer(true, "Next", true);
     } else if(W.page == PAGE_CONFIRM()) {
-        lv_label_set_text(W.title, "Confirm"); render_confirm();
+        lv_label_set_text(W.title, "Ready to finish setup"); render_confirm();
         set_footer(true, "Finish", true);
     } else if(W.page == PAGE_PROGRESS()) {
-        lv_label_set_text(W.title, "Setting up"); render_progress();
+        lv_label_set_text(W.title, "Hang tight"); render_progress();
         set_footer(false, "", false);
     } else {
-        lv_label_set_text(W.title, "Done"); render_done();
+        lv_label_set_text(W.title, "You're ready to go"); render_done();
         set_footer(false, "", false);
     }
     style_btn(W.next, W.next_lbl, W.page == PAGE_CONFIRM());
@@ -1022,8 +1141,6 @@ void prp_oobe_show(const oobe_cfg_t *cfg) {
     lv_obj_set_size(W.root, w, h);
     lv_obj_center(W.root);
     lv_obj_set_style_bg_color(W.root, lv_color_hex(PK_BG), 0);
-    lv_obj_set_style_bg_grad_color(W.root, lv_color_hex(0x0A1018), 0);
-    lv_obj_set_style_bg_grad_dir(W.root, LV_GRAD_DIR_VER, 0);
     lv_obj_set_style_bg_opa(W.root, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(W.root, 0, 0);
     lv_obj_set_style_radius(W.root, 0, 0);
@@ -1041,8 +1158,10 @@ void prp_oobe_show(const oobe_cfg_t *cfg) {
     lv_obj_set_style_pad_row(header, 2, 0);
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_COLUMN);
     lv_obj_clear_flag(header, LV_OBJ_FLAG_SCROLLABLE);
-    W.stepind = mk_kicker(header, "1 / 1");
-    W.title = mk_label(header, "Welcome", W.f_title, PK_CREAM);
+    char ind0[24];
+    snprintf(ind0, sizeof ind0, "STEP 1 / %d", PAGE_DONE() + 1);
+    W.stepind = mk_field_label(header, ind0);
+    W.title = mk_label(header, "Welcome to PeacockOS", W.f_title, PK_CREAM);
 
     W.content = lv_obj_create(W.root);
     lv_obj_set_width(W.content, lv_pct(100));

@@ -10,9 +10,10 @@ typedef struct {
     int screen_w;
     int screen_h;
     int scale_pct;
-    const char *device_name;     // shown on the welcome screen
-    const char *flavor;          // active flavor (title + apply target)
-    const char *root;            // /flavors/<flavor> — apply's --root
+    const char *device_name;     // shown on the welcome screen; NULL = "this device"
+    const char *flavor;          // active flavor slug (blueprint source dir + apply target)
+    const char *flavor_name;     // friendly flavor display name; NULL = "PeacockOS"
+    const char *root;            // /flavors/<flavor>: apply's --root
 
     // Blueprint source for the configure.toml + step scripts. On device: a verified genmirror base
     // URL + pubkey. In the sim: a local dir (blueprint_local) is used for rendering and the apply is

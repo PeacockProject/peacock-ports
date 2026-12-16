@@ -138,6 +138,7 @@ static void add_error_cap(sb_caps_t *out, const char *summary) {
     snprintf(cap->id, sizeof(cap->id), "capabilities.error");
     snprintf(cap->label, sizeof(cap->label), "CAPABILITIES");
     snprintf(cap->kind, sizeof(cap->kind), "generic");
+    snprintf(cap->glyph, sizeof(cap->glyph), "sphere");
     snprintf(cap->status, sizeof(cap->status), "absent");
     cap->declared = SB_STATUS_ABSENT;
     snprintf(cap->summary, sizeof(cap->summary), "%s", summary ? summary : "capabilities.toml unavailable");
@@ -147,10 +148,34 @@ static void add_error_cap(sb_caps_t *out, const char *summary) {
     snprintf(cap->test, sizeof(cap->test), "generic");
 }
 
+/* Map a capability kind to one of the four SourceBox primitives when the
+ * device map does not name a glyph explicitly. */
+static const char *default_glyph(const char *kind) {
+    if (!strcasecmp(kind, "display") || !strcasecmp(kind, "touch") ||
+        !strcasecmp(kind, "camera") || !strcasecmp(kind, "audio") ||
+        !strcasecmp(kind, "sound")) {
+        return "whitecube"; /* human interface */
+    }
+    if (!strcasecmp(kind, "usb") || !strcasecmp(kind, "gpu") ||
+        !strcasecmp(kind, "3d") || !strcasecmp(kind, "video") ||
+        !strcasecmp(kind, "compute")) {
+        return "cube"; /* compute / data */
+    }
+    if (!strcasecmp(kind, "modem") || !strcasecmp(kind, "wifi") ||
+        !strcasecmp(kind, "wlan") || !strcasecmp(kind, "cellular") ||
+        !strcasecmp(kind, "bluetooth") || !strcasecmp(kind, "bt") ||
+        !strcasecmp(kind, "gps") || !strcasecmp(kind, "gnss")) {
+        return "cone"; /* radios / spatial */
+    }
+    return "sphere"; /* system state */
+}
+
 static void parse_cap_table(sb_cap_t *cap, toml_table_t *tab, int index) {
     cap_defaults(cap);
     copy_key(cap->id, sizeof(cap->id), tab, "id");
+    copy_key(cap->label, sizeof(cap->label), tab, "label");
     copy_key(cap->kind, sizeof(cap->kind), tab, "kind");
+    copy_key(cap->glyph, sizeof(cap->glyph), tab, "glyph");
     copy_key(cap->status, sizeof(cap->status), tab, "status");
     copy_key(cap->summary, sizeof(cap->summary), tab, "summary");
     copy_key(cap->detail, sizeof(cap->detail), tab, "detail");
@@ -160,6 +185,13 @@ static void parse_cap_table(sb_cap_t *cap, toml_table_t *tab, int index) {
 
     if (!cap->id[0]) snprintf(cap->id, sizeof(cap->id), "cap.%d", index);
     if (!cap->kind[0]) snprintf(cap->kind, sizeof(cap->kind), "generic");
+    trim_inplace(cap->glyph);
+    if (!cap->glyph[0] || (strcasecmp(cap->glyph, "cube") &&
+                           strcasecmp(cap->glyph, "sphere") &&
+                           strcasecmp(cap->glyph, "cone") &&
+                           strcasecmp(cap->glyph, "whitecube"))) {
+        snprintf(cap->glyph, sizeof(cap->glyph), "%s", default_glyph(cap->kind));
+    }
     if (!cap->status[0]) snprintf(cap->status, sizeof(cap->status), "unknown");
     cap->declared = sb_status_parse(cap->status);
 

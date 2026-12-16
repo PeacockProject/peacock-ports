@@ -19,9 +19,10 @@
  *   [[capability]]
  *   id = "display"
  *   label = "DISPLAY"
- *   kind = "display"          # icon/selector: display touch camera usb gpu
+ *   kind = "display"          # selector: display touch camera usb gpu
  *                             # video modem wifi cellular bluetooth audio
  *                             # sensors gps battery generic
+ *   glyph = "whitecube"       # SourceBox primitive: cube sphere cone whitecube
  *   status = "present"        # present | partial | absent | unknown
  *   summary = "5.84\" IPS // 1080x2280"
  *   detail = "ILI7807 FHD+ panel via MSM DRM"
@@ -63,6 +64,7 @@ typedef struct {
     char id[48];
     char label[48];
     char kind[24];
+    char glyph[16];
     char status[16];
     sb_status_t declared;
     char summary[160];

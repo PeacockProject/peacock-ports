@@ -23,6 +23,8 @@
 #define SB_YELLOW_DIM  0x6E5A23
 #define SB_RED         0xE62E2E
 #define SB_RED_DARK    0x3A1010
+#define SB_BLUE        0x3B82F6
+#define SB_BLUE_DIM    0x1D4ED8
 #define SB_CYAN        0x5CE1E6
 #define SB_CYAN_DIM    0x1F5B5E
 #define SB_GREEN       0x4ADE80

@@ -2,7 +2,8 @@
 # peacock-net — base Wi-Fi connection manager. Subcommands:
 #   peacock-net daemon                async connect-on-boot (run by peacock-init)
 #   peacock-net stop                  stop the daemon, release wlan0 (flavor handoff)
-#   peacock-net scan                  SSIDs -> /tmp/peacock-net-scan (one per line) + stdout
+#   peacock-net scan                  "<signal>\t<security>\t<ssid>" lines -> /tmp/peacock-net-scan
+#                                     + stdout. security is open|wep|wpa|wpa2|wpa3.
 #   peacock-net connect <ssid> [psk]  "ok <ip>" / "fail <reason>" -> /tmp/peacock-net-status, and
 #                                     persists creds to /etc/peacock/network/wpa.conf (save_config)
 #   peacock-net status                "<ssid> <ip>" or "disconnected"
@@ -21,9 +22,10 @@ set -u
 NETDIR=/etc/peacock/network
 CONF="$NETDIR/wpa.conf"
 WPA_CTRL=/var/run/wpa_supplicant
-SCAN_OUT=/tmp/peacock-net-scan
-STATUS_OUT=/tmp/peacock-net-status
-RUN_DIR=/run/peacock
+SCAN_OUT="${PEACOCK_NET_SCAN_OUT:-/tmp/peacock-net-scan}"
+STATUS_OUT="${PEACOCK_NET_STATUS_OUT:-/tmp/peacock-net-status}"
+TAB=$(printf '\t')
+RUN_DIR="${PEACOCK_NET_RUN_DIR:-/run/peacock}"
 STATE="$RUN_DIR/netd.state"
 PIDFILE="$RUN_DIR/netd.pid"
 LOCK="$RUN_DIR/netd.lock"
@@ -71,6 +73,7 @@ load_wifi_modules() {
 	return 0
 }
 detect_iface() {
+	[ -n "${PEACOCK_NET_IFACE:-}" ] && { echo "$PEACOCK_NET_IFACE"; return 0; }
 	load_wifi_modules
 	for d in /sys/class/net/*; do
 		[ -e "$d" ] || continue
@@ -172,10 +175,26 @@ cmd_scan() {
 	iface=$(detect_iface) || { log "no wifi interface"; return 1; }
 	ensure_wpa "$iface" || { log "wpa_supplicant not ready"; return 1; }
 	wpa_cli -i "$iface" scan >/dev/null 2>&1; sleep 3
-	# scan_results columns: bssid / freq / signal / flags / ssid(rest)
+	# scan_results columns: bssid / freq / signal / flags / ssid(rest). Emit
+	# signal<TAB>security<TAB>ssid, keep the strongest BSSID per SSID, and sort
+	# strongest first. The GUI treats lines without tabs as plain SSID fallback.
 	wpa_cli -i "$iface" scan_results 2>/dev/null \
-		| awk 'NR>1 { s=""; for (i=5;i<=NF;i++) s=s (i>5?" ":"") $i; if (s!="") print s }' \
-		| sort -u | grep -v '^$' >"$SCAN_OUT"
+		| awk 'NR > 1 && NF >= 4 {
+			sig = $3 + 0
+			flags = $4
+			s = $5
+			for (i = 6; i <= NF; i++) s = s " " $i
+			sub(/\r$/, "", s)
+			if (s == "") next
+			sec = "open"
+			if (flags ~ /WPA3/) sec = "wpa3"
+			else if (flags ~ /WPA2/) sec = "wpa2"
+			else if (flags ~ /WPA/) sec = "wpa"
+			else if (flags ~ /WEP/) sec = "wep"
+			if (!(s in best) || sig > best[s]) { best[s] = sig; secs[s] = sec }
+		}
+		END { for (s in best) printf "%d\t%s\t%s\n", best[s], secs[s], s }' \
+		| sort -t "$TAB" -k1,1nr -k3,3 >"$SCAN_OUT"
 	cat "$SCAN_OUT"
 }
 cmd_connect() {

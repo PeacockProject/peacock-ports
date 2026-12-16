@@ -283,13 +283,83 @@ static void build_footer_back(lv_obj_t *scr, lv_event_cb_t back_cb,
 /* Capability icons                                                          */
 /* ------------------------------------------------------------------------- */
 
-static void dl(lv_layer_t *l, int x1, int y1, int x2, int y2, uint32_t color, int w)
+static uint32_t shade(uint32_t c, int pct)
+{
+    if (pct < 0) pct = 0;
+    int r = (int)((c >> 16) & 0xFF) * pct / 100;
+    int g = (int)((c >> 8) & 0xFF) * pct / 100;
+    int b = (int)(c & 0xFF) * pct / 100;
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+}
+
+static uint32_t mix_white(uint32_t c, int pct)
+{
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    int r = (int)((c >> 16) & 0xFF);
+    int g = (int)((c >> 8) & 0xFF);
+    int b = (int)(c & 0xFF);
+    r += (255 - r) * pct / 100;
+    g += (255 - g) * pct / 100;
+    b += (255 - b) * pct / 100;
+    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+}
+
+static void dfill_tri(lv_layer_t *l, int x1, int y1, int x2, int y2,
+                      int x3, int y3, uint32_t color, lv_opa_t opa)
+{
+    lv_draw_triangle_dsc_t d;
+    lv_draw_triangle_dsc_init(&d);
+    d.color = lv_color_hex(color);
+    d.opa = opa;
+    d.p[0].x = x1;
+    d.p[0].y = y1;
+    d.p[1].x = x2;
+    d.p[1].y = y2;
+    d.p[2].x = x3;
+    d.p[2].y = y3;
+    lv_draw_triangle(l, &d);
+}
+
+static void dfill_quad(lv_layer_t *l, int x1, int y1, int x2, int y2,
+                       int x3, int y3, int x4, int y4,
+                       uint32_t color, lv_opa_t opa)
+{
+    dfill_tri(l, x1, y1, x2, y2, x3, y3, color, opa);
+    dfill_tri(l, x1, y1, x3, y3, x4, y4, color, opa);
+}
+
+static void dfill_rect(lv_layer_t *l, int x1, int y1, int x2, int y2,
+                       uint32_t color, int radius, lv_opa_t opa)
+{
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color = lv_color_hex(color);
+    d.bg_opa = opa;
+    d.radius = radius;
+    lv_area_t a;
+    lv_area_set(&a, x1, y1, x2, y2);
+    lv_draw_rect(l, &d, &a);
+}
+
+static void dfill_circle(lv_layer_t *l, int cx, int cy, int r,
+                         uint32_t color, lv_opa_t opa)
+{
+    if (r <= 0) return;
+    dfill_rect(l, cx - r, cy - r, cx + r, cy + r, color, LV_RADIUS_CIRCLE, opa);
+}
+
+static void dline(lv_layer_t *l, int x1, int y1, int x2, int y2,
+                  uint32_t color, int width, lv_opa_t opa)
 {
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
     d.color = lv_color_hex(color);
-    d.width = w;
-    d.opa = LV_OPA_COVER;
+    d.width = width;
+    d.opa = opa;
     d.round_start = 1;
     d.round_end = 1;
     d.p1.x = x1;
@@ -297,6 +367,13 @@ static void dl(lv_layer_t *l, int x1, int y1, int x2, int y2, uint32_t color, in
     d.p2.x = x2;
     d.p2.y = y2;
     lv_draw_line(l, &d);
+}
+
+/* Compatibility helpers used by the touch-test overlay. */
+static void dl(lv_layer_t *l, int x1, int y1, int x2, int y2,
+               uint32_t color, int width)
+{
+    dline(l, x1, y1, x2, y2, color, width, LV_OPA_COVER);
 }
 
 static void dr(lv_layer_t *l, int x1, int y1, int x2, int y2,
@@ -319,37 +396,107 @@ static void dr(lv_layer_t *l, int x1, int y1, int x2, int y2,
     lv_draw_rect(l, &d, &a);
 }
 
-static void da(lv_layer_t *l, int cx, int cy, int r, int start, int end,
-               uint32_t color, int width)
+/* Isometric cube: the CUBE.MDL primitive. In emissive mode this is the
+ * INTERLOPER F white cube (W_CUBE.BSP): near-white faces, amber edge light
+ * and a soft glow. */
+static void draw_cube(lv_layer_t *l, int cx, int cy, bool emissive)
 {
-    lv_draw_arc_dsc_t d;
-    lv_draw_arc_dsc_init(&d);
-    d.color = lv_color_hex(color);
-    d.width = width;
-    d.opa = LV_OPA_COVER;
-    d.center.x = cx;
-    d.center.y = cy;
-    d.radius = (uint16_t)r;
-    d.start_angle = start;
-    d.end_angle = end;
-    d.rounded = 1;
-    lv_draw_arc(l, &d);
+    const int rx = 21;   /* half width  */
+    const int ty = 24;   /* top vertex  */
+    const int by = 20;   /* body drop   */
+
+    const int tv_y = cy - ty;
+    const int sh_y = cy - ty / 2;
+    const int mid_y = cy;
+    const int bl_y = cy + by - ty / 2;
+    const int bc_y = cy + by;
+
+    uint32_t top, left, right, edge;
+    if (emissive) {
+        top = 0xFFFFFF;
+        left = 0xE9EFFA;
+        right = 0xCFDDF2;
+        edge = 0xF5A524;
+        dfill_circle(l, cx, cy, 31, SB_ORANGE, 16);
+        dfill_circle(l, cx, cy, 27, SB_ORANGE, 28);
+        dfill_circle(l, cx, cy, 23, SB_YELLOW, 40);
+    } else {
+        top = 0x60A5FA;
+        left = 0x3B82F6;
+        right = 0x1E40AF;
+        edge = 0x93C5FD;
+    }
+
+    /* top face */
+    dfill_quad(l, cx, tv_y, cx + rx, sh_y, cx, mid_y, cx - rx, sh_y,
+               top, LV_OPA_COVER);
+    /* left face */
+    dfill_quad(l, cx - rx, sh_y, cx, mid_y, cx, bc_y, cx - rx, bl_y,
+               left, LV_OPA_COVER);
+    /* right face */
+    dfill_quad(l, cx, mid_y, cx + rx, sh_y, cx + rx, bl_y, cx, bc_y,
+               right, LV_OPA_COVER);
+
+    /* lit edges */
+    lv_opa_t eo = emissive ? 230 : 150;
+    dline(l, cx, tv_y, cx - rx, sh_y, edge, 1, eo);
+    dline(l, cx, tv_y, cx + rx, sh_y, edge, 1, eo);
+    dline(l, cx - rx, sh_y, cx, mid_y, edge, 1, eo);
+    dline(l, cx + rx, sh_y, cx, mid_y, edge, 1, eo);
+    dline(l, cx, mid_y, cx, bc_y, edge, 1, eo);
+    dline(l, cx - rx, sh_y, cx - rx, bl_y, edge, 1, eo);
+    dline(l, cx + rx, sh_y, cx + rx, bl_y, edge, 1, eo);
 }
 
-static void dt(lv_layer_t *l, int x1, int y1, int x2, int y2, int x3, int y3,
-               uint32_t color)
+/* SPHERE.MDL: red shaded sphere with an offset radial gradient. */
+static void draw_sphere(lv_layer_t *l, int cx, int cy)
 {
-    lv_draw_triangle_dsc_t d;
-    lv_draw_triangle_dsc_init(&d);
-    d.color = lv_color_hex(color);
-    d.opa = LV_OPA_COVER;
-    d.p[0].x = x1;
-    d.p[0].y = y1;
-    d.p[1].x = x2;
-    d.p[1].y = y2;
-    d.p[2].x = x3;
-    d.p[2].y = y3;
-    lv_draw_triangle(l, &d);
+    const int R = 24;
+    const int steps = 9;
+    const uint32_t accent = SB_RED;
+
+    dfill_circle(l, cx, cy, R, shade(accent, 38), LV_OPA_COVER);
+    for (int i = 1; i <= steps; i++) {
+        int rr = R - (i * (R - 4)) / steps;
+        int off = (i * 9) / steps;
+        uint32_t c = mix_white(shade(accent, 78 + i * 5), (i * 100) / steps);
+        dfill_circle(l, cx - off, cy - off, rr, c, LV_OPA_COVER);
+    }
+    dfill_circle(l, cx - 9, cy - 10, 3, 0xFFFFFF, 210);
+    dfill_circle(l, cx - 9, cy - 10, 2, 0xFFFFFF, 255);
+}
+
+/* CONE.MDL: cyan cone with a shaded body and elliptical base. */
+static void draw_cone(lv_layer_t *l, int cx, int cy)
+{
+    const uint32_t accent = SB_CYAN;
+    const int apex_y = cy - 25;
+    const int base_y = cy + 16;
+    const int rx = 19;
+    const int er = 8; /* base ellipse half-height */
+
+    /* back half of the base */
+    dfill_rect(l, cx - rx, base_y - er, cx + rx, base_y + er,
+               shade(accent, 30), LV_RADIUS_CIRCLE, LV_OPA_COVER);
+
+    /* body */
+    dfill_tri(l, cx, apex_y, cx - rx, base_y, cx + rx, base_y,
+              shade(accent, 68), LV_OPA_COVER);
+    /* shadowed right flank */
+    dfill_tri(l, cx, apex_y, cx + rx, base_y, cx + 2, base_y,
+              shade(accent, 36), LV_OPA_COVER);
+    /* lit left flank */
+    dfill_tri(l, cx, apex_y, cx - 6, base_y, cx - rx, base_y,
+              mix_white(accent, 34), LV_OPA_COVER);
+
+    /* front half of the base, covering the body's bottom edge */
+    dfill_rect(l, cx - rx, base_y - er + 4, cx + rx, base_y + er,
+               shade(accent, 48), LV_RADIUS_CIRCLE, LV_OPA_COVER);
+    dfill_rect(l, cx - rx + 4, base_y - er + 7, cx + rx - 4, base_y + er - 2,
+               shade(accent, 70), LV_RADIUS_CIRCLE, LV_OPA_COVER);
+
+    /* apex glint */
+    dfill_circle(l, cx - 2, apex_y + 4, 2, mix_white(accent, 70), 230);
 }
 
 static void icon_draw_cb(lv_event_t *e)
@@ -360,95 +507,18 @@ static void icon_draw_cb(lv_event_t *e)
     lv_area_t a;
     lv_obj_get_coords(obj, &a);
 
-    const int x1 = a.x1 + 5;
-    const int y1 = a.y1 + 5;
-    const int x2 = a.x2 - 5;
-    const int y2 = a.y2 - 5;
-    const int cx = (x1 + x2) / 2;
-    const int cy = (y1 + y2) / 2;
-    const uint32_t main = cap ? sb_status_color(cap->declared) : SB_ORANGE;
-    const uint32_t accent = SB_CYAN;
-    const char *kind = cap ? cap->kind : "generic";
+    const int cx = (a.x1 + a.x2) / 2;
+    const int cy = (a.y1 + a.y2) / 2;
+    const char *glyph = (cap && cap->glyph[0]) ? cap->glyph : "sphere";
 
-    if (!strcasecmp(kind, "display")) {
-        dr(l, x1 + 1, y1 + 5, x2 - 1, y2 - 9, 0, main, 2, 2);
-        dl(l, cx - 8, y2 - 3, cx + 8, y2 - 3, main, 2);
-        dl(l, cx, y2 - 8, cx, y2 - 3, main, 2);
-        dl(l, x1 + 5, y2 - 13, x2 - 5, y1 + 9, accent, 1);
-    } else if (!strcasecmp(kind, "touch")) {
-        da(l, cx, cy, 14, 0, 360, main, 2);
-        da(l, cx, cy, 5, 0, 360, accent, 2);
-        dr(l, cx - 2, cy - 2, cx + 2, cy + 2, main, 0, 0, 2);
-        dl(l, cx, y1 + 2, cx, y1 + 8, main, 1);
-        dl(l, cx, y2 - 8, cx, y2 - 2, main, 1);
-        dl(l, x1 + 2, cy, x1 + 8, cy, main, 1);
-        dl(l, x2 - 8, cy, x2 - 2, cy, main, 1);
-    } else if (!strcasecmp(kind, "camera")) {
-        dr(l, x1 + 1, y1 + 10, x2 - 1, y2 - 3, 0, main, 2, 3);
-        dr(l, x1 + 9, y1 + 6, x1 + 21, y1 + 10, 0, main, 2, 1);
-        da(l, cx, cy + 3, 8, 0, 360, main, 2);
-        da(l, cx, cy + 3, 3, 0, 360, accent, 2);
-    } else if (!strcasecmp(kind, "usb")) {
-        dr(l, cx - 8, y1 + 4, cx + 8, y1 + 15, 0, main, 2, 2);
-        dl(l, cx - 6, y1 + 15, cx - 6, y2 - 4, main, 2);
-        dl(l, cx + 6, y1 + 15, cx + 6, y2 - 4, main, 2);
-        dl(l, cx, y1 + 4, cx, y1 - 1, accent, 2);
-        dr(l, cx - 2, y2 - 6, cx + 2, y2 - 2, main, 0, 0, 1);
-    } else if (!strcasecmp(kind, "gpu") || !strcasecmp(kind, "3d")) {
-        const int o = 7;
-        dr(l, x1 + 3, y1 + 10, x2 - o, y2 - 4, 0, main, 2, 0);
-        dr(l, x1 + 3 + o, y1 + 10 - o, x2 - o + o, y2 - 4 - o, 0, accent, 1, 0);
-        dl(l, x1 + 3, y1 + 10, x1 + 3 + o, y1 + 10 - o, main, 2);
-        dl(l, x2 - o, y1 + 10, x2, y1 + 10 - o, main, 2);
-        dl(l, x1 + 3, y2 - 4, x1 + 3 + o, y2 - 4 - o, main, 2);
-        dl(l, x2 - o, y2 - 4, x2, y2 - 4 - o, main, 2);
-    } else if (!strcasecmp(kind, "video")) {
-        dr(l, x1 + 1, y1 + 7, x2 - 1, y2 - 5, 0, main, 2, 3);
-        dt(l, cx - 5, cy - 2, cx - 5, cy + 8, cx + 7, cy + 3, accent);
-    } else if (!strcasecmp(kind, "modem") || !strcasecmp(kind, "cellular")) {
-        for (int i = 0; i < 4; i++) {
-            int bh = 7 + i * 6;
-            int bx = x1 + 4 + i * 9;
-            dr(l, bx, y2 - 4 - bh, bx + 5, y2 - 4, i == 3 ? accent : main, 0, 0, 0);
-        }
-        dl(l, x1 + 3, y2 - 1, x2 - 3, y2 - 1, main, 1);
-    } else if (!strcasecmp(kind, "wifi") || !strcasecmp(kind, "wlan")) {
-        da(l, cx, y2 - 7, 18, 210, 330, main, 2);
-        da(l, cx, y2 - 7, 12, 210, 330, main, 2);
-        da(l, cx, y2 - 7, 6, 210, 330, main, 2);
-        dr(l, cx - 2, y2 - 9, cx + 2, y2 - 5, accent, 0, 0, 2);
-    } else if (!strcasecmp(kind, "bluetooth") || !strcasecmp(kind, "bt")) {
-        dl(l, cx, y1 + 3, cx, y2 - 3, main, 2);
-        dl(l, cx, y1 + 3, cx + 9, y1 + 11, main, 2);
-        dl(l, cx + 9, y1 + 11, cx - 8, y2 - 10, main, 2);
-        dl(l, cx - 8, y2 - 10, cx + 9, y2 - 19, main, 2);
-        dl(l, cx + 9, y2 - 19, cx, y2 - 11, main, 2);
-    } else if (!strcasecmp(kind, "audio") || !strcasecmp(kind, "sound")) {
-        dr(l, x1 + 3, cy - 5, x1 + 10, cy + 5, 0, main, 2, 1);
-        dt(l, x1 + 10, cy - 5, x1 + 10, cy + 5, x1 + 20, cy + 12, main);
-        dt(l, x1 + 10, cy - 5, x1 + 20, cy - 12, x1 + 20, cy + 12, main);
-        da(l, cx + 7, cy, 7, 300, 60, accent, 2);
-        da(l, cx + 7, cy, 12, 300, 60, accent, 1);
-    } else if (!strcasecmp(kind, "sensors") || !strcasecmp(kind, "imu")) {
-        da(l, cx, cy, 14, 0, 360, main, 1);
-        da(l, cx, cy, 6, 0, 360, main, 1);
-        dl(l, cx - 13, cy, cx + 13, cy, accent, 2);
-        dl(l, cx, cy - 13, cx, cy + 13, accent, 2);
-        dl(l, cx, cy, cx + 10, cy - 10, main, 2);
-    } else if (!strcasecmp(kind, "gps") || !strcasecmp(kind, "gnss")) {
-        da(l, cx, y2 - 8, 7, 210, 330, main, 2);
-        da(l, cx, y2 - 8, 13, 210, 330, main, 2);
-        da(l, cx, y2 - 8, 19, 210, 330, main, 1);
-        dr(l, cx - 2, y2 - 10, cx + 2, y2 - 6, accent, 0, 0, 2);
-    } else if (!strcasecmp(kind, "battery") || !strcasecmp(kind, "power")) {
-        dr(l, x1 + 4, y1 + 10, x2 - 8, y2 - 5, 0, main, 2, 2);
-        dr(l, x2 - 7, cy - 4, x2 - 3, cy + 4, main, 0, 0, 1);
-        dr(l, x1 + 8, y1 + 14, x1 + 19, y2 - 9, accent, 0, 0, 1);
+    if (!strcasecmp(glyph, "cube")) {
+        draw_cube(l, cx, cy, false);
+    } else if (!strcasecmp(glyph, "cone")) {
+        draw_cone(l, cx, cy);
+    } else if (!strcasecmp(glyph, "whitecube")) {
+        draw_cube(l, cx, cy, true);
     } else {
-        dr(l, x1 + 4, y1 + 4, x2 - 4, y2 - 4, 0, main, 2, 2);
-        dl(l, x1 + 4, cy, x2 - 4, cy, accent, 1);
-        dl(l, cx, y1 + 4, cx, y2 - 4, accent, 1);
-        dr(l, cx - 2, cy - 2, cx + 2, cy + 2, main, 0, 0, 2);
+        draw_sphere(l, cx, cy);
     }
 }
 
@@ -631,6 +701,7 @@ static void build_card(lv_obj_t *parent, int idx)
 {
     sb_cap_t *cap = &g_caps.caps[idx];
     lv_obj_t *card = mk_panel(parent, 0, 0, 252, 124, SB_PANEL_DARK, SB_LINE);
+    lv_obj_set_style_radius(card, 10, 0);
     lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(card, card_click_cb, LV_EVENT_CLICKED, cap);
     lv_obj_set_style_bg_color(card, lv_color_hex(0x141418), LV_STATE_PRESSED);
@@ -639,22 +710,25 @@ static void build_card(lv_obj_t *parent, int idx)
     lv_obj_t *accent = mk_obj(card, 0, 0, 3, 124);
     set_bg(accent, sb_result_color(cap->result), LV_OPA_COVER);
 
-    lv_obj_t *ibox = mk_panel(card, 10, 10, 46, 46, SB_BLACK, SB_LINE);
+    /* 64px primitive glyph viewport: cube / sphere / cone / white cube. */
+    lv_obj_t *ibox = mk_panel(card, 12, 30, 64, 64, 0x07070A, SB_LINE);
+    lv_obj_set_style_radius(ibox, 12, 0);
+    lv_obj_set_style_border_opa(ibox, LV_OPA_60, 0);
     lv_obj_add_event_cb(ibox, icon_draw_cb, LV_EVENT_DRAW_MAIN, cap);
 
     lv_obj_t *lab = mk_label(card, cap->label, &pk_mono_12, SB_TEXT);
-    lv_obj_set_pos(lab, 64, 10);
-    lv_obj_set_width(lab, 176);
+    lv_obj_set_pos(lab, 88, 10);
+    lv_obj_set_width(lab, 154);
     lv_label_set_long_mode(lab, LV_LABEL_LONG_DOT);
 
     lv_obj_t *sum = mk_label(card, cap->summary, &pk_mono_12, SB_DIM);
-    lv_obj_set_pos(sum, 64, 27);
-    lv_obj_set_size(sum, 176, 32);
+    lv_obj_set_pos(sum, 88, 28);
+    lv_obj_set_size(sum, 154, 34);
     lv_label_set_long_mode(sum, LV_LABEL_LONG_WRAP);
 
     lv_obj_t *id = mk_label(card, cap->id, &pk_mono_12, SB_FAINT);
-    lv_obj_set_pos(id, 64, 62);
-    lv_obj_set_width(id, 176);
+    lv_obj_set_pos(id, 88, 64);
+    lv_obj_set_width(id, 154);
     lv_label_set_long_mode(id, LV_LABEL_LONG_DOT);
 
     lv_obj_t *dot = mk_obj(card, 12, 103, 6, 6);

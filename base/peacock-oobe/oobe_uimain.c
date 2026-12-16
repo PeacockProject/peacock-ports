@@ -51,6 +51,50 @@ static char *read_trim(const char *path) {
     return buf[0] ? buf : NULL;
 }
 
+// Read a model string (DT / DMI) that may end in NUL bytes rather than a newline.
+static int read_model_file(const char *path, char *out, size_t cap) {
+    FILE *f = fopen(path, "r");
+    if(!f) return 0;
+    char buf[256];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    for(size_t i = 0; i < n; i++)
+        if(buf[i] == '\0' || buf[i] == '\n' || buf[i] == '\r') { buf[i] = '\0'; break; }
+    size_t len = strlen(buf);
+    while(len && (buf[len-1] == ' ' || buf[len-1] == '\t')) buf[--len] = '\0';
+    if(!len) return 0;
+    snprintf(out, cap, "%s", buf);
+    return 1;
+}
+
+// Hardware name for the welcome copy: device-tree model first (phones/ARM boards), then DMI.
+static int detect_device_name(char *out, size_t cap) {
+    static const char *paths[] = {
+        "/proc/device-tree/model",
+        "/sys/firmware/devicetree/base/model",
+        "/sys/class/dmi/id/product_name",
+        "/sys/class/dmi/id/board_name",
+        "/sys/class/dmi/id/sys_vendor",
+    };
+    for(size_t i = 0; i < sizeof paths / sizeof paths[0]; i++)
+        if(read_model_file(paths[i], out, cap)) return 1;
+    return 0;
+}
+
+// Friendly display name for an active-flavor slug (never show the raw lowercase slug).
+static const char *flavor_display_name(const char *slug) {
+    static const struct { const char *slug, *name; } map[] = {
+        {"arch", "Arch"}, {"fedora", "Fedora"}, {"debian", "Debian"},
+        {"alpine", "Alpine Linux"}, {"opensuse", "openSUSE"},
+        {"kali", "Kali Linux"}, {"void", "Void Linux"},
+    };
+    if(!slug || !*slug) return NULL;
+    for(size_t i = 0; i < sizeof map / sizeof map[0]; i++)
+        if(strcmp(slug, map[i].slug) == 0) return map[i].name;
+    return "PeacockOS";
+}
+
 int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answers_file) {
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
@@ -64,6 +108,9 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answ
     char *af = read_trim("/etc/peacock/active-flavor");
     if(af) snprintf(flavor, sizeof flavor, "%s", af);
     else if(root) { const char *b = strrchr(root, '/'); snprintf(flavor, sizeof flavor, "%s", b ? b + 1 : root); }
+
+    static char device[256] = "";
+    if(!detect_device_name(device, sizeof device)) device[0] = '\0';
 
     // Blueprint source: <genmirror blueprints base>/<flavor>, from /etc/peacock/blueprints-base.
     static char bp_base[512] = "";
@@ -159,7 +206,9 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answ
     cfg.screen_w = sw;
     cfg.screen_h = sh;
     cfg.scale_pct = 100;
+    cfg.device_name = device[0] ? device : NULL;
     cfg.flavor = flavor[0] ? flavor : NULL;
+    cfg.flavor_name = flavor[0] ? flavor_display_name(flavor) : NULL;
     cfg.root = root ? root : "/";
     cfg.blueprint_base_url = bp_base[0] ? bp_base : NULL;
     cfg.blueprint_pubkey = "/etc/feather/genmirror.pub";
