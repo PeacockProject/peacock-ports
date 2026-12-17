@@ -4,6 +4,9 @@ architecture = "armv7"
 soc = "msm8960"
 status = "stable"
 flash_method = "heimdall-bootimg"
+codenames = ["jflte", "jfltexx"]
+aliases = ["samsung-jflte"]
+usb_vids = ["04e8"]
 
 # Support matrix surfaced by the peacock-builder GUI. Values: ok | partial | none.
 [support]
@@ -40,3 +43,9 @@ keep_fb_refresher_with_dm = false
 xorg_force_vt1 = false
 use_fb_refresher = true
 legacy_rootfs_ext4 = true
+
+[flash]
+partitions = ["recovery"]
+recovery_block = "/dev/block/mmcblk0p21"
+boot_partition = "boot"
+set_active = ""

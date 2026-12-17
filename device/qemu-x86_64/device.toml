@@ -4,6 +4,9 @@ architecture = "x86_64"
 soc = "qemu / uefi"
 status = "stable"
 flash_method = "qemu"
+codenames = ["qemu-x86_64"]
+aliases = []
+usb_vids = []
 
 # Support matrix surfaced by the peacock-builder GUI. Values: ok | partial | none.
 # QEMU is a virtual target — radios/cameras/sensors don't exist by definition,

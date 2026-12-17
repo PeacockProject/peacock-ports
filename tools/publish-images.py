@@ -41,7 +41,27 @@ KINDS = {
 DEFAULT_LIVE = "/home/tiel/peacock/peacock-services/caddy/config/genmirror"
 DEFAULT_SIGN_BIN = "/home/tiel/peacock/peacock-builder/bin/ftr-sign"
 DEFAULT_SIGN_KEY = "/home/tiel/peacock/peacock-builder/keys/genmirror/genmirror.sec"
+DEFAULT_PORTS_ROOT = str(Path(__file__).resolve().parents[1])
 ARCHES = ("aarch64", "armv7h", "x86_64")
+
+# Fallback manufacturer -> USB vendor IDs for the MTP hint in devices.toml.
+# Ports can override with `usb_vids = [...]` in device.toml [device].
+VENDOR_USB_VIDS = {
+    "xiaomi": ["2717"],
+    "redmi": ["2717"],
+    "oppo": ["22d9"],
+    "realme": ["22d9"],
+    "oneplus": ["2a70"],
+    "samsung": ["04e8"],
+    "google": ["18d1"],
+    "motorola": ["22b8"],
+    "sony": ["0fce"],
+    "huawei": ["12d1"],
+    "honor": ["12d1"],
+    "nokia": ["2e04"],
+    "fairphone": ["2ae5"],
+    "vivo": ["2d95"],
+}
 
 
 def sha256_file(path: Path) -> str:
@@ -329,9 +349,187 @@ def write_index(images_root: Path, sign_bin: Path, sign_key: Path, dry_run: bool
     print(f"published index.toml ({len(rows)} image(s))")
 
 
+def toml_value(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return "[" + ", ".join(toml_string(str(v)) for v in value) + "]"
+    if isinstance(value, int):
+        return str(value)
+    return toml_string(str(value))
+
+
+def load_toml_file(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    with path.open("rb") as fh:
+        return tomllib.load(fh)
+
+
+def collect_devices(ports_root: Path, images_root: Path) -> list[dict]:
+    """Build the desktop catalog from peacock-ports device directories."""
+    device_root = ports_root / "device"
+    if not device_root.is_dir():
+        return []
+    rows = []
+    for dev_toml in sorted(device_root.glob("*/device.toml")):
+        port = dev_toml.parent.name
+        dev_data = load_toml_file(dev_toml)
+        dev = dev_data.get("device", {}) or {}
+        status = load_toml_file(dev_toml.parent / "status.toml")
+        status_dev = status.get("device", {}) or {}
+        status_sw = status.get("software", {}) or {}
+        flash_method = dev.get("flash_method", "")
+        prp_pkg = f"prp-{port}"
+        has_prp_pkg = (device_root / prp_pkg / "package.toml").is_file()
+        has_prp_image = (images_root / "prp" / port / "current").exists()
+        if not has_prp_pkg and not has_prp_image and flash_method != "qemu":
+            # Not a supported PeacockOS target with a PRP recovery image.
+            continue
+
+        name = status_dev.get("name") or dev.get("name") or port
+        manufacturer = status_dev.get("manufacturer") or ""
+        if not manufacturer:
+            manufacturer = name.split(" ", 1)[0] if " " in name else ""
+        codenames = list(dev.get("codenames") or [])
+        if not codenames:
+            code = status_dev.get("codename") or ""
+            if code:
+                codenames = [code]
+        aliases = list(dev.get("aliases") or [port])
+        if port not in aliases:
+            aliases.append(port)
+        vids = list(dev.get("usb_vids") or [])
+        if not vids:
+            vids = list(VENDOR_USB_VIDS.get(manufacturer.lower(), []))
+
+        row = {
+            "port": port,
+            "name": name,
+            "manufacturer": manufacturer,
+            "arch": dev.get("architecture") or status.get("hardware", {}).get("architecture") or "",
+            "status": dev.get("status") or status_sw.get("maturity") or "testing",
+            "codenames": codenames,
+            "aliases": aliases,
+            "usb_vids": vids,
+            "flash_method": flash_method,
+            "prp_image": bool(has_prp_image or has_prp_pkg),
+            "prp_package": prp_pkg if has_prp_pkg else "",
+        }
+
+        bootloader = None
+        mk_pkg = f"minkernel-{port}"
+        if (device_root / mk_pkg / "package.toml").is_file():
+            bootloader = {
+                "kind": "minkernel",
+                "package": mk_pkg,
+                "image": f"mk/{port}",
+            }
+        else:
+            soc = dev.get("soc") or ""
+            lk_pkg = f"lk2nd-{soc}" if soc else ""
+            if lk_pkg and (device_root / lk_pkg / "package.toml").is_file():
+                bootloader = {"kind": "lk2nd", "package": lk_pkg, "image": ""}
+        row["bootloader"] = bootloader
+
+        flash = dev_data.get("flash")
+        if not isinstance(flash, dict):
+            flash = {}
+        if not flash:
+            if flash_method.startswith("fastboot"):
+                flash = {
+                    "partitions": ["recovery"],
+                    "require_product": "",
+                    "boot_partition": "boot",
+                    "lk2nd_partition": "lk2nd",
+                    "lk2nd_split_boot": False,
+                    "set_active": "",
+                }
+            elif flash_method == "adb-dd":
+                flash = {"recovery_block": "/dev/block/by-name/recovery"}
+            elif flash_method.startswith("heimdall"):
+                flash = {"partitions": ["recovery"]}
+        row["flash"] = flash
+        rows.append(row)
+    return rows
+
+
+def render_devices_catalog(rows: list[dict], channel: str) -> str:
+    lines = [
+        "# Machine-readable device catalog for PeacockBuilder.",
+        "# Generated by peacock-ports/tools/publish-images.py — do not edit.",
+        "schema = 1",
+        f"channel = {toml_string(channel)}",
+    ]
+    for row in rows:
+        lines += [
+            "",
+            "[[device]]",
+            f"port = {toml_string(row['port'])}",
+            f"name = {toml_string(row['name'])}",
+            f"manufacturer = {toml_string(row['manufacturer'])}",
+            f"arch = {toml_string(row['arch'])}",
+            f"status = {toml_string(row['status'])}",
+            f"codenames = {toml_value(row['codenames'])}",
+            f"aliases = {toml_value(row['aliases'])}",
+            f"usb_vids = {toml_value(row['usb_vids'])}",
+            f"flash_method = {toml_string(row['flash_method'])}",
+        ]
+        prp = f"{{ image = {toml_value(row['prp_image'])}"
+        if row.get("prp_package"):
+            prp += f", package = {toml_string(row['prp_package'])}"
+        prp += " }"
+        lines.append(f"prp = {prp}")
+        boot = row.get("bootloader")
+        if boot:
+            parts = [f"kind = {toml_string(boot['kind'])}",
+                     f"package = {toml_string(boot['package'])}"]
+            if boot.get("image"):
+                parts.append(f"image = {toml_string(boot['image'])}")
+            lines.append("bootloader = { " + ", ".join(parts) + " }")
+        else:
+            lines.append('bootloader = { kind = "none" }')
+        flash = row.get("flash") or {}
+        if flash:
+            lines.append("")
+            lines.append("[device.flash]")
+            for key in sorted(flash):
+                lines.append(f"{key} = {toml_value(flash[key])}")
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def write_devices_catalog(
+    ports_root: Path,
+    live: Path,
+    channel: str,
+    sign_bin: Path,
+    sign_key: Path,
+    dry_run: bool,
+) -> None:
+    images_root = live / channel / "images"
+    rows = collect_devices(ports_root, images_root)
+    text = render_devices_catalog(rows, channel)
+    catalog_path = live / channel / "devices.toml"
+    if dry_run:
+        print(f"plan devices.toml ({len(rows)} device(s))")
+        return
+    catalog_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = catalog_path.with_name(".devices.toml.tmp")
+    tmp.write_text(text)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, catalog_path)
+    sign_file(catalog_path, sign_bin, sign_key)
+    print(f"published devices.toml ({len(rows)} device(s))")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", default=os.environ.get("PKGD_LIVE", DEFAULT_LIVE))
+    parser.add_argument(
+        "--ports-root",
+        default=os.environ.get("PEACOCK_PORTS", DEFAULT_PORTS_ROOT),
+        help="peacock-ports checkout to read device.toml/status.toml from",
+    )
     parser.add_argument(
         "--channel", default=os.environ.get("PKGD_CHANNEL", "edge"),
         help="package channel to publish from (default: edge)",
@@ -391,6 +589,9 @@ def main() -> int:
         if not args.dry_run:
             update_current(images_root)
         write_index(images_root, sign_bin, sign_key, args.dry_run)
+        write_devices_catalog(
+            Path(args.ports_root), live, args.channel, sign_bin, sign_key, args.dry_run
+        )
     finally:
         if lock is not None:
             fcntl.flock(lock, fcntl.LOCK_UN)

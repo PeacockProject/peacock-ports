@@ -4,6 +4,9 @@ architecture = "aarch64"
 soc = "msm8953"
 status = "stable"
 flash_method = "fastboot-bootimg"
+codenames = ["daisy"]
+aliases = ["xiaomi-daisy"]
+usb_vids = ["2717"]
 
 # Support matrix surfaced by the peacock-builder GUI. Values: ok | partial | none.
 [support]
@@ -42,3 +45,11 @@ keep_fb_refresher_with_dm = false
 xorg_force_vt1 = true
 use_fb_refresher = false
 legacy_rootfs_ext4 = false
+
+[flash]
+partitions = ["recovery"]
+require_product = "MinKernel"
+boot_partition = "boot_a"
+lk2nd_partition = "lk2nd"
+lk2nd_split_boot = false
+set_active = ""

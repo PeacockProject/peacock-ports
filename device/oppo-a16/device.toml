@@ -4,6 +4,9 @@ architecture = "aarch64"
 soc = "mt6765"
 status = "testing"
 flash_method = "fastboot-bootimg"
+codenames = ["oppo6765", "a16"]
+aliases = ["oppo-a16"]
+usb_vids = ["22d9"]
 
 # Support matrix surfaced by the peacock-builder GUI. Values: ok | partial | none.
 # Add a "<key>_note" sibling when the state benefits from a short user-facing
@@ -44,3 +47,11 @@ keep_fb_refresher_with_dm = false
 xorg_force_vt1 = false
 use_fb_refresher = false
 legacy_rootfs_ext4 = false
+
+[flash]
+partitions = ["recovery"]
+require_product = ""
+boot_partition = "boot"
+lk2nd_partition = "lk2nd"
+lk2nd_split_boot = false
+set_active = ""

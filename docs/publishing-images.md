@@ -22,6 +22,10 @@ https://genmirror.peacockos.org/edge/images/
   mk/<device>/<version>/<image>.img.sig
   mk/<device>/<version>/image.toml
   mk/<device>/current -> <version>
+
+https://genmirror.peacockos.org/edge/
+  devices.toml
+  devices.toml.sig
 ```
 
 `<device>` is the package name without the `prp-` or `minkernel-` prefix
@@ -65,6 +69,67 @@ The pkg-worker now calls the publisher automatically after it publishes a
 `prp-*` or `minkernel-*` feather package, so a normal queued image rebuild
 updates both trees in one job. The tool is also safe to run by hand after a
 manual package publication; it is idempotent and takes an exclusive lock.
+
+## Device catalog (`devices.toml`)
+
+Each run also writes and signs `<live>/<channel>/devices.toml` (with detached
+minisign signature `devices.toml.sig`). This is the single source of truth for
+PeacockBuilder's supported devices, codename aliases, and flash recipes — the
+desktop client never hardcodes device compatibility.
+
+It is generated from `device/*/device.toml` plus the optional
+`status.toml` in each port directory. A port is included when it has a
+`prp-<port>/package.toml`, a published `images/prp/<port>/current` link, or
+`flash_method = "qemu"`. Other ports are skipped.
+
+Per-device fields and where they come from:
+
+| Field | Source |
+| --- | --- |
+| `port` | directory name `device/<port>/` |
+| `name` | `status.toml` `[device].name`, else `device.toml` `[device].name`, else the port |
+| `manufacturer` | `status.toml` `[device].manufacturer`, else the first word of `name` |
+| `arch` | `device.toml` `[device].architecture`, else `status.toml` `[hardware].architecture` |
+| `status` | `device.toml` `[device].status`, else `status.toml` `[software].maturity`, else `"testing"` |
+| `codenames` | `device.toml` `[device].codenames`, else `status.toml` `[device].codename` |
+| `aliases` | `device.toml` `[device].aliases` (always includes `port`) |
+| `usb_vids` | `device.toml` `[device].usb_vids`, else the manufacturer VID table in the publisher |
+| `flash_method` | `device.toml` `[device].flash_method` |
+| `prp` | `{ image = bool, package = "prp-<port>" }` when the PRP package or image exists |
+| `bootloader` | `minkernel-<port>` package → `kind = "minkernel"`, `image = "mk/<port>"`; else `lk2nd-<soc>` package → `kind = "lk2nd"`; else `{ kind = "none" }` |
+| `[device.flash]` | the port's `device.toml` `[flash]` table (see defaults below) |
+
+Flash recipes are data-owned in each port's `device.toml` `[flash]` table.
+When the table is absent the publisher fills per-method defaults:
+
+- `fastboot*`: `partitions = ["recovery"]`, `require_product = ""`, `boot_partition = "boot"`, `lk2nd_partition = "lk2nd"`, `lk2nd_split_boot = false`, `set_active = ""`.
+- `adb-dd`: `recovery_block = "/dev/block/by-name/recovery"`.
+- `heimdall*`: `partitions = ["recovery"]`.
+- `qemu`: no `[device.flash]` table, and `bootloader = { kind = "none" }`.
+
+Example `device.toml` identity and recipe fields:
+
+```toml
+[device]
+name = "Xiaomi Mi A2 Lite"
+manufacturer = "Xiaomi"
+codenames = ["daisy"]
+aliases = ["xiaomi-daisy"]
+usb_vids = ["2717"]
+flash_method = "fastboot-bootimg"
+# ...existing build fields...
+
+[flash]
+partitions = ["recovery"]
+require_product = "MinKernel"
+boot_partition = "boot_a"
+```
+
+Consumers (PeacockBuilder) verify `devices.toml` against `devices.toml.sig`
+with the genmirror public key and fail closed on a missing or invalid
+signature. Images referenced through `prp` / `bootloader` are resolved via the
+signed `images/index.toml`, and each downloaded image is checked by sha256 and
+its detached `.sig` before flashing.
 
 ## Build tooling
 
