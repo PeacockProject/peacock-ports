@@ -232,7 +232,7 @@ class ToolResolver:
 
 
 def load_index(base_url: str, arch: str, timeout: float = 30.0) -> dict[str, str]:
-    url = f"{base_url.rstrip('/')}/peacock/{arch}/index.toml"
+    url = f"{base_url.rstrip('/')}/edge/{arch}/index.toml"
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
             data = tomllib.load(resp)
@@ -292,7 +292,7 @@ def dispatch(
     base_url: str, token: str, arch: str, package: str, ref: str
 ) -> dict:
     url = (
-        f"{base_url.rstrip('/')}/peacock/{urllib.parse.quote(arch)}/"
+        f"{base_url.rstrip('/')}/edge/{urllib.parse.quote(arch)}/"
         f"{urllib.parse.quote(package)}"
     )
     return _request_json(url, token=token, method="UPDATE", payload={"ref": ref})
