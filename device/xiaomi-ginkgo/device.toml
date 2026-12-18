@@ -8,7 +8,7 @@ codenames = ["ginkgo"]
 aliases = ["xiaomi-ginkgo", "redmi-note-8"]
 usb_vids = ["2717"]
 
-# Support matrix surfaced by the peacock-builder GUI. Values: ok | partial | none.
+# Support matrix surfaced by Peacock GUI. Values: ok | partial | none.
 #
 # Sourced from the ginkgo tree's own "flesh out the board" commit, which
 # enumerates what it brought up, and from the DTS comments. Anything the tree

@@ -125,7 +125,7 @@ soc = "mt6765"                     # SoC codename (also legacy lk2nd-<soc> resol
 status = "testing"                 # stable | testing | experimental | partial | unsupported
 flash_method = "fastboot-bootimg"  # fastboot-bootimg | heimdall-bootimg
 
-# Optional support matrix surfaced by the peacock-builder GUI.
+# Optional support matrix surfaced by Peacock GUI.
 # Values: ok | partial | none. Add "<key>_note" for user-facing context.
 [support]
 touch = "ok"

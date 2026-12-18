@@ -8,7 +8,7 @@ codenames = ["jflte", "jfltexx"]
 aliases = ["samsung-jflte"]
 usb_vids = ["04e8"]
 
-# Support matrix surfaced by the peacock-builder GUI. Values: ok | partial | none.
+# Support matrix surfaced by Peacock GUI. Values: ok | partial | none.
 [support]
 touch = "ok"
 gpu = "ok"

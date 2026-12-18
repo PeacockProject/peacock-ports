@@ -74,7 +74,7 @@ manual package publication; it is idempotent and takes an exclusive lock.
 
 Each run also writes and signs `<live>/<channel>/devices.toml` (with detached
 minisign signature `devices.toml.sig`). This is the single source of truth for
-PeacockBuilder's supported devices, codename aliases, and flash recipes — the
+Peacock GUI's supported devices, codename aliases, and flash recipes — the
 desktop client never hardcodes device compatibility.
 
 It is generated from `device/*/device.toml` plus the optional
@@ -125,7 +125,7 @@ require_product = "MinKernel"
 boot_partition = "boot_a"
 ```
 
-Consumers (PeacockBuilder) verify `devices.toml` against `devices.toml.sig`
+Consumers (Peacock GUI) verify `devices.toml` against `devices.toml.sig`
 with the genmirror public key and fail closed on a missing or invalid
 signature. Images referenced through `prp` / `bootloader` are resolved via the
 signed `images/index.toml`, and each downloaded image is checked by sha256 and

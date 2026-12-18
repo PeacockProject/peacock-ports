@@ -8,7 +8,7 @@ codenames = ["oppo6765", "a16"]
 aliases = ["oppo-a16"]
 usb_vids = ["22d9"]
 
-# Support matrix surfaced by the peacock-builder GUI. Values: ok | partial | none.
+# Support matrix surfaced by Peacock GUI. Values: ok | partial | none.
 # Add a "<key>_note" sibling when the state benefits from a short user-facing
 # explanation.
 [support]

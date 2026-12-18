@@ -8,7 +8,7 @@ codenames = ["daisy"]
 aliases = ["xiaomi-daisy"]
 usb_vids = ["2717"]
 
-# Support matrix surfaced by the peacock-builder GUI. Values: ok | partial | none.
+# Support matrix surfaced by Peacock GUI. Values: ok | partial | none.
 [support]
 touch = "ok"
 gpu = "ok"
