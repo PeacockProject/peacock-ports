@@ -10,7 +10,7 @@
 
 [package]
 name = "minkernel-xiaomi-daisy"
-version = "0.0.19"
+version = "0.0.20"
 description = "MinKernel (mk) stage0 chainloader boot.img for Xiaomi Mi A2 Lite (daisy / MSM8953)"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
@@ -18,8 +18,8 @@ description = "MinKernel (mk) stage0 chainloader boot.img for Xiaomi Mi A2 Lite 
 layout = "system"
 
 [build]
-source = "https://github.com/PeacockProject/MinKernel/archive/fdaa3470c7e58265f020944388614f33875f4317.tar.gz"
-checksum = ""
+source = "https://github.com/PeacockProject/MinKernel/archive/28f8293161992ec5142ddf0cfcaa608a0b78e055.tar.gz"
+checksum = "5c8262fda027c9b445ceb89dfbe71092ac0a4bb3c2e83aae31cc04f9350e4013"
 type = "bootloader"
 # llvm bundles clang/ld.lld/llvm-objcopy; mkbootimg replaces the old
 # android-tools package name. The standalone clang/lld/android-tools names no
