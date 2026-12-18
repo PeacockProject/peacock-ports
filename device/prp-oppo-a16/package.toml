@@ -27,7 +27,7 @@
 
 [package]
 name = "prp-oppo-a16"
-version = "0.0.30"
+version = "0.0.31"
 description = "PRP (Peacock Recovery Project) recovery boot.img for OPPO A16 (MT6765)"
 depends = ["linux-oppo-a16", "busybox"]
 
@@ -37,9 +37,11 @@ layout = "system"
 
 [build]
 # Pinned to the commit the verified PRP images were built from; a moving
-# branch cannot be checksum-verified.
-source = "https://github.com/PeacockProject/PRP/archive/59a988f049bbb05245f5bce68c7bcd80c5e24989.tar.gz"
-checksum = "b88cba9c311e246183eae2d6380e921f7d52d4432c2dd9d536720ecba8a27d62"
+# branch cannot be checksum-verified. f538720 adds prpd (install daemon with
+# desktop-forwarded internet) and the LVGL 9.6.0 GUI port (calibrated touch,
+# blueprint catalogs, coalesced fbdev flush).
+source = "https://github.com/PeacockProject/PRP/archive/f5387204d742856a2d4b1ad1e97f771f88f10390.tar.gz"
+checksum = "3c3de029222667abc98ea387f224df6fb770023fea047c4746738bbb35a038e0"
 type = "raw"
 build_deps = ["gcc", "make", "mkbootimg", "zig", "python", "cpio", "gzip", "coreutils", "sed", "file", "gawk", "e2fsprogs", "curl", "tar", "findutils"]
 build_dep_packages = ["linux-oppo-a16", "busybox", "peacock-splash"]

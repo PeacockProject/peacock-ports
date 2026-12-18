@@ -36,8 +36,9 @@ PY
   # checkout and rebuilds the shared ports with the Peacock CLI. Inside this
   # package sandbox there is no such checkout (and no host Peacock); the shared
   # ports are published, signed aarch64 packages in genmirror. Install those
-  # verified artifacts directly, keep the locally built prp-gui/prp-runtime/
-  # prp-base packages unsigned, and stage the kernel modules from the build dep.
+  # verified artifacts directly, keep the locally built prp-gui/prpd/
+  # prp-runtime/prp-base packages unsigned, and stage the kernel modules from
+  # the build dep.
   python3 - <<'PY'
 from pathlib import Path
 
@@ -101,9 +102,10 @@ printf '[[repos]]\\nname = "%s"\\nurl = "%s/%s/%s"\\npubkey = "%s"\\n' \\
 "$FTR" install --root "$STAGE" --arch "$ARCH" \\
   busybox dropbear util-linux-prp e2fsprogs-prp wpa_supplicant peacock-splash \\
   ca-certificates openssl-prp curl-prp feather peacock-mkinitfs peacock-init-wrapper mkbootimg
-# prp-gui/prp-runtime/prp-base are built here, not published.
+# prp-gui/prpd/prp-runtime/prp-base are built here, not published.
 "$FTR" install --root "$STAGE" --allow-unsigned \\
   "$REPO/prp-gui-0.1.0-$ARCH.feather" \\
+  "$REPO/prpd-0.1.0-$ARCH.feather" \\
   "$REPO/prp-runtime-0.1.0-$ARCH.feather" \\
   "$REPO/prp-base-0.1.0-$ARCH.feather"'''
 assert old_install in s, "assemble install anchor missing"
