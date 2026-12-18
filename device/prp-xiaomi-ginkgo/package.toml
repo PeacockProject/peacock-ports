@@ -20,7 +20,7 @@
 
 [package]
 name = "prp-xiaomi-ginkgo"
-version = "0.0.2"
+version = "0.0.3"
 description = "PRP (Peacock Recovery Project) recovery boot.img for Xiaomi Redmi Note 8 (ginkgo / SM6125)"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
@@ -29,11 +29,12 @@ layout = "system"
 
 [build]
 # Pinned to the commit the ginkgo image was built from; a moving branch cannot
-# be checksum-verified. f538720 keeps the header-v2 build-bootimg.sh split and
-# firmware precedence, and adds prpd (install daemon with desktop-forwarded
-# internet) plus the LVGL 9.6.0 GUI port.
-source = "https://github.com/PeacockProject/PRP/archive/f5387204d742856a2d4b1ad1e97f771f88f10390.tar.gz"
-checksum = "3c3de029222667abc98ea387f224df6fb770023fea047c4746738bbb35a038e0"
+# be checksum-verified. 9900f8b keeps the header-v2 build-bootimg.sh split and
+# firmware precedence, adds prpd (install daemon with desktop-forwarded
+# internet) plus the LVGL 9.6.0 GUI port, and falls back to packing the kernel
+# whole when a header-v2 payload carries no FDT trailer.
+source = "https://github.com/PeacockProject/PRP/archive/9900f8b7d6caac98d2041c8eaea25396fd18d0bf.tar.gz"
+checksum = "3f068da299bee28b95536c8b84653903e23a13132cb17a40eddbc505e64e10ee"
 # zig: PRP cross-compiles its static musl initramfs binaries with `zig cc`.
 # curl is intentionally not declared: it is already present in the build
 # sandbox (pulled by base) and declaring it broke dependency installation.

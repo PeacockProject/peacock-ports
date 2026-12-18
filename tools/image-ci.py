@@ -342,7 +342,10 @@ def dispatch_and_wait(
             log_tail = ""
             try:
                 with_log = job_status(base_url, token, uuid, include_log=True)
-                log_tail = (with_log.get("log") or "").strip()
+                raw_log = with_log.get("log") or ""
+                if isinstance(raw_log, list):
+                    raw_log = "\n".join(str(line) for line in raw_log)
+                log_tail = raw_log.strip()
             except CiError:
                 pass
             message = f"{arch}/{package} failed: {detail}"

@@ -27,7 +27,7 @@
 
 [package]
 name = "prp-oppo-a16"
-version = "0.0.31"
+version = "0.0.32"
 description = "PRP (Peacock Recovery Project) recovery boot.img for OPPO A16 (MT6765)"
 depends = ["linux-oppo-a16", "busybox"]
 
@@ -37,11 +37,12 @@ layout = "system"
 
 [build]
 # Pinned to the commit the verified PRP images were built from; a moving
-# branch cannot be checksum-verified. f538720 adds prpd (install daemon with
+# branch cannot be checksum-verified. 9900f8b adds prpd (install daemon with
 # desktop-forwarded internet) and the LVGL 9.6.0 GUI port (calibrated touch,
-# blueprint catalogs, coalesced fbdev flush).
-source = "https://github.com/PeacockProject/PRP/archive/f5387204d742856a2d4b1ad1e97f771f88f10390.tar.gz"
-checksum = "3c3de029222667abc98ea387f224df6fb770023fea047c4746738bbb35a038e0"
+# blueprint catalogs, coalesced fbdev flush), and falls back to packing a
+# header-v2 kernel without an FDT trailer when the bootloader supplies the DT.
+source = "https://github.com/PeacockProject/PRP/archive/9900f8b7d6caac98d2041c8eaea25396fd18d0bf.tar.gz"
+checksum = "3f068da299bee28b95536c8b84653903e23a13132cb17a40eddbc505e64e10ee"
 type = "raw"
 build_deps = ["gcc", "make", "mkbootimg", "zig", "python", "cpio", "gzip", "coreutils", "sed", "file", "gawk", "e2fsprogs", "curl", "tar", "findutils"]
 build_dep_packages = ["linux-oppo-a16", "busybox", "peacock-splash"]
