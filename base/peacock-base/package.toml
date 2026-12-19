@@ -1,9 +1,10 @@
 [package]
 name = "peacock-base"
-version = "0.1.3"
+version = "0.1.4"
 description = "PeacockOS base metapackage — compatibility entry point for peacock-runtime. The runtime set owns PID 1, the base userland, and ftr; guest flavors remain separate payloads."
 libc = "glibc"
-depends = ["peacock-runtime"]
+# USB networking must be available before OOBE enters the guest flavor.
+depends = ["peacock-runtime", "peacock-netdbg"]
 
 [install]
 layout = "meta"
