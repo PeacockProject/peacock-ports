@@ -16,20 +16,22 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
 )
 
 type service struct {
-	ui      *os.File
-	config  *tls.Config
-	pin     string
-	mu      sync.Mutex
-	active  bool
-	retry   time.Time
-	page    json.RawMessage
-	pending map[string]net.Conn
+	ui        *os.File
+	config    *tls.Config
+	pin       string
+	mu        sync.Mutex
+	active    bool
+	retry     time.Time
+	page      json.RawMessage
+	pending   map[string]net.Conn
+	openProxy func() (net.Listener, error)
 }
 
 type request struct {
@@ -55,7 +57,7 @@ func newService(ui *os.File) (*service, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	s := &service{ui: ui, pin: fmt.Sprintf("%06d", n), pending: map[string]net.Conn{},
+	s := &service{ui: ui, openProxy: listenProxy, pin: fmt.Sprintf("%06d", n), pending: map[string]net.Conn{},
 		config: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: priv}}}}
 	sum := sha256.Sum256(der)
 	return s, fmt.Sprintf("%X-%s", sum[:6], s.pin), nil
@@ -114,6 +116,28 @@ func main() {
 			c.Close()
 		}
 	}
+}
+
+// The base runs before the flavor's network manager. A successful bind
+// alone doesn't guarantee that a fetcher can reach 127.0.0.1.
+func listenProxy() (net.Listener, error) {
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		return nil, err
+	}
+	if lo.Flags&net.FlagUp == 0 {
+		if err := exec.Command("/usr/bin/busybox", "ip", "link", "set", "lo", "up").Run(); err != nil {
+			return nil, err
+		}
+	}
+	// A UDP dial checks the local route without sending any traffic or
+	// injecting a fake client into the proxy's accept queue.
+	route, err := net.Dial("udp4", "127.0.0.1:80")
+	if err != nil {
+		return nil, err
+	}
+	route.Close()
+	return net.Listen("tcp4", "127.0.0.1:0")
 }
 
 func (s *service) handle(raw net.Conn) {
@@ -199,9 +223,11 @@ func (s *service) handle(raw net.Conn) {
 		case "internet":
 			if proxy == nil {
 				var err error
-				proxy, err = net.Listen("tcp4", "127.0.0.1:0")
+				proxy, err = s.openProxy()
 				if err != nil {
-					return
+					fmt.Fprintln(os.Stderr, "oobed: USB proxy:", err)
+					fmt.Fprintf(s.ui, "proxy-error %d", q.Revision)
+					continue
 				}
 				go s.forward(proxy)
 			}

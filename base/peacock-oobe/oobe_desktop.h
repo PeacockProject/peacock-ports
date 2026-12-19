@@ -172,6 +172,10 @@ static void desktop_command(char *msg, size_t n) {
     unsigned rev;
     char action[16];
     if (!W.paired || sscanf(msg, "%15s %u", action, &rev) != 2 || rev != W.revision) return;
+    if (!strcmp(action, "proxy-error")) {
+        snprintf(W.error, sizeof W.error, "Could not start USB internet sharing. Try sharing again or use Wi-Fi.");
+        return;
+    }
     if (!strcmp(action, "internet") && needs_internet()) {
         int port;
         long long epoch;
