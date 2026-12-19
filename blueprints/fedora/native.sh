@@ -289,7 +289,7 @@ configure_repo_alpine() {
 		chmod 0644 "$flavor_root/etc/apk/keys/$key_name"
 	fi
 	repos="$flavor_root/etc/apk/repositories"
-	touch "$repos" || bp_fail "could not create $repos"
+	[ -e "$repos" ] || : > "$repos" || bp_fail "could not create $repos"
 	if ! grep -qxF "$repo" "$repos"; then
 		printf '%s\n' "$repo" >> "$repos" || bp_fail "could not add the native repo"
 	fi

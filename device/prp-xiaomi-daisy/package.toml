@@ -13,7 +13,7 @@
 
 [package]
 name = "prp-xiaomi-daisy"
-version = "0.0.46"
+version = "0.0.47"
 description = "PRP (Peacock Recovery Project) recovery boot.img for Xiaomi Mi A2 Lite (daisy / MSM8953)"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
@@ -22,12 +22,13 @@ layout = "system"
 
 [build]
 # Pinned to the commit the verified PRP images were built from; a moving
-# branch cannot be checksum-verified. b9beef0 adds fast target probes and the
-# recovery applet symlinks on top of b6526ea (versioned PRP marker footer and
-# install flow fixes) and 9900f8b (prpd install daemon with desktop-forwarded
-# internet, header-v2 no-FDT fallback).
-source = "https://github.com/PeacockProject/PRP/archive/b9beef04edca083d6b2cd12a6f620ccb9f950d0d.tar.gz"
-checksum = "6d5fef5edbd4cc52e547ed99f16962f24816c829dd521caf58965c194d38108f"
+# branch cannot be checksum-verified. e23cfce exposes install applets in the
+# base ramdisk on top of b9beef0 (fast target probes and recovery applet
+# symlinks), b6526ea (versioned PRP marker footer and install flow fixes) and
+# 9900f8b (prpd install daemon with desktop-forwarded internet, header-v2
+# no-FDT fallback).
+source = "https://github.com/PeacockProject/PRP/archive/e23cfce5c20cb842e713ca1c1bebcee6b4ad7989.tar.gz"
+checksum = "8ee28ba080f7de0c2762b498b50f90e6d40f1afc71ea441e4b1f6eed8541400d"
 # zig: PRP cross-compiles its static musl initramfs binaries with `zig cc`
 # (ZIG_TARGET, e.g. aarch64-linux-musl).
 # NOTE: curl (build-gui/build-dropbear downloads) is intentionally NOT listed:
