@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# peacock-oobe — one static musl binary: the headless --apply blueprint core AND the LVGL/fbdev
+# peacock-oobe — a Go USB companion and a static musl binary: the headless --apply blueprint core AND the LVGL/fbdev
 # first-boot UI. Mirrors PRP's build-gui.sh device build: fetch LVGL 9, compile it with the vendored
 # UI sources (prp_fbdev, fonts, oobe_wizard, oobe_uimain) + the blueprint engine, all static via
 # zig cc. v9 ships evdev/fbdev/SDL in-tree, so lv_drivers is gone. Port sources are flat (the
@@ -14,6 +14,14 @@ build() {
     *)                      ZIG_TARGET="${ARCH}-linux-musl" ;;
   esac
   export HOME=/tmp ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache ZIG_LOCAL_CACHE_DIR=/tmp/zig-cache
+  case "$ZIG_TARGET" in
+    aarch64-*) GOARCH=arm64 ;;
+    arm-*) GOARCH=arm; export GOARM=7 ;;
+    x86_64-*) GOARCH=amd64 ;;
+    *) echo "Unsupported oobed target $ZIG_TARGET"; exit 1 ;;
+  esac
+  GOOS=linux GOARCH=$GOARCH CGO_ENABLED=0 GOPROXY=off GOCACHE=/tmp/oobed-go-cache \
+    go build -trimpath -ldflags "-s -w" -o oobed oobed.go
 
   echo "peacock-oobe: fetching LVGL ${LVGL_TAG}"
   curl -L --fail -o lvgl.tar.gz "https://codeload.github.com/lvgl/lvgl/tar.gz/refs/tags/${LVGL_TAG}"
@@ -45,4 +53,5 @@ build() {
 
 package() {
   install -Dm755 peacock-oobe "$pkgdir/sbin/peacock-oobe"
+  install -Dm755 oobed "$pkgdir/sbin/oobed"
 }

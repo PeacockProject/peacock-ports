@@ -40,6 +40,11 @@ LV_FONT_DECLARE(pk_mono_20);
 
 static struct {
     oobe_cfg_t cfg;
+    int bridge, paired, forwarding;
+    unsigned revision;
+    lv_obj_t *pair_label;
+    char code[32], error[180], step[200];
+    lv_timer_t *bridge_timer;
     int page, n_stages;       // pages: 0=welcome, 1=network, 2..n+1=stage, n+2=confirm, n+3=progress, n+4=done
     int margin, gap;
     const lv_font_t *f_title, *f_body, *f_small;
@@ -147,7 +152,11 @@ static int net_is_online(void) {
     return online;
 }
 
+static void desktop_start(lv_obj_t *header);
+static void desktop_stop(void);
+
 static void wizard_close(void) {
+    desktop_stop();
     if(W.prog_timer) { lv_timer_del(W.prog_timer); W.prog_timer = NULL; }
     if(W.net_gate_timer) { lv_timer_del(W.net_gate_timer); W.net_gate_timer = NULL; }
     if(W.fetch_timer) { lv_timer_del(W.fetch_timer); W.fetch_timer = NULL; }
@@ -444,7 +453,7 @@ static void net_gate_tick(lv_timer_t *t) {
     int have_daemon = read_netd_state("phase", phase, sizeof phase);
     read_time_state(tstate, sizeof tstate);
     int daemon_online = have_daemon && strcmp(phase, "online") == 0;
-    int online = daemon_online || net_is_online() || prp_net_ui_connected();
+    int online = W.forwarding || daemon_online || net_is_online() || prp_net_ui_connected();
     int time_ok = clock_is_valid() || strcmp(tstate, "synced") == 0;
     if(online && time_ok) start_fetch_if_needed();
     int fetch_done = (W.net_kicked_fetch && W.fetch_pid == 0 && !W.fetch_retry_pending);
@@ -701,6 +710,7 @@ static void parse_apply_line(char *line) {
     if(strncmp(line, "PROGRESS ", 9) == 0) {
         if(W.bar) lv_bar_set_value(W.bar, atoi(line + 9), LV_ANIM_ON);
     } else if(strncmp(line, "STEP ", 5) == 0) {
+        snprintf(W.step, sizeof W.step, "%s", line + 5);
         char buf[200]; snprintf(buf, sizeof buf, "- %s", line + 5); wlog(buf);
     } else if(strncmp(line, "LOG ", 4) == 0) {
         char buf[220]; snprintf(buf, sizeof buf, "   %s", line + 4); wlog(buf);
@@ -881,6 +891,7 @@ static void render_progress(void) {
     lv_obj_set_style_text_color(W.log, lv_color_hex(PK_CREAM), 0);
     lv_label_set_text(W.log, "");
 
+    W.step[0] = 0;
     W.prog_i = 0;
     W.log_buf[0] = '\0';
     W.apply_fd = -1;
@@ -928,6 +939,17 @@ static int capture_page(void) {
 static void next_cb(lv_event_t *e) {
     (void)e;
     if(!capture_page()) return; /* validation failed — stay */
+    if(W.page >= FIRST_STAGE_PAGE && W.page < PAGE_CONFIRM()) {
+        // Ask again only when a selection exposes an additional question.
+        const bp_stage *st = W.ord[W.page - FIRST_STAGE_PAGE];
+        for(size_t i = 0; i < st->n_fields; i++) {
+            const bp_field *f = &st->fields[i];
+            if(!f->key || f->type == BP_FIELD_INFO || !bp_when_eval(f->when, W.ans)) continue;
+            int j = 0;
+            while(j < W.n_bp_w && W.bp_f[j] != f) j++;
+            if(j == W.n_bp_w && j < 24) { render_page(); return; }
+        }
+    }
     if(W.page == PAGE_PROGRESS()) {
         /* Only reachable after apply_finish(0) exposed the Retry button. */
         if(W.apply_fd < 0) render_page();
@@ -960,6 +982,10 @@ static void set_footer(bool show_back, const char *next_txt, bool footer_visible
 }
 
 static void render_page(void) {
+    W.revision++;
+    W.error[0] = 0;
+    W.net_status = NULL;
+    lv_obj_clear_flag(W.next, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clean(W.content);
     lv_obj_scroll_to_y(W.content, 0, LV_ANIM_OFF);
     W.log = NULL; /* the label above just died; apply_poll must not touch it after a page switch */
@@ -1102,6 +1128,7 @@ void prp_oobe_show(const oobe_cfg_t *cfg) {
     if(W.root) return;
     memset(&W, 0, sizeof W);
     W.cfg = *cfg;
+    W.bridge = W.apply_fd = -1;
 
     /* Load the configure.toml. A local copy (sim/offline) loads inline (fast, no network). The
      * REMOTE blueprint is NOT fetched here — the network gate (page 1) fetches it lazily once we're
@@ -1212,4 +1239,7 @@ void prp_oobe_show(const oobe_cfg_t *cfg) {
 
     W.page = 0;
     render_page();
+    desktop_start(header);
 }
+
+#include "oobe_desktop.h"

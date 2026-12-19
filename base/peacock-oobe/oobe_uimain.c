@@ -98,8 +98,8 @@ static const char *flavor_display_name(const char *slug) {
 int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answers_file) {
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
-    // DEBUG: bring up USB RNDIS + ssh on the live system (if the helper is present) so we can
-    // diagnose without rebooting to PRP. Backgrounded; harmless if absent.
+    // Retry USB networking in case the controller was unavailable when PID 1 started.
+    // The helper is idempotent and runs in the background.
     if(access("/sbin/peacock-netdbg", X_OK) == 0) system("/sbin/peacock-netdbg &");
     if(!fbdev || !*fbdev) fbdev = "/dev/fb0";
 
