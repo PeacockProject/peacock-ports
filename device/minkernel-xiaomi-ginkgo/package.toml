@@ -10,7 +10,7 @@
 
 [package]
 name = "minkernel-xiaomi-ginkgo"
-version = "0.0.2"
+version = "0.0.22"
 description = "MinKernel (mk) stage0 chainloader boot.img for Xiaomi Redmi Note 8 (ginkgo / SM6125)"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
@@ -18,9 +18,8 @@ description = "MinKernel (mk) stage0 chainloader boot.img for Xiaomi Redmi Note 
 layout = "system"
 
 [build]
-# Pinned to the ginkgo MinKernel commit with top-level recovery and fastboot fixes.
-source = "https://github.com/PeacockProject/MinKernel/archive/00e722a6df8082ccfd479a4e71bf758191ffa53b.tar.gz"
-checksum = "7b192cdc7533ecbfd7a35b31ebe2076392a9852c821e401280d3970eefc785af"
+source = "https://github.com/PeacockProject/MinKernel/archive/aa3a52c264b130f57885b357d1f26d792f6a87c3.tar.gz"
+checksum = "9c1ffc55603dc9fc238e0f939ff174999fdb6e379ebf27a5e12a15de2a1c3553"
 type = "bootloader"
 # Clang and lld come from the `llvm` package (host x86_64), mkbootimg from the
 # PeacockOS package built with zig, and the C/C++ runtime libraries from gcc/
