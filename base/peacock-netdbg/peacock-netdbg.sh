@@ -34,7 +34,25 @@ if [ -z "$($BB cat "$G/UDC" 2>/dev/null)" ]; then
   printf 02:1A:11:00:00:01 > "$G/functions/rndis.usb0/dev_addr"
   printf 02:1A:11:00:00:02 > "$G/functions/rndis.usb0/host_addr"
   $BB ln -snf "$G/functions/rndis.usb0" "$G/configs/c.1/rndis.usb0" 2>/dev/null
-  printf '%s' "$UDC" > "$G/UDC" || { echo "UDC bind failed"; exit 1; }
+  # Preserve RNDIS on kernels or controllers without FunctionFS capacity.
+  webpid=""
+  if [ -x "/sbin/peacock-webusb" ] && $BB mkdir -p "$G/functions/ffs.peacock" /dev/ffs-peacock &&
+      $BB mount -t functionfs peacock /dev/ffs-peacock; then
+    /sbin/peacock-webusb </dev/null >/dev/null 2>&1 9>&- &
+    webpid=$!
+    for retry in 1 2 3 4 5 6 7 8 9 10; do
+      [ -e /dev/ffs-peacock/ep2 ] && break
+      $BB sleep 0.1
+    done
+    if [ -e /dev/ffs-peacock/ep2 ]; then
+      $BB ln -s "$G/functions/ffs.peacock" "$G/configs/c.1/ffs.peacock"
+    fi
+  fi
+  if ! printf '%s' "$UDC" > "$G/UDC"; then
+    $BB rm -f "$G/configs/c.1/ffs.peacock"
+    [ -z "$webpid" ] || kill "$webpid" 2>/dev/null || true
+    printf '%s' "$UDC" > "$G/UDC" || { echo "UDC bind failed"; exit 1; }
+  fi
   echo "gadget bound to $UDC"
 fi
 

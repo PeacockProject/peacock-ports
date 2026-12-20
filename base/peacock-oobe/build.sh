@@ -23,6 +23,7 @@ build() {
   GOOS=linux GOARCH=$GOARCH CGO_ENABLED=0 GOPROXY=off GOCACHE=/tmp/oobed-go-cache \
     go build -trimpath -ldflags "-s -w" -o oobed oobed.go
 
+  zig cc -target "$ZIG_TARGET" -static -Os -s -DPROTOCOL=2 webusb.c -lpthread -o peacock-webusb
   echo "peacock-oobe: fetching LVGL ${LVGL_TAG}"
   curl -L --fail -o lvgl.tar.gz "https://codeload.github.com/lvgl/lvgl/tar.gz/refs/tags/${LVGL_TAG}"
   tar -xzf lvgl.tar.gz
@@ -53,5 +54,6 @@ build() {
 
 package() {
   install -Dm755 peacock-oobe "$pkgdir/sbin/peacock-oobe"
+  install -Dm755 peacock-webusb "$pkgdir/sbin/peacock-webusb"
   install -Dm755 oobed "$pkgdir/sbin/oobed"
 }

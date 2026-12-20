@@ -1,6 +1,6 @@
 [package]
 name = "peacock-netdbg"
-version = "0.1.1"
+version = "0.1.2"
 description = "PeacockOS USB RNDIS and DHCP for desktop communication during first boot"
 depends = ["busybox"]
 
