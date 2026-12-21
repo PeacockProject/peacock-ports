@@ -1,6 +1,6 @@
 [package]
 name = "peacock-splash"
-version = "1.1.1"
+version = "1.1.2"
 description = "Simple framebuffer splash screen utility for initramfs"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
