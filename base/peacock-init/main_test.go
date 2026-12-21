@@ -839,3 +839,31 @@ func TestProjectDeviceOverlayRejectsTraversal(t *testing.T) {
 		t.Errorf("overlay created directories outside the flavor (err=%v)", err)
 	}
 }
+
+func TestDevModeRequiresCompletedSetupAndExplicitConsent(t *testing.T) {
+	state := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(state, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("dev-mode", "enabled\n")
+	if devModeEnabled(state) {
+		t.Fatal("unfinished setup enabled SSH")
+	}
+	write(".done", "done\n")
+	if !devModeEnabled(state) {
+		t.Fatal("completed setup ignored Dev mode")
+	}
+	write("dev-mode", "false\n")
+	if devModeEnabled(state) {
+		t.Fatal("invalid marker enabled SSH")
+	}
+	if err := os.Remove(filepath.Join(state, "dev-mode")); err != nil {
+		t.Fatal(err)
+	}
+	if devModeEnabled(state) {
+		t.Fatal("missing marker enabled SSH")
+	}
+}

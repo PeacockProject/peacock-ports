@@ -188,7 +188,7 @@ func main() {
 	// locations.
 	migrateLegacyPeacockTree(legacyPeacockRoot, peacockConfigDir, peacockStateDir, peacockLogDir)
 
-	runDebugNet()    // optional USB RNDIS + ssh debug bring-up (only if peacock-netdbg is installed)
+	runDebugNet()    // USB networking for setup, independent of developer access
 	startNetDaemon() // async Wi-Fi; publishes netd.state under /run/peacock for the OOBE
 	startNTPDaemon() // async NTP clock sync; consumes netd.state, publishes timed.state
 
@@ -243,6 +243,7 @@ func main() {
 		fatalf("starting flavor init: %v", err)
 	}
 
+	startDevSSH(flavor, child.Process.Pid, useNS)
 	res, killPID := supervise(child.Process.Pid, agentPID)
 	switch res {
 	case outcomeReboot:
@@ -606,9 +607,36 @@ func flavorWifiManager(root string) string {
 	return ""
 }
 
-// runDebugNet starts the optional USB RNDIS + dropbear debug helper when the (dev-only)
-// peacock-netdbg package is installed. Absent in production -> no-op. Backgrounded so it never
-// blocks boot; the helper itself is idempotent (no-op once dropbear is up).
+// Start USB SSH only for a fully configured flavor with explicit consent.
+// The helper needs the live flavor PID to enter its mount and PID namespaces.
+func devModeEnabled(state string) bool {
+	if _, err := os.Stat(filepath.Join(state, ".done")); err != nil {
+		return false
+	}
+	flag, err := os.ReadFile(filepath.Join(state, "dev-mode"))
+	return err == nil && string(flag) == "enabled\n"
+}
+
+func startDevSSH(flavor string, pid int, useNS bool) {
+	if !devModeEnabled(oobeStateDir(flavor)) {
+		return
+	}
+	mode := "chroot"
+	if useNS {
+		mode = "namespace"
+	}
+	cmd := exec.Command("/sbin/peacock-devssh", fmt.Sprint(pid), mode)
+	cmd.Env = childEnv
+	cmd.Stdout, cmd.Stderr = kmsgW, kmsgW
+	if err := cmd.Start(); err != nil {
+		logf("USB developer SSH failed to start: %v", err)
+		return
+	}
+	// supervise reaps this child along with the other base services.
+	logf("Dev mode: passwordless root over USB for base and %s", flavor)
+}
+
+// PID 1 and OOBE can both request USB networking. The helper serializes them.
 func runDebugNet() {
 	const helper = "/sbin/peacock-netdbg"
 	if st, err := os.Stat(helper); err != nil || st.Mode()&0o111 == 0 {

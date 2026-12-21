@@ -14,6 +14,7 @@
 [package]
 name = "dropbear"
 version = "2022.83"
+pkgrel = "2"
 description = "Lightweight SSH server and client (static, musl)"
 
 [install]

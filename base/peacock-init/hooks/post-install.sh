@@ -38,8 +38,7 @@ ensure_file "$etc/passwd" 0644
 ensure_file "$etc/shadow" 0640
 ensure_file "$etc/group" 0644
 
-# root is LOCKED by default ("!" in shadow); peacock-netdbg blanks it for
-# dev headless SSH. Keep the locked default only for a fresh base.
+# Root stays locked on disk, including in USB developer mode.
 ensure_line "$etc/passwd" root 'root:x:0:0:root:/root:/bin/sh'
 ensure_line "$etc/shadow" root 'root:!:19000:0:99999:7:::'
 ensure_line "$etc/group" root 'root:x:0:'

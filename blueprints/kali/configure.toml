@@ -69,6 +69,19 @@ script      = "hostname.sh"
   required = true
 
 [[stage]]
+id          = "devmode"
+title       = "Developer access"
+description = "Anyone connected by USB can sign in as root without a password. SSH uses port 2222 for the base and 22 for this flavor."
+requires    = ["account"]
+script      = "devmode.sh"
+
+  [[stage.field]]
+  key     = "dev_mode"
+  type    = "toggle"
+  label   = "Dev mode"
+  default = "false"
+
+[[stage]]
 id          = "timezone"
 title       = "Set your timezone"
 description = "Your local timezone (Region/City)."
