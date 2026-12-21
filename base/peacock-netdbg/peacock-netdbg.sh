@@ -10,6 +10,10 @@ echo "=== peacock-netdbg ==="
 exec 9>/run/peacock-netdbg.lock
 $BB flock -n 9 || exit 0
 
+# WebUSB connects to the phone’s own USB address via loopback before pairing.
+$BB ip link set lo up || $BB ifconfig lo 127.0.0.1 netmask 255.0.0.0 up ||
+  echo "warning: loopback unavailable, WebUSB setup may fail"
+
 G=/sys/kernel/config/usb_gadget/peacock
 $BB mkdir -p /sys/kernel/config 2>/dev/null
 $BB mountpoint -q /sys/kernel/config 2>/dev/null || $BB mount -t configfs configfs /sys/kernel/config 2>/dev/null
