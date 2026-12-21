@@ -46,13 +46,14 @@ after first-boot setup completes. Only enable it on development devices.
 
 - Run `ssh -p 2222 root@172.16.42.1` for the Peacock base.
 - Run `ssh root@172.16.42.1` for the active flavor.
+- Copy files with `scp -P 2222 file root@172.16.42.1:/tmp/` for the base or omit `-P 2222` for the flavor.
 
 Both sessions use the base Dropbear and enter the selected root and namespaces.
 The guest needs no SSH packages. The setting belongs to the selected flavor.
 To disable it from the base, remove `/var/lib/peacock/oobe/<flavor>/dev-mode`
 and reboot. Normal RNDIS, DHCP and WebUSB setup remain available.
 
-Deploy peacock-init 0.3.4, peacock-netdbg 0.1.4 and Dropbear 2022.83-2
+Deploy peacock-init 0.3.4, peacock-netdbg 0.1.5, sftp-server 10.6p2 and Dropbear 2022.83-2
 or later together before enabling the toggle.
 
 ## File layout (per flavor)

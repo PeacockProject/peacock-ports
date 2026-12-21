@@ -1,11 +1,11 @@
 #!/bin/bash
-# Run with a native static build of base/dropbear for the SSH integration test.
+# Pass native static dropbear and sftp-server binaries to test SSH and scp.
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/sbin"
-cc -DDROPBEAR_PATH='"./dropbear"' -Wall -Wextra -Werror -static -o "$tmp/sbin/peacock-devssh" base/peacock-netdbg/devssh.c
+cc -DSFTP_SERVER='"/root/sftp-server"' -DDROPBEAR_PATH='"./dropbear"' -Wall -Wextra -Werror -static -o "$tmp/sbin/peacock-devssh" base/peacock-netdbg/devssh.c
 bp_fail() { echo "$*" >&2; exit 1; }
 for config in blueprints/*/configure.toml; do
     dir=${config%/*}
@@ -35,11 +35,13 @@ if [ -z "${1:-}" ]; then
     exit 0
 fi
 cp "$1" "$tmp/dropbear"
+if [ -n "${2:-}" ]; then cp "$2" "$tmp/sftp-server"; fi
 cd "$tmp"
 # Disposable network, mount, and PID namespaces. Map subordinate IDs so
 # Dropbear can call setgroups. No host interfaces or account files are changed.
 timeout 20 unshare --map-auto -Urnmpf --mount-proc bash -eu <<'TEST'
 mount -t tmpfs tmpfs /root
+if [ -x ./sftp-server ]; then cp ./sftp-server /root/; fi
 mkdir etc
 cp /etc/{passwd,group,shells,protocols,services,nsswitch.conf} etc/
 mount --bind etc /etc
@@ -81,5 +83,15 @@ for port in 2222 22; do
          if test -e /root/flavor; then echo flavor; else echo base; fi')
     if [ "$port" = 22 ]; then test "$result" = flavor; else test "$result" = base; fi
     echo "USB $port reached $result"
+    if [ -x ./sftp-server ]; then
+        transfer=(nsenter -t "$client" -n scp -q -F /dev/null -o BatchMode=yes
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -P "$port")
+        printf 'USB %s\n' "$result" > input
+        "${transfer[@]}" input root@172.16.42.1:/root/transfer
+        "${transfer[@]}" root@172.16.42.1:/root/transfer output
+        cmp input output
+        if [ "$port" = 22 ]; then grep -q 'USB base' /root/transfer; fi
+        echo "SFTP round trip passed on $port"
+    fi
 done
 TEST

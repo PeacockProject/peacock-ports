@@ -17,6 +17,9 @@
 #ifndef DROPBEAR_PATH
 #define DROPBEAR_PATH "/usr/sbin/dropbear"
 #endif
+#ifndef SFTP_SERVER
+#define SFTP_SERVER "/usr/libexec/sftp-server"
+#endif
 #define USB_IP "172.16.42.1"
 
 static int listener(const char *iface, int port) {
@@ -53,10 +56,14 @@ static void session(int fd, int pid, int namespaced) {
         err(1, "SSH socket");
     // Dropbear runs -c via the base shell. Forward a requested command as
     // one argument to the target shell, or open a login shell for a TTY.
-    char command[384];
+    // Open the base's static SFTP server before entering a guest that may
+    // lack OpenSSH. The inherited descriptor executes in the selected root.
+    char command[512];
     snprintf(command, sizeof command,
         "set -- /bin/sh -l; "
         "if [ -n \"$SSH_ORIGINAL_COMMAND\" ]; then set -- /bin/sh -c \"$SSH_ORIGINAL_COMMAND\"; fi; "
+        "if [ \"$SSH_ORIGINAL_COMMAND\" = /usr/libexec/sftp-server ]; then "
+        "exec 8<" SFTP_SERVER " || exit 1; set -- /proc/self/fd/8; fi; "
         "exec /usr/bin/busybox nsenter -t %d %s -r -w -- \"$@\"",
         pid, namespaced ? "-m -p" : "-m");
     execl(DROPBEAR_PATH, "dropbear", "-i", "-R", "-B", "-j", "-k",
