@@ -1,5 +1,6 @@
 [package]
 name = "device-oppo-a16"
+depends = ["linux-oppo-a16"]
 version = "1.0.0"
 description = "OPPO A16 device package"
 
@@ -8,6 +9,8 @@ description = "OPPO A16 device package"
 layout = "system"
 
 [build]
+use_qemu = false
+target_arch = "aarch64"
 dependencies = ["linux-oppo-a16"]
 dependencies_openrc = [
     "filesystem",
@@ -37,4 +40,4 @@ dependencies_openrc = [
     "peacock-splash",
     "oppo-a16-display-fix"
 ]
-script = "echo 'device-oppo-a16 installed'"
+script = "mkdir -p stage"

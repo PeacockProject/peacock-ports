@@ -162,6 +162,9 @@ default_build() {
     yes "" | _kmake olddefconfig
     _kmake -j"${jobs:-1}" Image "${kernel_dtb}.dtb"
     _kernel_stage stage-prp
+    if [ "${prp_append_dtb:-no}" = yes ]; then
+      cat "stage-prp/boot/dtbs/${kernel_dtb}.dtb" >> stage-prp/boot/zImage
+    fi
     peacock_msg "staged PRP kernel -> stage-prp/boot/zImage"
   fi
 }

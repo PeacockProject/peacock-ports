@@ -47,4 +47,4 @@ dependencies_openrc = [
 # No display or touch quirks: the nt36672a-ts driver reports absolute ranges
 # straight from the panel geometry, so libinput needs no calibration matrix
 # here (unlike daisy). Add quirks only once something is observed to be wrong.
-script = "echo 'device-xiaomi-ginkgo installed'"
+script = "mkdir -p stage"

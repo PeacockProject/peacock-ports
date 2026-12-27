@@ -133,6 +133,14 @@ run_phases() {
   cd "$builddir"
   peacock_msg "prepare ($pkgname $pkgver)"
   prepare
+  if [ -n "${PEACOCK_PREPARE_KEY:-}" ]; then
+    printf '%s\n' "$PEACOCK_PREPARE_KEY" > "$builddir/.prepared"
+  fi
+  if [ "${PEACOCK_PORT_BUILD:-0}" = 1 ]; then
+    grep -q 'port.pub' initramfs/rootfs/usr/bin/prp-install ||
+      peacock_die "PRP source lacks development package support. Use --source /path/to/PRP"
+    install -Dm644 "$srcdir/.port.pub" initramfs/rootfs/etc/feather/port.pub
+  fi
   peacock_msg "build ($pkgname)"
   build
   peacock_msg "check ($pkgname)"

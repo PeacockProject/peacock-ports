@@ -8,6 +8,7 @@ layout = "system"
 
 [build]
 type = "raw"
+kernel_config = "ginkgo_defconfig"
 source = "https://github.com/PeacockProject/linux_sm6125_ginkgo/archive/337e57032e9c8975e88774cd4eea315315887402.tar.gz"
 checksum = "b6626e2d819a8342a4be9ce30eda8ce4da7b6f61264a6de74a829a1a56d17272"
 build_deps = ["gcc", "make", "bc", "bison", "flex", "dtc", "kmod", "cpio", "python", "perl", "openssl", "gawk", "diffutils"]
