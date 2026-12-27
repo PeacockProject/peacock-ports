@@ -4,7 +4,7 @@
 # One port, two packages, one source tree:
 #   * PASS 1 builds the full OS kernel from the checked-in ginkgo_defconfig
 #     (a `make savedefconfig` of the tree that boots this phone) and stages
-#     boot/Image.gz + DTB + modules in $pkgdir.
+#     boot/zImage + DTB + modules in $pkgdir.
 #   * PASS 2 reconfigures the SAME tree with config-prp, builds the much
 #     slimmer all-built-in recovery kernel, and stages it under stage-prp/.
 #     The harness packages that tree as linux-xiaomi-ginkgo-prp.
@@ -77,7 +77,7 @@ build() {
   # Stage the complete OS-kernel payload BEFORE pass 2 reconfigures the tree.
   rm -rf "$pkgdir" stage-prp
   mkdir -p "$pkgdir/boot"
-  install -m 0644 arch/arm64/boot/Image.gz "$pkgdir/boot/Image.gz"
+  install -m 0644 arch/arm64/boot/Image.gz "$pkgdir/boot/zImage"
   stage_dtb "$pkgdir/boot/dtbs/qcom/${DTB_NAME}.dtb"
 
   # Modules. INSTALL_MOD_PATH is $pkgdir (not $pkgdir/usr) so they land in

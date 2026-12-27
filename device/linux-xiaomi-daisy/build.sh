@@ -229,7 +229,9 @@ if [ -n "${PRP_KERNEL_CONFIG:-}" ] && [ -f "${PRP_KERNEL_CONFIG}" ]; then
     MODSAVE="$(mktemp -d -t kmod-save-XXXXXX)"
     mv "$pkgdir/lib/modules" "$MODSAVE/modules"
   fi
-  make $MAKE_ARGS clean || true
+  if [ "${PEACOCK_INCREMENTAL:-0}" != 1 ]; then
+    make $MAKE_ARGS clean || true
+  fi
   if [ -n "$MODSAVE" ]; then
     mkdir -p "$pkgdir/lib"
     mv "$MODSAVE/modules" "$pkgdir/lib/modules"
