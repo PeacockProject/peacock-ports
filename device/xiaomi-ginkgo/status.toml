@@ -1,0 +1,38 @@
+[device]
+codename = "ginkgo"
+name = "Xiaomi Redmi Note 8"
+manufacturer = "Xiaomi"
+type = "handset"
+
+[hardware]
+chipset = "Qualcomm Snapdragon 665 (SM6125)"
+architecture = "aarch64"
+
+[software]
+maturity = "testing"
+
+# The device recipe describes driver support. Leave end-to-end tests
+# unclassified until there is a hardware report for this image.
+[support.basics]
+flashing = "untested"
+recovery = "untested"
+screen = "untested"
+touch = "untested"
+battery = "untested"
+usb_net = "untested"
+
+[support.multimedia]
+audio = "untested"
+audio_note = "Playback still needs end-to-end validation."
+camera_rear = "untested"
+camera_rear_note = "Sensor drivers alone do not establish capture support."
+
+[support.connectivity]
+wifi = "untested"
+bluetooth = "untested"
+
+[support.modem]
+calls = "untested"
+calls_note = "The port lacks a call audio path."
+sms = "untested"
+data = "untested"
