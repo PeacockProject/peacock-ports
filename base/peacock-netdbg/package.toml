@@ -1,6 +1,6 @@
 [package]
 name = "peacock-netdbg"
-version = "0.1.5"
+version = "0.1.6"
 description = "PeacockOS RNDIS, DHCP and WebUSB with opt-in USB developer SSH"
 depends = ["busybox", "dropbear", "sftp-server"]
 
