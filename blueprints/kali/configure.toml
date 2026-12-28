@@ -157,3 +157,70 @@ requires    = ["desktop", "native"]
 when        = "desktop != none"
 hidden      = true
 script      = "mobile.sh"
+
+[[stage]]
+id          = "packages"
+title       = "Choose applications"
+description = "Choose extra packages to download. Your desktop may already include some apps."
+requires    = ["desktop", "native"]
+script      = "packages.sh"
+
+  [[stage.field]]
+  key     = "pkg_terminal"
+  type    = "toggle"
+  label   = "Terminal"
+  default = "true"
+  when    = "desktop != none"
+
+  [[stage.field]]
+  key     = "pkg_files"
+  type    = "toggle"
+  label   = "File manager"
+  default = "true"
+  when    = "desktop != none"
+
+  [[stage.field]]
+  key     = "pkg_browser"
+  type    = "toggle"
+  label   = "Web browser"
+  default = "true"
+  when    = "desktop != none"
+
+  [[stage.field]]
+  key     = "pkg_editor"
+  type    = "toggle"
+  label   = "Mousepad text editor"
+  default = "false"
+  when    = "desktop != none"
+
+  [[stage.field]]
+  key     = "pkg_devtools"
+  type    = "toggle"
+  label   = "Git and htop"
+  default = "false"
+
+  [[stage.field]]
+  key     = "pkg_utilities"
+  type    = "toggle"
+  label   = "Kalk, KClock and UPower"
+  default = "true"
+  when    = "desktop != none"
+
+  [[stage.field]]
+  key     = "pkg_wallpaper"
+  type    = "toggle"
+  label   = "Kali × PeacockOS wallpaper"
+  default = "true"
+  when    = "desktop != none"
+
+  [[stage.field]]
+  key     = "pkg_audit"
+  type    = "toggle"
+  label   = "Lynis system audit"
+  default = "false"
+
+  [[stage.field]]
+  key     = "pkg_packets"
+  type    = "toggle"
+  label   = "TShark and tcpdump"
+  default = "false"

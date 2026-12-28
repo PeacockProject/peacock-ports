@@ -38,6 +38,24 @@ The same `configure.toml` actions run in two places via the `run_in_target` shim
 The runner renders a screen per stage from the declared fields (a *polymorphic UI* — the UI is
 whatever the TOML says), collects answers, and runs each stage's action.
 
+## Application selection
+
+Every configure blueprint ends with a visible `packages` stage. Its toggles
+select additional packages. Turning a toggle off leaves the base and desktop
+dependencies in place. The terminal, file manager and browser start enabled
+for graphical sessions. Console installs offer command-line tools only.
+
+Kali adds a wallpaper and mobile utilities by default for graphical sessions.
+Plasma Mobile uses QMLKonsole, Dolphin and Angelfish. Local security auditing
+(Lynis) and packet analysis (TShark and tcpdump) are independent opt-ins.
+Installing them grants no extra packet capture privileges.
+
+Each flavor's signed `packages.sh` maps literal `true` values to fixed package
+names. Missing answers request no extras, preserving existing noninteractive
+builds. A failed package transaction can be retried without reinstalling the
+desktop. Run `python3 tests/test_package_selection.py` to exercise the package
+manager arguments without installing software.
+
 ## Dev mode
 
 The `devmode` stage in each configure blueprint defaults to `dev_mode=false`.

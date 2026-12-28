@@ -1,0 +1,47 @@
+#!/bin/sh
+# Only fixed package names can reach the package manager.
+set -u
+set --
+if [ -n "${BP_DESKTOP_ID:-}" ]; then
+    terminal=xfce4-terminal
+    files=Thunar
+    browser=firefox
+    case "$BP_DESKTOP_ID" in
+        kde-plasma|plasma-mobile) terminal=konsole; files=dolphin ;;
+    esac
+    [ "${ANS_pkg_terminal:-false}" = true ] && set -- "$@" "$terminal"
+    [ "${ANS_pkg_files:-false}" = true ] && set -- "$@" "$files"
+    [ "${ANS_pkg_browser:-false}" = true ] && set -- "$@" "$browser"
+    [ "${ANS_pkg_editor:-false}" = true ] && set -- "$@" mousepad
+fi
+[ "${ANS_pkg_devtools:-false}" = true ] && set -- "$@" git htop
+[ "$#" -gt 0 ] || { bp_log "No extra packages selected"; exit 0; }
+
+bp_log "Installing $*"
+bp_progress 10
+BB=/usr/bin/busybox
+[ -x "$BB" ] || BB=/bin/busybox
+mount_bind() { "$BB" mount "$@"; }
+umount_bind() { "$BB" umount "$@"; }
+
+bp_mounted=""
+unbind_kernel_fs() {
+    for m in $bp_mounted; do umount_bind "$m" 2>/dev/null || umount_bind -l "$m" 2>/dev/null || true; done
+    bp_mounted=""
+}
+trap unbind_kernel_fs EXIT INT TERM
+# RPM packages run scriptlets; without /proc and a real /dev (the container
+# rootfs ships /dev EMPTY — no /dev/null) they fail in obscure ways. Bind what we can, always undo.
+if [ "${ROOT:-/}" != "/" ]; then
+    for d in /proc /sys /dev /dev/pts; do
+        mkdir -p "$ROOT$d" 2>/dev/null || continue
+        if grep -qs " $ROOT$d " /proc/mounts; then continue; fi
+        if mount_bind -o bind "$d" "$ROOT$d" 2>/dev/null; then
+            bp_mounted="$ROOT$d $bp_mounted"
+        else
+            bp_log "warning: could not bind $d into the flavor; RPM scriptlets may warn"
+        fi
+    done
+fi
+run_in_target env PATH=/usr/sbin:/usr/bin:/sbin:/bin dnf -y install "$@" || bp_fail "Could not install selected packages. Check the network or change your selection."
+bp_progress 100
