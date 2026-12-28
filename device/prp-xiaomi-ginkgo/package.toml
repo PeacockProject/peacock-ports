@@ -20,7 +20,7 @@
 
 [package]
 name = "prp-xiaomi-ginkgo"
-version = "0.0.50"
+version = "0.0.51"
 description = "PRP (Peacock Recovery Project) recovery boot.img for Xiaomi Redmi Note 8 (ginkgo / SM6125)"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
@@ -28,9 +28,9 @@ description = "PRP (Peacock Recovery Project) recovery boot.img for Xiaomi Redmi
 layout = "system"
 
 [build]
-# PRP 0.0.50 supports keyed development builds. Release images carry no port key.
-source = "https://github.com/PeacockProject/PRP/archive/609940980c81c1c6dff4f000d67d7119ecdd4f4a.tar.gz"
-checksum = "e87bef71cec0fdc06cad4bb3c93759a53d336f913cf1d9f4e3ee78806fd0ec1f"
+# PRP 0.0.51 supports keyed development builds. Release images carry no port key.
+source = "https://github.com/PeacockProject/PRP/archive/9502227025f0fbb5b14a59b17cce2192be33774a.tar.gz"
+checksum = "58e8dc4cc9b2a31524714f9e69c00cb4c57bd74f3165f21b731b920844a471b1"
 # zig: PRP cross-compiles its static musl initramfs binaries with `zig cc`.
 # curl is intentionally not declared: it is already present in the build
 # sandbox (pulled by base) and declaring it broke dependency installation.
