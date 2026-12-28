@@ -161,7 +161,7 @@ script      = "mobile.sh"
 [[stage]]
 id          = "packages"
 title       = "Choose applications"
-description = "Choose extra packages to download. Your desktop may already include some apps."
+description = "Plasma Mobile includes core system packages. Choose everyday apps and optional tools."
 requires    = ["desktop", "native"]
 script      = "packages.sh"
 
@@ -187,6 +187,48 @@ script      = "packages.sh"
   when    = "desktop != none"
 
   [[stage.field]]
+  key     = "pkg_mobile"
+  type    = "toggle"
+  label   = "Calls, SMS, contacts, camera and gallery"
+  default = "true"
+  when    = "desktop == Plasma Mobile || desktop == plasma-mobile"
+
+  [[stage.field]]
+  key     = "pkg_utilities"
+  type    = "toggle"
+  label   = "Calculator and clock"
+  default = "true"
+  when    = "desktop != none"
+
+  [[stage.field]]
+  key     = "pkg_media"
+  type    = "toggle"
+  label   = "Music, video, recorder and codecs"
+  default = "false"
+  when    = "desktop == Plasma Mobile || desktop == plasma-mobile"
+
+  [[stage.field]]
+  key     = "pkg_office"
+  type    = "toggle"
+  label   = "Calendar, PDF, archives, notes and editor"
+  default = "false"
+  when    = "desktop == Plasma Mobile || desktop == plasma-mobile"
+
+  [[stage.field]]
+  key     = "pkg_tools"
+  type    = "toggle"
+  label   = "Screenshots, Discover and system monitor"
+  default = "false"
+  when    = "desktop == Plasma Mobile || desktop == plasma-mobile"
+
+  [[stage.field]]
+  key     = "pkg_maps"
+  type    = "toggle"
+  label   = "Weather and maps"
+  default = "false"
+  when    = "desktop == Plasma Mobile || desktop == plasma-mobile"
+
+  [[stage.field]]
   key     = "pkg_editor"
   type    = "toggle"
   label   = "Mousepad text editor"
@@ -198,13 +240,6 @@ script      = "packages.sh"
   type    = "toggle"
   label   = "Git and htop"
   default = "false"
-
-  [[stage.field]]
-  key     = "pkg_utilities"
-  type    = "toggle"
-  label   = "Kalk, KClock and UPower"
-  default = "true"
-  when    = "desktop != none"
 
   [[stage.field]]
   key     = "pkg_wallpaper"

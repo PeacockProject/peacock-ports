@@ -13,6 +13,14 @@ if [ -n "${BP_DESKTOP_ID:-}" ]; then
     [ "${ANS_pkg_files:-false}" = true ] && set -- "$@" "$files"
     [ "${ANS_pkg_browser:-false}" = true ] && set -- "$@" "$browser"
     [ "${ANS_pkg_editor:-false}" = true ] && set -- "$@" mousepad
+    if [ "$BP_DESKTOP_ID" = plasma-mobile ]; then
+        [ "${ANS_pkg_mobile:-false}" = true ] && set -- "$@" chatty gnome-contacts kamoso loupe
+        [ "${ANS_pkg_utilities:-false}" = true ] && set -- "$@" gnome-calculator kclock
+        [ "${ANS_pkg_media:-false}" = true ] && set -- "$@" elisa haruna krecorder gst-libav
+        [ "${ANS_pkg_office:-false}" = true ] && set -- "$@" merkuro okular ark marknote kwrite
+        [ "${ANS_pkg_tools:-false}" = true ] && set -- "$@" spectacle discover plasma-systemmonitor
+        [ "${ANS_pkg_maps:-false}" = true ] && set -- "$@" kweather marble
+    fi
 fi
 [ "${ANS_pkg_devtools:-false}" = true ] && set -- "$@" git htop
 [ "$#" -gt 0 ] || { bp_log "No extra packages selected"; exit 0; }

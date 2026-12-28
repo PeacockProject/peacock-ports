@@ -134,15 +134,50 @@ requires = ["accel"]
 preview = "previews/plasma-mobile.png"
 
   [desktop.packages]
-  arch     = ["plasma-mobile", "plasma-settings"]
-  alpine   = ["plasma-mobile"]
-  debian   = ["plasma-mobile", "hfd-service", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins", "libkf6iconthemes-bin"]
-  kali     = ["plasma-mobile", "hfd-service", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins", "libkf6iconthemes-bin"]
-  fedora   = ["plasma-mobile", "plasma-keyboard", "plasma-settings"]
-  opensuse = ["plasma6-mobile", "plasma6-keyboard", "plasma-settings"]
+  arch     = [
+    "plasma-mobile", "plasma-settings", "upower", "bluez", "hicolor-icon-theme",
+    "curl", "wget", "unzip", "plasma-keyboard", "plasma-nm",
+    "bluedevil", "modemmanager", "noto-fonts", "noto-fonts-emoji", "networkmanager",
+    "breeze-icons", "qt6-svg",
+  ]
+  alpine   = [
+    "plasma-mobile", "upower", "bluez", "hicolor-icon-theme", "curl",
+    "wget", "unzip", "plasma-keyboard", "plasma-nm", "bluedevil",
+    "modemmanager", "font-noto", "font-noto-emoji", "networkmanager", "breeze-icons",
+    "qt6-qtsvg", "plasma-settings",
+  ]
+  debian   = [
+    "plasma-mobile", "hfd-service", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins",
+    "libkf6iconthemes-bin", "upower", "bluez", "curl", "wget",
+    "unzip", "maliit-keyboard", "plasma-nm", "bluedevil", "modemmanager",
+    "fonts-noto-core", "fonts-noto-color-emoji", "network-manager", "plasma-settings",
+  ]
+  kali     = [
+    "plasma-mobile", "hfd-service", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins",
+    "libkf6iconthemes-bin", "upower", "bluez", "curl", "wget",
+    "unzip", "plasma-keyboard", "plasma-nm", "bluedevil", "modemmanager",
+    "fonts-noto-core", "fonts-noto-color-emoji", "network-manager", "plasma-settings",
+  ]
+  fedora   = [
+    "plasma-mobile", "plasma-keyboard", "plasma-settings", "upower", "bluez",
+    "hicolor-icon-theme", "curl", "wget2-wget", "unzip", "plasma-nm",
+    "bluedevil", "ModemManager", "google-noto-sans-fonts", "google-noto-color-emoji-fonts", "NetworkManager",
+    "kf6-breeze-icons", "qt6-qtsvg",
+  ]
+  opensuse = [
+    "plasma6-mobile", "plasma6-keyboard", "plasma-settings", "upower", "bluez",
+    "hicolor-icon-theme", "curl", "wget", "unzip", "plasma6-nm",
+    "bluedevil6", "ModemManager", "google-noto-sans-fonts", "google-noto-coloremoji-fonts", "NetworkManager",
+    "kf6-breeze-icons", "libQt6Svg6",
+  ]
   # The shell and feedbackd come from the PeacockOS native repo; the keyboard,
   # nano shell and bluez applet come from Void itself.
-  void     = ["plasma-nano", "plasma-keyboard", "kf6-bluez-qt"]
+  void     = [
+    "plasma-nano", "plasma-keyboard", "kf6-bluez-qt", "upower", "bluez",
+    "hicolor-icon-theme", "curl", "wget", "unzip", "plasma-nm",
+    "bluedevil", "ModemManager", "noto-fonts-ttf", "noto-fonts-emoji", "NetworkManager",
+    "breeze-icons", "qt6-svg",
+  ]
   [desktop.native]
   void     = ["plasma-mobile", "feedbackd"]
 

@@ -72,11 +72,36 @@ class Selection(unittest.TestCase):
                     self.assertIn(manager, simulate(flavor, **{key: "true"}))
                 simulate(flavor, terminal="true", fail=True)
 
+    def test_mobile_groups(self):
+        catalog = tomllib.loads((ROOT / "catalog/desktops.toml").read_text())
+        mobile = next(d for d in catalog["desktop"] if d["id"] == "plasma-mobile")
+        for flavor in MANAGERS:
+            with self.subTest(flavor=flavor):
+                core = mobile["packages"][flavor]
+                self.assertTrue({"upower", "bluez", "curl", "unzip", "hicolor-icon-theme"} <= set(core))
+                fields = {f["key"][4:]: f for f in stage(flavor)["field"]}
+                defaults = {key: f["default"] for key, f in fields.items()}
+                apps = simulate(flavor, **defaults)
+                self.assertIn("kamoso", apps)
+                self.assertIn("kclock", apps)
+                for key, app in dict(media="haruna", office="okular", tools="discover",
+                                     maps="kweather", mobile="kamoso").items():
+                    self.assertEqual(fields[key]["when"],
+                                     "desktop == Plasma Mobile || desktop == plasma-mobile")
+                    self.assertEqual(defaults[key], "true" if key == "mobile" else "false")
+                    selected = simulate(flavor, **{key: "true"})
+                    self.assertTrue(any(app in name for name in selected))
+                    self.assertFalse(simulate(flavor, desktop="xfce", **{key: "true"}))
+                    self.assertFalse(simulate(flavor, **{key: "true --bad-option"}))
+                    if key != "mobile":
+                        self.assertFalse(any(app in name for name in apps))
+
     def test_kali(self):
         defaults = {f["key"][4:]: f["default"] for f in stage("kali")["field"]}
         args = simulate("kali", **defaults)
         self.assertEqual(args[args.index("install")+1:],
-                         "qmlkonsole dolphin angelfish kalk kclock upower peacock-wallpapers-kali".split())
+                         ("qmlkonsole dolphin angelfish peacock-wallpapers-kali plasma-dialer "
+                          "spacebar plasma-phonebook kamoso koko kalk kclock").split())
         self.assertIn("firefox-esr", simulate("kali", desktop="xfce", browser="true"))
         args = simulate("kali", desktop="", packets="true", audit="true", files="true")
         self.assertIn("update", args)

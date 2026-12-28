@@ -14,8 +14,17 @@ if [ -n "${BP_DESKTOP_ID:-}" ]; then
     [ "${ANS_pkg_files:-false}" = true ] && set -- "$@" "$files"
     [ "${ANS_pkg_browser:-false}" = true ] && set -- "$@" "$browser"
     [ "${ANS_pkg_editor:-false}" = true ] && set -- "$@" mousepad
-    [ "${ANS_pkg_utilities:-false}" = true ] && set -- "$@" kalk kclock upower
     [ "${ANS_pkg_wallpaper:-false}" = true ] && set -- "$@" peacock-wallpapers-kali
+    if [ "$BP_DESKTOP_ID" = plasma-mobile ]; then
+        [ "${ANS_pkg_mobile:-false}" = true ] && set -- "$@" plasma-dialer spacebar plasma-phonebook kamoso koko
+        [ "${ANS_pkg_utilities:-false}" = true ] && set -- "$@" kalk kclock
+        [ "${ANS_pkg_media:-false}" = true ] && set -- "$@" elisa haruna krecorder gstreamer1.0-libav
+        [ "${ANS_pkg_office:-false}" = true ] && set -- "$@" merkuro okular ark marknote kwrite
+        [ "${ANS_pkg_tools:-false}" = true ] && set -- "$@" kde-spectacle plasma-discover plasma-systemmonitor
+        [ "${ANS_pkg_maps:-false}" = true ] && set -- "$@" kweather marble
+    elif [ "${ANS_pkg_utilities:-false}" = true ]; then
+        set -- "$@" kalk kclock upower
+    fi
 fi
 [ "${ANS_pkg_audit:-false}" = true ] && set -- "$@" lynis
 [ "${ANS_pkg_packets:-false}" = true ] && set -- "$@" tshark tcpdump

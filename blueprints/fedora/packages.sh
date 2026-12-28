@@ -7,12 +7,21 @@ if [ -n "${BP_DESKTOP_ID:-}" ]; then
     files=Thunar
     browser=firefox
     case "$BP_DESKTOP_ID" in
-        kde-plasma|plasma-mobile) terminal=konsole; files=dolphin ;;
+        plasma-mobile) terminal=qmlkonsole; files=dolphin; browser=angelfish ;;
+        kde-plasma) terminal=konsole; files=dolphin ;;
     esac
     [ "${ANS_pkg_terminal:-false}" = true ] && set -- "$@" "$terminal"
     [ "${ANS_pkg_files:-false}" = true ] && set -- "$@" "$files"
     [ "${ANS_pkg_browser:-false}" = true ] && set -- "$@" "$browser"
     [ "${ANS_pkg_editor:-false}" = true ] && set -- "$@" mousepad
+    if [ "$BP_DESKTOP_ID" = plasma-mobile ]; then
+        [ "${ANS_pkg_mobile:-false}" = true ] && set -- "$@" plasma-dialer spacebar plasma-phonebook kamoso koko
+        [ "${ANS_pkg_utilities:-false}" = true ] && set -- "$@" kalk kclock
+        [ "${ANS_pkg_media:-false}" = true ] && set -- "$@" elisa-player haruna krecorder gstreamer1-plugin-libav
+        [ "${ANS_pkg_office:-false}" = true ] && set -- "$@" merkuro okular ark marknote kwrite
+        [ "${ANS_pkg_tools:-false}" = true ] && set -- "$@" spectacle plasma-discover plasma-systemmonitor
+        [ "${ANS_pkg_maps:-false}" = true ] && set -- "$@" kweather marble
+    fi
 fi
 [ "${ANS_pkg_devtools:-false}" = true ] && set -- "$@" git htop
 [ "$#" -gt 0 ] || { bp_log "No extra packages selected"; exit 0; }
