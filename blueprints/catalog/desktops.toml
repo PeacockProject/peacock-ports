@@ -56,6 +56,8 @@ preview = "previews/xfce.png"
   [desktop.fallback]
   fedora   = ["xfce-desktop"]
 
+# Debian and Kali skip recommended packages. Both Plasma sessions need the
+# SVG loader and KDE icon engine even when no optional apps are selected.
 [[desktop]]
 id      = "kde-plasma"
 label   = "KDE Plasma"
@@ -67,8 +69,8 @@ preview = "previews/kde-plasma.png"
   [desktop.packages]
   arch     = ["plasma-meta", "kde-applications-meta"]
   alpine   = ["plasma-desktop", "plasma-workspace", "konsole", "dolphin"]
-  debian   = ["kde-plasma-desktop", "konsole", "xserver-xorg"]
-  kali     = ["kali-desktop-kde", "xserver-xorg"]
+  debian   = ["kde-plasma-desktop", "konsole", "xserver-xorg", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins", "libkf6iconthemes-bin"]
+  kali     = ["kali-desktop-kde", "xserver-xorg", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins", "libkf6iconthemes-bin"]
   fedora   = ["@kde-desktop-environment"]
   opensuse = ["patterns-kde-kde_plasma"]
   void     = ["plasma-desktop", "plasma-workspace", "konsole", "dolphin"]
@@ -134,8 +136,8 @@ preview = "previews/plasma-mobile.png"
   [desktop.packages]
   arch     = ["plasma-mobile", "plasma-settings"]
   alpine   = ["plasma-mobile"]
-  debian   = ["plasma-mobile", "hfd-service"]
-  kali     = ["plasma-mobile", "hfd-service"]
+  debian   = ["plasma-mobile", "hfd-service", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins", "libkf6iconthemes-bin"]
+  kali     = ["plasma-mobile", "hfd-service", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins", "libkf6iconthemes-bin"]
   fedora   = ["plasma-mobile", "plasma-keyboard", "plasma-settings"]
   opensuse = ["plasma6-mobile", "plasma6-keyboard", "plasma-settings"]
   # The shell and feedbackd come from the PeacockOS native repo; the keyboard,

@@ -39,6 +39,16 @@ def simulate(flavor, desktop="plasma-mobile", fail=False, **answers):
 
 
 class Selection(unittest.TestCase):
+    def test_plasma_icons_are_required(self):
+        catalog = tomllib.loads((ROOT / "catalog/desktops.toml").read_text())
+        packages = {d["id"]: d["packages"] for d in catalog["desktop"]}
+        required = {"breeze-icon-theme", "hicolor-icon-theme",
+                    "qt6-svg-plugins", "libkf6iconthemes-bin"}
+        for desktop in ("plasma-mobile", "kde-plasma"):
+            for flavor in ("kali", "debian"):
+                with self.subTest(desktop=desktop, flavor=flavor):
+                    self.assertFalse(required.difference(packages[desktop][flavor]))
+
     def test_all_flavors(self):
         index = tomllib.loads((ROOT / "index.toml").read_text())
         self.assertEqual({f["id"] for f in index["flavor"]}, set(MANAGERS))
