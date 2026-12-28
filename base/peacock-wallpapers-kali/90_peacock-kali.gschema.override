@@ -1,0 +1,7 @@
+[org.gnome.desktop.background]
+picture-uri='file:///usr/share/backgrounds/peacock-kali/2560x1440.svg'
+picture-uri-dark='file:///usr/share/backgrounds/peacock-kali/2560x1440.svg'
+
+[org.gnome.desktop.background:Phosh]
+picture-uri='file:///usr/share/backgrounds/peacock-kali/1080x2280.svg'
+picture-uri-dark='file:///usr/share/backgrounds/peacock-kali/1080x2280.svg'

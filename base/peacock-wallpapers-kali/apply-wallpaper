@@ -1,0 +1,23 @@
+#!/bin/sh
+# Set the initial Plasma wallpaper once. Leave explicit user choices alone.
+set -eu
+state="${XDG_STATE_HOME:-$HOME/.local/state}/peacock"
+marker="$state/kali-wallpaper"
+[ ! -e "$marker" ] || exit 0
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+mkdir -p "$state"
+for f in "$config"/plasma-org.kde.*-appletsrc; do
+    if [ -f "$f" ] && grep -q '^Image=.' "$f"; then
+        touch "$marker"
+        exit 0
+    fi
+done
+# Autostart can precede plasmashell's D-Bus registration on first login.
+for delay in 0 1 2 3 5 8; do
+    sleep "$delay"
+    if plasma-apply-wallpaperimage /usr/share/wallpapers/PeacockKali; then
+        touch "$marker"
+        exit 0
+    fi
+done
+exit 1

@@ -1,0 +1,15 @@
+[package]
+name = "peacock-wallpapers-kali"
+version = "1.0.0"
+description = "Confluence, Kali Linux and PeacockOS wallpapers for phones and desktops"
+flavor = ["kali"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+
+[native]
+arch = ["all"]
+makedepends = ["librsvg2-bin"]
