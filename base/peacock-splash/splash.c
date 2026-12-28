@@ -683,7 +683,11 @@ int main(int argc, char *argv[]) {
     if (argc >= 5) {
         clear = (unsigned int)strtoul(argv[4], NULL, 16);
     }
-    if (!noclear) {
+    // Older initramfs templates pass noclear even on the first boot line.
+    // Start with a clean framebuffer so the bootloader mark cannot show
+    // through the transparent parts of the SVG. Keep later status lines.
+    int first_logo = logo && argc >= 3 && strcmp(argv[2], "1") == 0;
+    if (!noclear || first_logo) {
         splash_clear(clear);
     }
 
