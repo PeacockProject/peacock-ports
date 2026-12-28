@@ -14,6 +14,7 @@
 [package]
 name = "prp-xiaomi-daisy"
 version = "0.0.53"
+pkgrel = "2"
 description = "PRP (Peacock Recovery Project) recovery boot.img for Xiaomi Mi A2 Lite (daisy / MSM8953)"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.

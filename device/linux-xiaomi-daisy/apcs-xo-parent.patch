@@ -1,0 +1,37 @@
+clk: qcom: apcs-msm8953: recognize the XO boot parent
+
+On daisy the bootloader can leave CPU4-7 on source 0 (19.2 MHz).
+The mux driver falls back to parent index 0 (APCS_PLL) for an unknown
+source. With the shared PLL already at the assigned rate, the clock
+framework then skips the CPU4 parent switch. Register XO so the assigned
+rate changes the actual mux, as required by apcs_msm8953_determine_rate.
+
+--- a/drivers/clk/qcom/apcs-msm8953.c
++++ b/drivers/clk/qcom/apcs-msm8953.c
+@@ -149,16 +149,17 @@
+ enum apcs_mux_parents {
+ 	APCS_PLL,
+ 	GCC_PLL0,
++	APCS_XO,
+ };
+ 
+ static const u32 apcs_mux_parent_map[] = {
+ 	[APCS_PLL] = 5,
+ 	[GCC_PLL0] = 4,
++	[APCS_XO] = 0,
+ 	/* [GCC_PLL2_EARLY_DIV] = 6
+ 	 * [APCS_PLL_POSTDIV] = 3
+ 	 * [GCC_PLL2] = 2,
+ 	 * [GCC_PLL4] = 1,
+-	 * [XO] = 0,
+ 	 */
+ };
+ 
+@@ -281,6 +282,7 @@
+ 
+ 	pdata[APCS_PLL].hw = hws[pll_id];
+ 	pdata[GCC_PLL0].fw_name = "gpll0";
++	pdata[APCS_XO].fw_name = "osc";
+ 
+ 	hws[id] = &md->clkr.hw;
+ 
