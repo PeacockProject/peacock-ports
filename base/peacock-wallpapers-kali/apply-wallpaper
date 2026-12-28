@@ -3,9 +3,21 @@
 set -eu
 state="${XDG_STATE_HOME:-$HOME/.local/state}/peacock"
 marker="$state/kali-wallpaper"
-[ ! -e "$marker" ] || exit 0
+lock_marker="$state/kali-lockscreen"
 config=${XDG_CONFIG_HOME:-$HOME/.config}
 mkdir -p "$state"
+# The original home-screen marker may already exist on upgrades.
+if [ ! -e "$lock_marker" ]; then
+    plugin=$(kreadconfig6 --file kscreenlockerrc --group Greeter --key WallpaperPlugin --default org.kde.image)
+    set -- --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image
+    image=$(kreadconfig6 "$@")
+    if [ "$plugin" = org.kde.image ] && [ -z "$image" ]; then
+        kwriteconfig6 --notify "$@" file:///usr/share/wallpapers/PeacockKali/
+    fi
+    touch "$lock_marker"
+fi
+
+[ ! -e "$marker" ] || exit 0
 for f in "$config"/plasma-org.kde.*-appletsrc; do
     if [ -f "$f" ] && grep -q '^Image=.' "$f"; then
         touch "$marker"
