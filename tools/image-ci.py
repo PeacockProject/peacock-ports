@@ -3,15 +3,15 @@
 
 The GitHub workflow checks out peacock-ports at the pushed commit, then runs::
 
-    tools/image-ci.py --ref "$GITHUB_SHA"
+    tools/image-ci.py --since "$BEFORE" --ref "$GITHUB_SHA"
 
 The helper:
 
 1. discovers every ``device/prp-*`` and ``device/minkernel-*`` port and the
    target architecture from ``device/<device>/device.toml``;
-2. collects the host-tool packages those image builds need (recursively through
-   ``build_dep_packages``) and checks the live x86_64 index;
-3. asks pkgd to build any missing tools first, waiting for each one;
+2. filters to images affected by the push, collects host tools recursively
+   through ``build_dep_packages``, and checks the live x86_64 index;
+3. asks pkgd to build missing or changed tools and changed PRP payloads;
 4. dispatches the image packages with the pushed commit pinned as ``ref`` and
    waits for every job to finish.
 
@@ -190,6 +190,10 @@ class ToolResolver:
             raise CiError(f"no {libc} triple for {arch}") from exc
 
     def required_host_packages(self, targets: list[Target]) -> set[str]:
+        return self.inputs(targets)[0]
+
+    def inputs(self, targets: list[Target]) -> tuple[set[str], set[str]]:
+        """Return host packages and target-side ports built in the sandbox."""
         needed: set[str] = set()
         seen: set[str] = set()
 
@@ -228,7 +232,65 @@ class ToolResolver:
 
         for target in targets:
             visit(target.package, target.arch)
-        return needed
+        return needed, seen
+
+
+# The PRP assembly scripts also install signed target packages from the live
+# mirror. These inputs are separate from the sandbox's build_dep_packages.
+PRP_PAYLOAD = set("""
+    busybox dropbear sftp-server util-linux-prp e2fsprogs-prp wpa_supplicant
+    peacock-splash ca-certificates openssl-prp curl-prp feather peacock-mkinitfs
+    peacock-init-wrapper mkbootimg
+""".split())
+
+
+def changed_paths(root: Path, before: str, ref: str) -> set[str] | None:
+    """Diff the full push, including both sides of renames. None means full build."""
+    for sha in (before, ref):
+        if not 7 <= len(sha) <= 64 or any(c not in "0123456789abcdefABCDEF" for c in sha):
+            raise CiError(f"invalid commit: {sha!r}")
+    git = ["git", "-C", str(root)]
+    if set(before) == {"0"} or subprocess.run(
+        git + ["cat-file", "-e", before + "^{commit}"], capture_output=True
+    ).returncode:
+        print("[image-ci] push base unavailable; building all images", file=sys.stderr)
+        return None
+    diff = subprocess.run(
+        git + ["diff", "--name-only", "-z", "--no-renames", before, ref, "--"],
+        capture_output=True,
+    )
+    if diff.returncode:
+        raise CiError("git diff failed: " + os.fsdecode(diff.stderr))
+    return {os.fsdecode(path) for path in diff.stdout.split(b"\0") if path}
+
+
+def affected_images(
+    resolver: ToolResolver, targets: list[Target], paths: set[str]
+) -> tuple[list[Target], set[str], dict[str, set[str]]]:
+    """Return selected images, changed host tools and published payloads by arch."""
+    dirs = {Path(*Path(path).parts[:2]) for path in paths}
+    changed = {name for name, port in resolver.catalog.items()
+               if port.relative_to(resolver.ports_root) in dirs}
+    shared = "toolchains.toml" in paths or "tools/publish-images.py" in paths
+    selected = []
+    tools = set()
+    payloads: dict[str, set[str]] = {}
+    for target in targets:
+        host, inputs = resolver.inputs([target])
+        rebuild = changed & host
+        payload = changed & PRP_PAYLOAD if target.kind == "prp" else set()
+        helpers = {"default", "cross"}
+        for name in inputs | (host & resolver.catalog.keys()):
+            helpers.add(resolver.manifest(name).get("build", {}).get("type", "raw"))
+        if not (shared or changed & inputs or rebuild or payload
+                or f"device/{target.device}/device.toml" in paths
+                or any(f"lib/build/{kind}.sh" in paths for kind in helpers)):
+            continue
+        selected.append(target)
+        tools.update(rebuild)
+        if payload:
+            payloads.setdefault(target.arch, set()).update(payload)
+    return selected, tools, payloads
 
 
 def load_index(base_url: str, arch: str, timeout: float = 30.0) -> dict[str, str]:
@@ -432,6 +494,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="commit SHA the worker must build (default: $GITHUB_SHA)",
     )
     parser.add_argument(
+        "--since", help="only rebuild images affected since this commit SHA",
+    )
+    parser.add_argument(
         "--target", action="append", default=[],
         help="only build this package (repeatable)",
     )
@@ -482,6 +547,29 @@ def main(argv: list[str] | None = None) -> int:
     for reason in skipped:
         print(f"[image-ci] skip {reason}", file=sys.stderr)
 
+    ref = args.ref.strip()
+    if not ref:
+        try:
+            ref = subprocess.run(
+                ["git", "-C", str(PORTS), "rev-parse", "HEAD"],
+                check=True, capture_output=True, text=True,
+            ).stdout.strip()
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise CiError("--ref is required (or set GITHUB_SHA)") from exc
+    if len(ref) < 7 or any(c not in "0123456789abcdefABCDEF" for c in ref):
+        raise CiError(f"invalid ref: {ref!r}")
+
+    forced = set(args.rebuild)
+    payloads = {}
+    if args.since:
+        paths = changed_paths(PORTS, args.since, ref)
+        if paths is not None:
+            targets, tools, payloads = affected_images(resolver, targets, paths)
+            forced.update(tools)
+            if not targets:
+                print("[image-ci] no affected images; skipping pkgd", file=sys.stderr)
+                return 0
+
     if args.list:
         for target in targets:
             print(f"{target.package}\t{target.arch}\t{target.port}")
@@ -496,22 +584,9 @@ def main(argv: list[str] | None = None) -> int:
     if not token and not args.dry_run:
         raise CiError("PKGD_TOKEN is not set; create an Authentik API token for a peacock-maintainers user and add it as a repository secret")
 
-    ref = args.ref.strip()
-    if not ref:
-        try:
-            ref = subprocess.run(
-                ["git", "-C", str(PORTS), "rev-parse", "HEAD"],
-                check=True, capture_output=True, text=True,
-            ).stdout.strip()
-        except (OSError, subprocess.CalledProcessError) as exc:
-            raise CiError("--ref is required (or set GITHUB_SHA)") from exc
-    if len(ref) < 7 or any(c not in "0123456789abcdefABCDEF" for c in ref):
-        raise CiError(f"invalid ref: {ref!r}")
-
-    index = load_index(args.base_url, HOST_ARCH)
+    index = {} if args.no_tools else load_index(args.base_url, HOST_ARCH)
     needed = resolver.required_host_packages(targets)
     missing = needed - set(index)
-    forced = set(args.rebuild)
     build_set = set(missing) | forced
     if not args.no_tools and build_set:
         order = dependency_order(build_set, resolver, set(index) - forced)
@@ -532,6 +607,14 @@ def main(argv: list[str] | None = None) -> int:
                 ref=ref,
                 timeout=args.timeout,
                 poll_interval=args.poll_interval,
+                dry_run=args.dry_run,
+            )
+
+    for arch, packages in sorted(payloads.items()):
+        for package in dependency_order(packages, resolver, set()):
+            dispatch_and_wait(
+                base_url=args.base_url, token=token, arch=arch, package=package,
+                ref=ref, timeout=args.timeout, poll_interval=args.poll_interval,
                 dry_run=args.dry_run,
             )
 

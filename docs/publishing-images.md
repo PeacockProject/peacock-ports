@@ -159,9 +159,24 @@ queues any missing ones, in dependency order, before dispatching the images.
 
 ## CI
 
-`.github/workflows/images.yml` builds and publishes every supported image on
-pushes that touch an image port, its device metadata, a build tool, or the
-publisher. The runner only talks to pkgd; the host worker does the compilation.
+On each push to `main`, `.github/workflows/images.yml` compares the previous
+branch tip with the pushed commit. This includes every commit in a merge.
+Unrelated pushes exit before contacting pkgd. A new branch or unavailable
+base commit falls back to building all supported images.
+
+Changes under an image port select that image. Device metadata selects both
+images for the device. The helper follows sandbox dependencies (including
+kernel subpackages), host tools and their runtime libraries. It also tracks
+the signed packages installed by PRP assembly. Changed host tools and PRP
+payloads are published first for their respective architectures. Changes to
+`toolchains.toml` or the image publisher select all images. Changes to CI
+itself can be tested with a manual dispatch.
+
+Preview the affected images locally from a checkout of the new commit:
+
+```sh
+python3 tools/image-ci.py --since "$(git rev-parse HEAD^)" --list
+```
 
 One-time setup:
 
@@ -176,7 +191,7 @@ One-time setup:
 The helper pins the pushed commit in every request:
 
 ```sh
-python3 tools/image-ci.py --ref "$GITHUB_SHA"
+python3 tools/image-ci.py --since "$BEFORE" --ref "$GITHUB_SHA"
 ```
 
 It discovers `device/prp-*` and `device/minkernel-*`, reads each target

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -117,6 +118,89 @@ class ToolResolverTest(unittest.TestCase):
     def test_unknown_tool_without_port_is_an_error(self) -> None:
         with self.assertRaises(image_ci.CiError):
             image_ci.dependency_order({"no-such-tool"}, self.resolver, set())
+
+
+class PushTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.resolver = image_ci.ToolResolver(ROOT)
+        cls.targets, _ = image_ci.discover_targets(ROOT)
+
+    def plan(self, *paths):
+        selected, tools, payloads = image_ci.affected_images(
+            self.resolver, self.targets, set(paths)
+        )
+        return {t.package for t in selected}, tools, payloads
+
+    def test_device_changes(self):
+        self.assertEqual(self.plan("device/linux-xiaomi-daisy/patches/fix.patch"),
+                         ({"prp-xiaomi-daisy"}, set(), {}))
+        self.assertEqual(self.plan("device/xiaomi-ginkgo/device.toml",
+                                   "device/prp-xiaomi-ginkgo/build.sh")[0],
+                         {"prp-xiaomi-ginkgo", "minkernel-xiaomi-ginkgo"})
+        self.assertEqual(self.plan("device/minkernel-oppo-a16/package.toml")[0],
+                         {"minkernel-oppo-a16"})
+
+    def test_shared_dependencies(self):
+        mk = {t.package for t in self.targets if t.kind == "mk"}
+        prp = {t.package for t in self.targets if t.kind == "prp"}
+        self.assertEqual(self.plan("base/llvm/build.sh"), (mk, {"llvm"}, {}))
+        self.assertEqual(self.plan("base/peacock-splash/splash.c"),
+                         (prp, set(), {"aarch64": {"peacock-splash"}}))
+        self.assertEqual(self.plan("lib/build/bootloader.sh")[0], mk)
+        self.assertEqual(self.plan("toolchains.toml")[0], mk | prp)
+
+    def test_assembly_inputs_match_scripts(self):
+        for target in self.targets:
+            if target.kind == "prp":
+                script = (target.port / "build.sh").read_text()
+                packages = script.rsplit('"$FTR" install --root "$STAGE" --arch "$ARCH"', 1)[1]
+                packages = packages.split("# prp-gui", 1)[0].replace("\\", " ")
+                self.assertEqual(set(packages.split()), image_ci.PRP_PAYLOAD)
+
+    def test_unrelated_push_never_contacts_mirror(self):
+        with mock.patch.object(image_ci, "changed_paths", return_value={
+            "blueprints/arch/desktop.sh", "device/prp-samsung-jflte/build.sh",
+            "docs/publishing-images.md", ".github/workflows/images.yml",
+        }), mock.patch.object(image_ci.urllib.request, "urlopen") as network:
+            self.assertEqual(image_ci.main(["--since", "a"*40, "--ref", "b"*40]), 0)
+            network.assert_not_called()
+
+    def test_dispatch_changed_inputs_once_before_images(self):
+        published = dict.fromkeys(self.resolver.required_host_packages(self.targets), "1")
+        with mock.patch.object(image_ci, "changed_paths", return_value={
+            "base/peacock-splash/build.sh", "base/cpio/package.toml",
+        }), mock.patch.object(image_ci, "load_index", return_value=published), \
+                mock.patch.object(image_ci, "dispatch_and_wait", return_value={}) as dispatch:
+            image_ci.main(["--dry-run", "--since", "a"*40, "--ref", "b"*40])
+            jobs = [c.kwargs for c in dispatch.call_args_list]
+            self.assertTrue(all(j["ref"] == "b"*40 for j in jobs))
+            self.assertEqual([(j["arch"], j["package"]) for j in jobs],
+                             [("x86_64", "cpio"), ("aarch64", "peacock-splash")] +
+                             [(t.arch, t.package) for t in self.targets if t.kind == "prp"])
+
+    def test_push_range_includes_renames_and_earlier_commits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-C", tmp, "-c", "user.name=CI", "-c", "user.email=ci@example.org",
+                     "-c", "commit.gpgsign=false", *args], text=True).strip()
+            git("init", "-q")
+            (root / "old").touch()
+            git("add", "old")
+            git("commit", "-qm", "start")
+            before = git("rev-parse", "HEAD")
+            git("mv", "old", "new name")
+            git("commit", "-qm", "rename")
+            (root / "last").touch()
+            git("add", "last")
+            git("commit", "-qm", "last")
+            after = git("rev-parse", "HEAD")
+            self.assertEqual(image_ci.changed_paths(root, before, after),
+                             {"old", "new name", "last"})
+            self.assertIsNone(image_ci.changed_paths(root, "0"*40, after))
+            self.assertIsNone(image_ci.changed_paths(root, "1"*40, after))
 
 
 class IndexTest(unittest.TestCase):

@@ -10,27 +10,6 @@ name: images
 on:
   push:
     branches: [main]
-    paths:
-      - 'device/prp-*/**'
-      - 'device/minkernel-*/**'
-      - 'device/linux-*/**'
-      - 'device/*/device.toml'
-      - 'base/zig/**'
-      - 'base/llvm/**'
-      - 'base/cpio/**'
-      - 'base/mkbootimg/**'
-      - 'base/mkdtboimg/**'
-      - 'base/dtc/**'
-      - 'base/bc/**'
-      - 'base/kmod/**'
-      - 'base/libxml2/**'
-      - 'base/python/**'
-      - 'base/busybox/**'
-      - 'base/peacock-splash/**'
-      - 'base/dropbear/**'
-      - 'tools/publish-images.py'
-      - 'tools/image-ci.py'
-      - '.github/workflows/images.yml'
   workflow_dispatch:
     inputs:
       targets:
@@ -51,7 +30,8 @@ permissions:
 
 concurrency:
   group: images-${{ github.ref }}
-  cancel-in-progress: false
+  # Each push owns a separate diff. Do not replace pending runs.
+  queue: max
 
 jobs:
   publish:
@@ -59,19 +39,23 @@ jobs:
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
-
-      - name: Show targets
-        run: python3 tools/image-ci.py --list
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Build and publish images
         env:
           PKGD_TOKEN: ${{ secrets.PKGD_TOKEN }}
           INPUT_TARGETS: ${{ inputs.targets }}
           INPUT_REBUILD: ${{ inputs.rebuild }}
+          BEFORE: ${{ github.event.before }}
           INPUT_REF: ${{ inputs.ref }}
         run: |
           ref="${INPUT_REF:-$GITHUB_SHA}"
           args=(--ref "$ref")
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            args+=(--since "${BEFORE:?missing push base}")
+          fi
           read -r -a targets <<<"$INPUT_TARGETS"
           for target in "${targets[@]}"; do
             [ -n "$target" ] && args+=(--target "$target")
