@@ -19,10 +19,14 @@ set -u
 cp /etc/resolv.conf "$ROOT/etc/resolv.conf" 2>/dev/null || true
 
 bp_progress 10
-bp_log "installing the Alpine base package set (openrc, shadow, tzdata, doas)"
+bp_log "installing the Alpine base package set (openrc, shadow, tzdata, sudo)"
+# Older recovery installs may have put a doas wrapper at /usr/bin/sudo.
+if run_in_target apk info -e doas-sudo-shim >/dev/null 2>&1; then
+    run_in_target apk del doas-sudo-shim || bp_fail "could not remove the old sudo shim"
+fi
 run_in_target apk add --no-cache alpine-base openrc openrc-init busybox-openrc \
 	busybox-mdev-openrc udev-init-scripts-openrc eudev eudev-openrc util-linux \
-	agetty-openrc shadow tzdata doas doas-sudo-shim ca-certificates musl-locales \
+	agetty-openrc shadow tzdata sudo ca-certificates musl-locales \
 	dbus dbus-openrc || bp_fail "apk add of the base package set failed (network?)"
 bp_progress 50
 
@@ -54,16 +58,22 @@ run_in_target sh -c "usermod -aG wheel,peacock-admin '$ANS_user' 2>/dev/null || 
 printf '%s:%s' "$ANS_user" "$ANS_pass" | run_in_target chpasswd || bp_fail "chpasswd failed"
 bp_progress 80
 
-# ACTUALLY grant privilege. The arch blueprint puts the user in wheel and stops there, which leaves
-# them with no way to escalate at all. doas is Alpine's idiomatic tool (in main, tiny); the
-# doas-sudo-shim installed above also provides a `sudo` command that forwards to it, so muscle
-# memory keeps working. Append rather than overwrite, and go through the chroot so we follow
-# Alpine's /etc/doas.conf -> /etc/doas.d/doas.conf symlink instead of clobbering it.
-run_in_target sh -c \
-	'grep -q "^permit persist :wheel" /etc/doas.conf 2>/dev/null || echo "permit persist :wheel" >> /etc/doas.conf' \
-	|| bp_fail "could not write the doas rule"
-# doas refuses to read a config writable by group or other.
-run_in_target chmod 0644 /etc/doas.conf || true
+# Validate before activating the drop-in. A dot keeps the temporary file
+# out of sudoers.d processing, including during a setup retry.
+run_in_target /bin/sh -ec '
+    export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+    test -x /usr/bin/sudo
+    test -u /usr/bin/sudo
+    mkdir -p /etc/sudoers.d
+    policy=/etc/sudoers.d/10-peacock-wheel
+    tmp=$(mktemp "$policy.XXXXXX")
+    trap "rm -f $tmp" EXIT
+    printf "%s\n" "%wheel ALL=(ALL:ALL) PASSWD: ALL" > "$tmp"
+    chmod 0440 "$tmp"
+    visudo -cf "$tmp"
+    mv -f "$tmp" "$policy"
+    visudo -c
+' || bp_fail "Could not configure password-required sudo for wheel"
 
 bp_progress 100
-bp_log "account $ANS_user created (wheel, doas)"
+bp_log "account $ANS_user created (wheel, sudo)"

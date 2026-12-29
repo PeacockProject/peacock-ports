@@ -31,6 +31,8 @@ fi
 # abort if the account already exists.
 if ! run_in_target id -u "$ANS_user" >/dev/null 2>&1; then
 	run_in_target useradd -m -G wheel,peacock-admin "$ANS_user" || bp_fail "useradd failed"
+else
+	run_in_target usermod -aG wheel,peacock-admin "$ANS_user" || bp_fail "could not restore admin groups"
 fi
 printf '%s:%s' "$ANS_user" "$ANS_pass" | run_in_target chpasswd || bp_fail "chpasswd failed"
 bp_log "account $ANS_user created"

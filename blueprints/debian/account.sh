@@ -35,6 +35,8 @@ done
 # aborts if the account already exists.
 if ! run_in_target id -u "$ANS_user" >/dev/null 2>&1; then
 	run_in_target useradd -m -s /bin/bash -G "$groups" "$ANS_user" || bp_fail "useradd failed"
+else
+	run_in_target usermod -aG sudo,peacock-admin "$ANS_user" || bp_fail "could not restore admin groups"
 fi
 printf '%s:%s' "$ANS_user" "$ANS_pass" | run_in_target chpasswd || bp_fail "chpasswd failed"
 
@@ -48,15 +50,21 @@ if ! run_in_target test -x /usr/bin/sudo; then
 	apt_guard_off
 fi
 
-# A syntax error anywhere under /etc/sudoers.d takes sudo out entirely, so validate the drop-in and
-# throw it away if it doesn't parse rather than shipping a system nobody can administer.
-run_in_target sh -c 'printf "%%sudo ALL=(ALL:ALL) ALL\n" > /etc/sudoers.d/90-peacock-admin && chmod 0440 /etc/sudoers.d/90-peacock-admin' \
-	|| bp_fail "could not write the sudoers drop-in"
-if run_in_target test -x /usr/sbin/visudo; then
-	run_in_target /usr/sbin/visudo -cf /etc/sudoers.d/90-peacock-admin >/dev/null 2>&1 || {
-		run_in_target rm -f /etc/sudoers.d/90-peacock-admin
-		bp_fail "the sudoers drop-in did not validate — left unwritten"
-	}
-fi
+# Validate before activating the drop-in. A dot keeps the temporary file
+# out of sudoers.d processing, including during a setup retry.
+run_in_target /bin/sh -ec '
+    export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+    test -x /usr/bin/sudo
+    test -u /usr/bin/sudo
+    mkdir -p /etc/sudoers.d
+    policy=/etc/sudoers.d/90-peacock-admin
+    tmp=$(mktemp "$policy.XXXXXX")
+    trap "rm -f $tmp" EXIT
+    printf "%s\n" "%sudo ALL=(ALL:ALL) PASSWD: ALL" > "$tmp"
+    chmod 0440 "$tmp"
+    visudo -cf "$tmp"
+    mv -f "$tmp" "$policy"
+    visudo -c
+' || bp_fail "Could not configure password-required sudo for sudo"
 
 bp_log "account $ANS_user created (admin via the sudo group)"

@@ -34,18 +34,31 @@ run_in_target getent group peacock-admin >/dev/null 2>&1 || run_in_target groupa
 # aborts if the account already exists.
 if ! run_in_target id -u "$ANS_user" >/dev/null 2>&1; then
 	run_in_target useradd -m -G wheel,peacock-admin -s /bin/bash "$ANS_user" || bp_fail "useradd failed"
+else
+	run_in_target usermod -aG wheel,peacock-admin "$ANS_user" || bp_fail "could not restore admin groups"
 fi
 printf '%s:%s' "$ANS_user" "$ANS_pass" | run_in_target chpasswd || bp_fail "chpasswd failed"
 bp_progress 75
 
-# ACTUALLY grant privilege. The arch blueprint puts the user in wheel and stops there, which leaves
-# them with no way to escalate — Void's stock /etc/sudoers has the %wheel rule commented out. A
-# drop-in is cleaner than editing sudoers, and Void's sudoers already ends with
-# "@includedir /etc/sudoers.d". sudo refuses to read a drop-in that is group- or world-writable, so
-# the 0440 matters.
-mkdir -p "$ROOT/etc/sudoers.d"
-printf '%%wheel ALL=(ALL:ALL) ALL\n' > "$ROOT/etc/sudoers.d/10-peacock-wheel"
-chmod 0440 "$ROOT/etc/sudoers.d/10-peacock-wheel"
+if ! run_in_target test -x /usr/bin/sudo; then
+    run_in_target xbps-install -Sy sudo || bp_fail "installing sudo failed"
+fi
+# Validate before activating the drop-in. A dot keeps the temporary file
+# out of sudoers.d processing, including during a setup retry.
+run_in_target /bin/sh -ec '
+    export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+    test -x /usr/bin/sudo
+    test -u /usr/bin/sudo
+    mkdir -p /etc/sudoers.d
+    policy=/etc/sudoers.d/10-peacock-wheel
+    tmp=$(mktemp "$policy.XXXXXX")
+    trap "rm -f $tmp" EXIT
+    printf "%s\n" "%wheel ALL=(ALL:ALL) PASSWD: ALL" > "$tmp"
+    chmod 0440 "$tmp"
+    visudo -cf "$tmp"
+    mv -f "$tmp" "$policy"
+    visudo -c
+' || bp_fail "Could not configure password-required sudo for wheel"
 
 bp_progress 100
 bp_log "account $ANS_user created (wheel, sudo)"

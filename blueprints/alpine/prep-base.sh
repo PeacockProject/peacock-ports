@@ -10,7 +10,7 @@
 #      and peacock-init (PID 1 on the base) declares the guest hung after 90 s and
 #      drops to PRP recovery. We therefore install the signal ourselves, by two independent
 #      routes, and apk-add openrc so the glue's own probe succeeds as well.
-#   2. NO USERLAND. No zoneinfo, no shadow, no doas/sudo — nothing the OOBE stages need.
+#   2. NO USERLAND. No zoneinfo, no shadow, no sudo — nothing the OOBE stages need.
 #
 # INSTALL phase: $ROOT is the PEACOCK BASE, not this flavor, so run_in_target is useless here.
 # Everything below addresses the flavor root by path, and chroots into it explicitly for apk.
@@ -68,7 +68,7 @@ bp_progress 82
 # alpine-conf, ...); the rest is what the OOBE stages need and the seed lacks.
 BASE_PKGS="alpine-base openrc openrc-init busybox-openrc busybox-mdev-openrc \
 udev-init-scripts-openrc eudev eudev-openrc util-linux agetty-openrc shadow tzdata \
-doas doas-sudo-shim ca-certificates musl-locales dbus dbus-openrc"
+sudo ca-certificates musl-locales dbus dbus-openrc"
 
 # Deliberately best-effort, NOT bp_fail: the install phase runs out of PRP, whose busybox exposes
 # no `chroot` symlink (only the raw applet), so we may have no way to execute the guest's apk from

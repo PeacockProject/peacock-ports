@@ -23,7 +23,14 @@ bp_progress() { :; }
 bp_log() { :; }
 bp_fail() { echo "$*" >&2; exit 1; }
 run_in_target() {
+    if [ "$1" = /bin/sh ] && [ "$2" = -ec ]; then
+        touch "$work/policy"
+    fi
     if [ "$1" = pacman ]; then
+        if [ "$stage" = desktop ] && [ "$2" = -Syu ]; then
+            test "$*" = "pacman -Syu --noconfirm --needed sudo" || exit 5
+            touch "$work/upgrade"
+        fi
         for d in "" /proc /dev /sys /dev/pts /dev/shm; do
             grep -Fq " $ROOT$d " /proc/self/mountinfo || exit 2
         done
@@ -59,4 +66,10 @@ LIST
         ! grep -F " $ROOT" /proc/self/mountinfo || exit 3
     done
 done
+# Console-only setup must still upgrade, install sudo and configure the policy.
+rm -f "$work/upgrade" "$work/policy"
+stage=desktop fail=0 BP_DESKTOP_ID=""
+(. ./blueprints/arch/desktop.sh)
+test -f "$work/upgrade"
+test -f "$work/policy"
 TEST

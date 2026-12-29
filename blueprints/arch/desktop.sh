@@ -9,8 +9,6 @@
 #   bp_log / bp_progress / bp_fail   line-protocol helpers
 set -u
 
-[ -z "${BP_DESKTOP_ID:-}" ] && { bp_log "no desktop selected — console only"; exit 0; }
-
 # Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
 # accel probe, which the UI uses to hide them. Re-check here so a direct or stale
 # answer cannot install a session that needs a GPU this kernel does not provide.
@@ -171,8 +169,29 @@ fi
 # Without it the openssl 3 -> openssl-3/openssl 4 transition collides with the
 # installed libcrypto and the whole desktop transaction aborts.
 bp_progress 15
-bp_log "upgrading the Arch base (required before a desktop install)"
-run_in_target pacman -Syu --noconfirm || bp_fail "system upgrade failed (network?)"
+bp_log "upgrading the Arch base and installing sudo"
+run_in_target pacman -Syu --noconfirm --needed sudo || bp_fail "Arch upgrade or sudo install failed"
+
+# Validate before activating the drop-in. A dot keeps the temporary file
+# out of sudoers.d processing, including during a setup retry.
+run_in_target /bin/sh -ec '
+    export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+    test -x /usr/bin/sudo
+    test -u /usr/bin/sudo
+    mkdir -p /etc/sudoers.d
+    policy=/etc/sudoers.d/10-peacock-wheel
+    tmp=$(mktemp "$policy.XXXXXX")
+    trap "rm -f $tmp" EXIT
+    printf "%s\n" "%wheel ALL=(ALL:ALL) PASSWD: ALL" > "$tmp"
+    chmod 0440 "$tmp"
+    visudo -cf "$tmp"
+    mv -f "$tmp" "$policy"
+    visudo -c
+' || bp_fail "Could not configure password-required sudo for wheel"
+
+case "${BP_DESKTOP_ID:-}" in
+    ""|none) bp_log "console only — sudo configured"; bp_progress 100; exit 0 ;;
+esac
 
 bp_progress 55
 bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this downloads packages"
