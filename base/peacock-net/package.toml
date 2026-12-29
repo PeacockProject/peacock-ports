@@ -7,7 +7,7 @@
 
 [package]
 name = "peacock-net"
-version = "0.2.1"
+version = "0.2.2"
 description = "PeacockOS base Wi-Fi connection manager: connect asynchronously from the credentials PRP saved at install, publishing phase state for the first-boot OOBE; stop cleanly for a flavor's own network manager. Clock sync is handled separately by peacock-ntp."
 depends = ["wpa_supplicant"]
 

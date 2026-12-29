@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=PeacockOS Void wallpaper
+OnlyShowIn=KDE;
+TryExec=plasma-apply-wallpaperimage
+Exec=/usr/bin/peacock-void-wallpaper
+NoDisplay=true

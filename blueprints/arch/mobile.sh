@@ -13,6 +13,70 @@ set -u
 de=${BP_DESKTOP_SESSION:-}
 [ -n "$de" ] || bp_fail "mobile desktop selected without a session id"
 
+# Each signed stage runs independently. Keep this mount block identical in
+# desktop.sh, mobile.sh and packages.sh so retries work after a reboot.
+have() { command -v "$1" >/dev/null 2>&1; }
+# Base util-linux binaries can exist without libmount.so.1. Use the
+# self-contained applets and detect same-filesystem binds via mountinfo.
+mnt() {
+	if have busybox; then busybox mount "$@"; else mount "$@"; fi
+}
+umnt() {
+	if have busybox; then busybox umount "$@"; else umount "$@"; fi
+}
+is_mnt() {
+	awk -v path="$1" '$5 == path { found=1; exit } END { exit !found }' /proc/self/mountinfo
+}
+# pacman's CheckSpace refuses a chroot whose / is not a mount point, and its
+# signature/sandbox checks need /proc + /dev visible in the target. Bind the
+# target on itself first, then (re)mount the pseudo-filesystems under it.
+# Only unwind mounts created by this attempt, children first.
+mounted=""
+ensure_mount() {
+	dest=$1
+	shift
+	# A self-bind hides earlier child mounts without removing their
+	# mountinfo entries. Check the visible tree for child binds.
+	if [ "$2" = bind ] && [ "$3" != "$dest" ]; then
+		[ "$dest" -ef "$3" ] && return 0
+	else
+		is_mnt "$dest" && return 0
+	fi
+	mnt "$@" "$dest" || return 1
+	mounted="$dest $mounted"
+}
+cleanup_mounts() {
+	for dest in $mounted; do
+		umnt "$dest" 2>/dev/null || umnt -l "$dest" 2>/dev/null || true
+	done
+}
+trap cleanup_mounts EXIT
+
+mount_target() {
+	R="$ROOT"
+	[ "$R" = "/" ] && return 0
+	mkdir -p "$R/proc" "$R/sys" "$R/dev"
+	ensure_mount "$R" -o bind "$R" || bp_fail "could not bind-mount $R onto itself"
+	ensure_mount "$R/proc" -t proc proc || bp_fail "could not mount /proc in $R"
+	ensure_mount "$R/sys" -o bind /sys || bp_fail "could not mount /sys in $R"
+	ensure_mount "$R/dev" -o bind /dev || bp_fail "could not mount /dev in $R"
+	# Restore the device files referenced by systemd drop-ins without
+	# exposing the rest of the base's /run to package scripts.
+	if [ -d /run/peacock/device ]; then
+		mkdir -p "$R/run/peacock/device" &&
+			ensure_mount "$R/run/peacock/device" -o bind /run/peacock/device ||
+			bp_fail "could not mount the Peacock device overlay in $R"
+	fi
+	mkdir -p "$R/dev/pts" "$R/dev/shm" 2>/dev/null || true
+	ensure_mount "$R/dev/pts" -o bind /dev/pts 2>/dev/null || true
+	ensure_mount "$R/dev/shm" -o bind /dev/shm 2>/dev/null || true
+	[ -e "$R/etc/mtab" ] || ln -sf ../proc/self/mounts "$R/etc/mtab" 2>/dev/null || true
+	if [ ! -s "$R/etc/resolv.conf" ] && [ -s /etc/resolv.conf ]; then
+		cp /etc/resolv.conf "$R/etc/resolv.conf" 2>/dev/null || true
+	fi
+}
+
+mount_target
 bp_progress 10
 pkgs="peacock-mobile-de peacock-mobile-autologin peacock-mobile-lockscreen"
 

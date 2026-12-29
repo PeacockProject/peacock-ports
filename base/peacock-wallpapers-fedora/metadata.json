@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockFedora",
+        "Name": "Lift — Fedora × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

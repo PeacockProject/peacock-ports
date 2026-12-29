@@ -1,0 +1,15 @@
+[package]
+name = "peacock-wallpapers-alpine"
+version = "1.0.0"
+description = "Alpine × PeacockOS wallpapers — Alpenglow and Polar Night"
+flavor = ["alpine"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+
+[native]
+arch = ["any"]
+makedepends = ["rsvg-convert"]

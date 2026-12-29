@@ -54,6 +54,11 @@ jobs:
           sh -n tools/pkgd/pkg-worker
           echo "OK: tool scripts parse"
 
+      - name: First-boot application choices
+        run: |
+          python3 tools/verify-blueprints.py
+          python3 tests/test_package_selection.py
+
       - name: lib/build phase-model tests
         run: ./tests/buildlib_test.sh
 

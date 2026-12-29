@@ -9,8 +9,6 @@
 #   bp_log / bp_progress / bp_fail   line-protocol helpers
 set -u
 
-[ -z "${BP_DESKTOP_ID:-}" ] && { bp_log "no desktop selected — console only"; exit 0; }
-
 # Hardware-accelerated desktops are gated by the signed blueprint's [capabilities]
 # accel probe, which the UI uses to hide them. Re-check here so a direct or stale
 # answer cannot install a session that needs a GPU this kernel does not provide.
@@ -25,33 +23,62 @@ esac
 # names Phosh's keyboard/settings app and Plasma Mobile's settings app, which
 # are only optdepends upstream. Sway gets its idle/lock helpers because the
 # Peacock lockscreen port hooks into swayidle/swaylock.
+# Install desktop hardware support even when every optional app is deselected.
+hardware_pkgs="networkmanager wpa_supplicant modemmanager bluez-utils pipewire-audio pipewire-pulse alsa-ucm-conf bluez upower pipewire wireplumber alsa-utils"
 de_pkgs=${BP_DESKTOP_PACKAGES:-}
 de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
+
+# GNOME Shell needs GDM for its lock screen. Older saved answers and
+# unattended installs can bypass the wizard's GDM-only dropdown.
+case "${BP_DESKTOP_ID:-}:${BP_DM_ID:-}" in
+	*:gdm) ;; # Already resolved from the signed catalog.
+	gnome:*|gnome-mobile:*)
+		BP_DM_LABEL=GDM
+		BP_DM_PACKAGES=gdm
+		BP_DM_NATIVE_PACKAGES=
+		BP_DM_SERVICE=gdm
+		;;
+esac
 dm_pkg=${BP_DM_PACKAGES:-}
 dm_native=${BP_DM_NATIVE_PACKAGES:-}
 dm_svc=${BP_DM_SERVICE:-}
 
-# ---- shell helpers (the base is busybox; a full flavor has util-linux) ----
+# Each signed stage runs independently. Keep this mount block identical in
+# desktop.sh, mobile.sh and packages.sh so retries work after a reboot.
 have() { command -v "$1" >/dev/null 2>&1; }
-mnt()  { if have mount;   then mount "$@";   else busybox mount "$@";   fi; }
-umnt() { if have umount;  then umount "$@";  else busybox umount "$@";  fi; }
-is_mnt() { if have mountpoint; then mountpoint -q "$1"; else busybox mountpoint -q "$1"; fi; }
-run_timeout() {
-	if have timeout; then timeout 20 "$@"
-	elif have busybox && busybox --list 2>/dev/null | grep -qx timeout; then busybox timeout 20 "$@"
-	else "$@"; fi
+# Base util-linux binaries can exist without libmount.so.1. Use the
+# self-contained applets and detect same-filesystem binds via mountinfo.
+mnt() {
+	if have busybox; then busybox mount "$@"; else mount "$@"; fi
 }
-
+umnt() {
+	if have busybox; then busybox umount "$@"; else umount "$@"; fi
+}
+is_mnt() {
+	awk -v path="$1" '$5 == path { found=1; exit } END { exit !found }' /proc/self/mountinfo
+}
 # pacman's CheckSpace refuses a chroot whose / is not a mount point, and its
 # signature/sandbox checks need /proc + /dev visible in the target. Bind the
 # target on itself first, then (re)mount the pseudo-filesystems under it.
+# Only unwind mounts created by this attempt, children first.
+mounted=""
+ensure_mount() {
+	dest=$1
+	shift
+	# A self-bind hides earlier child mounts without removing their
+	# mountinfo entries. Check the visible tree for child binds.
+	if [ "$2" = bind ] && [ "$3" != "$dest" ]; then
+		[ "$dest" -ef "$3" ] && return 0
+	else
+		is_mnt "$dest" && return 0
+	fi
+	mnt "$@" "$dest" || return 1
+	mounted="$dest $mounted"
+}
 cleanup_mounts() {
-	R="$ROOT"
-	[ "$R" = "/" ] && return 0
-	for d in dev/pts dev/shm dev sys proc; do
-		is_mnt "$R/$d" && umnt "$R/$d" 2>/dev/null || true
+	for dest in $mounted; do
+		umnt "$dest" 2>/dev/null || umnt -l "$dest" 2>/dev/null || true
 	done
-	is_mnt "$R" && umnt "$R" 2>/dev/null || true
 }
 trap cleanup_mounts EXIT
 
@@ -59,19 +86,30 @@ mount_target() {
 	R="$ROOT"
 	[ "$R" = "/" ] && return 0
 	mkdir -p "$R/proc" "$R/sys" "$R/dev"
-	if ! is_mnt "$R"; then
-		mnt --bind "$R" "$R" || bp_fail "could not bind-mount $R onto itself"
+	ensure_mount "$R" -o bind "$R" || bp_fail "could not bind-mount $R onto itself"
+	ensure_mount "$R/proc" -t proc proc || bp_fail "could not mount /proc in $R"
+	ensure_mount "$R/sys" -o bind /sys || bp_fail "could not mount /sys in $R"
+	ensure_mount "$R/dev" -o bind /dev || bp_fail "could not mount /dev in $R"
+	# Restore the device files referenced by systemd drop-ins without
+	# exposing the rest of the base's /run to package scripts.
+	if [ -d /run/peacock/device ]; then
+		mkdir -p "$R/run/peacock/device" &&
+			ensure_mount "$R/run/peacock/device" -o bind /run/peacock/device ||
+			bp_fail "could not mount the Peacock device overlay in $R"
 	fi
-	is_mnt "$R/proc" || mnt -t proc proc "$R/proc" || bp_fail "could not mount /proc in $R"
-	is_mnt "$R/sys"  || mnt --bind /sys "$R/sys"        || bp_fail "could not mount /sys in $R"
-	is_mnt "$R/dev"  || mnt --bind /dev "$R/dev"        || bp_fail "could not mount /dev in $R"
 	mkdir -p "$R/dev/pts" "$R/dev/shm" 2>/dev/null || true
-	is_mnt "$R/dev/pts" || mnt --bind /dev/pts "$R/dev/pts" 2>/dev/null || true
-	is_mnt "$R/dev/shm" || mnt --bind /dev/shm "$R/dev/shm" 2>/dev/null || true
+	ensure_mount "$R/dev/pts" -o bind /dev/pts 2>/dev/null || true
+	ensure_mount "$R/dev/shm" -o bind /dev/shm 2>/dev/null || true
 	[ -e "$R/etc/mtab" ] || ln -sf ../proc/self/mounts "$R/etc/mtab" 2>/dev/null || true
 	if [ ! -s "$R/etc/resolv.conf" ] && [ -s /etc/resolv.conf ]; then
 		cp /etc/resolv.conf "$R/etc/resolv.conf" 2>/dev/null || true
 	fi
+}
+
+run_timeout() {
+	if have timeout; then timeout 20 "$@"
+	elif have busybox && busybox --list 2>/dev/null | grep -qx timeout; then busybox timeout 20 "$@"
+	else "$@"; fi
 }
 
 # The daisy RTC does not survive reboot, so the clock starts at 1970. Package
@@ -120,6 +158,19 @@ landlock_enabled() {
 mount_target
 sync_clock
 
+# The stock Arch Linux ARM HTTP redirector can loop until pacman gives up.
+# Replace only its active entry, preserving local mirrors and signing policy.
+mirrorlist="$ROOT/etc/pacman.d/mirrorlist"
+redirector='^[[:space:]]*Server[[:space:]]*=[[:space:]]*https\{0,1\}://mirror\.archlinuxarm\.org/'
+if [ -f "$mirrorlist" ] && grep -q "$redirector" "$mirrorlist"; then
+	bp_log "Using direct Arch Linux ARM HTTPS mirrors"
+	sed -i '\|'"$redirector"'|c\
+Server = https://de3.mirror.archlinuxarm.org/$arch/$repo\
+Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo\
+Server = https://ca.us.mirror.archlinuxarm.org/$arch/$repo' "$mirrorlist" ||
+		bp_fail "Could not update the Arch Linux ARM mirror list"
+fi
+
 # pacman-key --init/populate is part of a normal Arch install but the mirrored
 # base tarball ships only /usr/share/pacman/keyrings. Without this every package
 # fails signature verification.
@@ -143,13 +194,44 @@ fi
 # Without it the openssl 3 -> openssl-3/openssl 4 transition collides with the
 # installed libcrypto and the whole desktop transaction aborts.
 bp_progress 15
-bp_log "upgrading the Arch base (required before a desktop install)"
-run_in_target pacman -Syu --noconfirm || bp_fail "system upgrade failed (network?)"
+bp_log "upgrading the Arch base and installing sudo"
+run_in_target pacman -Syu --noconfirm --needed sudo || bp_fail "Arch upgrade or sudo install failed"
+
+# Validate before activating the drop-in. A dot keeps the temporary file
+# out of sudoers.d processing, including during a setup retry.
+run_in_target /bin/sh -ec '
+    export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+    test -x /usr/bin/sudo
+    test -u /usr/bin/sudo
+    mkdir -p /etc/sudoers.d
+    policy=/etc/sudoers.d/10-peacock-wheel
+    tmp=$(mktemp "$policy.XXXXXX")
+    trap "rm -f $tmp" EXIT
+    printf "%s\n" "%wheel ALL=(ALL:ALL) PASSWD: ALL" > "$tmp"
+    chmod 0440 "$tmp"
+    visudo -cf "$tmp"
+    mv -f "$tmp" "$policy"
+    visudo -c
+' || bp_fail "Could not configure password-required sudo for wheel"
+
+case "${BP_DESKTOP_ID:-}" in
+    ""|none) bp_log "console only — sudo configured"; bp_progress 100; exit 0 ;;
+esac
 
 bp_progress 55
 bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this downloads packages"
 # shellcheck disable=SC2086
-run_in_target pacman -S --noconfirm --needed $de_pkgs $dm_pkg || bp_fail "package install failed (network?)"
+run_in_target pacman -S --noconfirm --needed $hardware_pkgs $de_pkgs $dm_pkg || bp_fail "package install failed (network?)"
+if run_in_target test -x /usr/lib/systemd/systemd; then
+	for svc in NetworkManager bluetooth ModemManager; do
+		run_in_target systemctl enable "$svc.service" ||
+			bp_fail "Could not enable $svc.service"
+	done
+else
+	for svc in networkmanager bluetooth modemmanager; do
+		run_in_target rc-update add "$svc" default || bp_fail "Could not enable $svc"
+	done
+fi
 # Native-repo packages (catalog `native`) come after the distro set; native.sh
 # has already added the signed PeacockOS repo + key.
 if [ -n "$de_native$dm_native" ]; then

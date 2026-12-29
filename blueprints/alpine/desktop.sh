@@ -30,8 +30,22 @@ esac
 common_pkgs="xorg-server xf86-input-libinput xf86-video-fbdev mesa-dri-gallium font-dejavu \
 setxkbmap dbus dbus-openrc elogind elogind-openrc polkit-elogind"
 
+# Install desktop hardware support even when every optional app is deselected.
+hardware_pkgs="networkmanager networkmanager-openrc networkmanager-wifi networkmanager-wwan wpa_supplicant modemmanager modemmanager-openrc bluez-openrc bluez-btmgmt pipewire-pulse pipewire-spa-bluez alsa-ucm-conf bluez upower pipewire wireplumber alsa-utils"
 de_pkgs=${BP_DESKTOP_PACKAGES:-}
 de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
+
+# GNOME Shell needs GDM for its lock screen. Older saved answers and
+# unattended installs can bypass the wizard's GDM-only dropdown.
+case "${BP_DESKTOP_ID:-}:${BP_DM_ID:-}" in
+	*:gdm) ;; # Already resolved from the signed catalog.
+	gnome:*|gnome-mobile:*)
+		BP_DM_LABEL=GDM
+		BP_DM_PACKAGES="gdm gdm-openrc"
+		BP_DM_NATIVE_PACKAGES=
+		BP_DM_SERVICE=gdm
+		;;
+esac
 dm_pkg=${BP_DM_PACKAGES:-}
 dm_native=${BP_DM_NATIVE_PACKAGES:-}
 dm_svc=${BP_DM_SERVICE:-}
@@ -39,7 +53,7 @@ dm_svc=${BP_DM_SERVICE:-}
 bp_progress 10
 bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this downloads packages"
 # shellcheck disable=SC2086
-run_in_target apk add --no-cache $common_pkgs $de_pkgs $dm_pkg \
+run_in_target apk add --no-cache $common_pkgs $hardware_pkgs $de_pkgs $dm_pkg \
 	|| bp_fail "package install failed (network?)"
 # Native-repo packages (catalog `native`) come after the distro set; native.sh has already added
 # the signed PeacockOS repo + key.
@@ -57,7 +71,7 @@ for svc in udev udev-trigger udev-settle; do
 	run_in_target rc-update add "$svc" sysinit >/dev/null 2>&1 \
 		|| bp_log "note: no '$svc' service to enable"
 done
-for svc in dbus elogind; do
+for svc in dbus elogind networkmanager bluetooth modemmanager; do
 	run_in_target rc-update add "$svc" default >/dev/null 2>&1 \
 		|| bp_log "note: no '$svc' service to enable"
 done

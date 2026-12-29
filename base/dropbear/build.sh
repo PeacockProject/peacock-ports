@@ -21,12 +21,12 @@ build() {
   echo "Building static musl dropbear for ${ZIG_TARGET} (ARCH=${ARCH:-?})..."
   # Disable host-specific session bookkeeping (utmp/wtmp/lastlog/shadow) and zlib
   # so the static musl build is self-contained — matches PRP's recovery profile.
+  # Keep syslog support: Dropbear requires it for devssh inetd (-i) sessions.
   ./configure \
     --host="${ZIG_TARGET}" \
     --enable-static \
     --disable-harden \
     --disable-zlib \
-    --disable-syslog \
     --disable-shadow \
     --disable-lastlog \
     --disable-utmp \

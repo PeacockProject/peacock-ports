@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockOpenSUSEAlt",
+        "Name": "Chromatophore — openSUSE × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

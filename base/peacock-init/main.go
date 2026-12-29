@@ -24,6 +24,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -188,14 +189,20 @@ func main() {
 	// locations.
 	migrateLegacyPeacockTree(legacyPeacockRoot, peacockConfigDir, peacockStateDir, peacockLogDir)
 
-	runDebugNet()    // optional USB RNDIS + ssh debug bring-up (only if peacock-netdbg is installed)
-	startNetDaemon() // async Wi-Fi; publishes netd.state under /run/peacock for the OOBE
+	runDebugNet()    // USB networking for setup, independent of developer access
 	startNTPDaemon() // async NTP clock sync; consumes netd.state, publishes timed.state
 
 	flavor := activeFlavor()
 	root := filepath.Join(flavorsRoot, flavor)
 	if !isDir(root) {
 		fatalf("active flavor %q has no rootfs at %s", flavor, root)
+	}
+	// A configured desktop can own the radio from the start. Launching the
+	// base daemon and immediately stopping it races creation of netd.pid.
+	_, markerErr := os.Stat(oobeMarkerPath(flavor))
+	baseWifi := markerErr != nil || flavorWifiManager(root) == ""
+	if baseWifi {
+		startNetDaemon()
 	}
 	// /etc/peacock stays L1-only, but /run/peacock is bind-mounted into the
 	// guest. Publish the name there so tools inside the flavor (`ftr flavor`)
@@ -226,9 +233,17 @@ func main() {
 	// daemon keeps running either way: it falls back to the route table when
 	// peacock-net is gone, so the flavor's manager still gets NTP.
 	if mgr := flavorWifiManager(root); mgr != "" {
-		logf("flavor ships %s; handing wlan0 over (stopping base network daemon)", mgr)
-		stopNetDaemon()
+		logf("handing wlan0 to %s", mgr)
+		if baseWifi {
+			stopNetDaemon()
+		}
+		// The flavor has no kernel modules of its own.
+		runHardwareStep(netdBin, "prepare")
+	} else if !baseWifi {
+		startNetDaemon()
 	}
+
+	runHardwareStep("/usr/lib/peacock/device/hardware-init")
 
 	// The broker and its client are installed before flavor entry. The agent
 	// stays in the L1 mount namespace; the client is copied into the guest.
@@ -243,6 +258,7 @@ func main() {
 		fatalf("starting flavor init: %v", err)
 	}
 
+	startDevSSH(flavor, child.Process.Pid, useNS)
 	res, killPID := supervise(child.Process.Pid, agentPID)
 	switch res {
 	case outcomeReboot:
@@ -575,12 +591,37 @@ func stopNTPDaemon() {
 	}
 }
 
+// Hardware failures must not prevent flavor entry or USB recovery.
+func runHardwareStep(path string, args ...string) {
+	if !isExec(path) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Env = childEnv
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if kmsgW != nil {
+		cmd.Stdout, cmd.Stderr = kmsgW, kmsgW
+	}
+	if err := cmd.Run(); err != nil {
+		logf("hardware step %s %v: %v", path, args, err)
+	}
+}
+
 // flavorWifiManager reports the enabled Wi-Fi manager in the flavor root, if
 // any. Presence is detected from enabled units (systemd) or runlevel symlinks
 // (OpenRC), not from a binary merely being installed. systemd-networkd alone
 // is not a Wi-Fi manager: it only configures links it has a .network for, and
 // it cannot associate without a supplicant.
 func flavorWifiManager(root string) string {
+	hasBackend := false
+	for _, bin := range []string{"usr/sbin/wpa_supplicant", "usr/bin/wpa_supplicant", "sbin/wpa_supplicant", "usr/lib/iwd/iwd", "usr/libexec/iwd", "usr/bin/iwd"} {
+		if isExec(filepath.Join(root, bin)) {
+			hasBackend = true
+			break
+		}
+	}
 	systemdNames := []string{
 		"NetworkManager.service",
 		"iwd.service",
@@ -590,6 +631,9 @@ func flavorWifiManager(root string) string {
 	wantsDirs, _ := filepath.Glob(filepath.Join(root, "etc/systemd/system/*.wants"))
 	for _, dir := range wantsDirs {
 		for _, name := range systemdNames {
+			if name == "NetworkManager.service" && !hasBackend {
+				continue
+			}
 			if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
 				return name
 			}
@@ -598,6 +642,9 @@ func flavorWifiManager(root string) string {
 	openrcNames := []string{"NetworkManager", "networkmanager", "iwd", "wpa_supplicant", "connman"}
 	for _, lvl := range []string{"boot", "default"} {
 		for _, name := range openrcNames {
+			if strings.EqualFold(name, "NetworkManager") && !hasBackend {
+				continue
+			}
 			if _, err := os.Lstat(filepath.Join(root, "etc/runlevels", lvl, name)); err == nil {
 				return name
 			}
@@ -606,9 +653,36 @@ func flavorWifiManager(root string) string {
 	return ""
 }
 
-// runDebugNet starts the optional USB RNDIS + dropbear debug helper when the (dev-only)
-// peacock-netdbg package is installed. Absent in production -> no-op. Backgrounded so it never
-// blocks boot; the helper itself is idempotent (no-op once dropbear is up).
+// Start USB SSH only for a fully configured flavor with explicit consent.
+// The helper needs the live flavor PID to enter its mount and PID namespaces.
+func devModeEnabled(state string) bool {
+	if _, err := os.Stat(filepath.Join(state, ".done")); err != nil {
+		return false
+	}
+	flag, err := os.ReadFile(filepath.Join(state, "dev-mode"))
+	return err == nil && string(flag) == "enabled\n"
+}
+
+func startDevSSH(flavor string, pid int, useNS bool) {
+	if !devModeEnabled(oobeStateDir(flavor)) {
+		return
+	}
+	mode := "chroot"
+	if useNS {
+		mode = "namespace"
+	}
+	cmd := exec.Command("/sbin/peacock-devssh", fmt.Sprint(pid), mode)
+	cmd.Env = childEnv
+	cmd.Stdout, cmd.Stderr = kmsgW, kmsgW
+	if err := cmd.Start(); err != nil {
+		logf("USB developer SSH failed to start: %v", err)
+		return
+	}
+	// supervise reaps this child along with the other base services.
+	logf("Dev mode: passwordless root over USB for base and %s", flavor)
+}
+
+// PID 1 and OOBE can both request USB networking. The helper serializes them.
 func runDebugNet() {
 	const helper = "/sbin/peacock-netdbg"
 	if st, err := os.Stat(helper); err != nil || st.Mode()&0o111 == 0 {

@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockDebianAlt",
+        "Name": "The Long Tide — Debian × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

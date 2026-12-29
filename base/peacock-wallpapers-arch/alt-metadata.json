@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockArchAlt",
+        "Name": "Blueprint — Arch × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

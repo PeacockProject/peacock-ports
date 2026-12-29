@@ -1,0 +1,15 @@
+[package]
+name = "sftp-server"
+version = "10.6p2"
+description = "Static OpenSSH SFTP subsystem for Dropbear in the Peacock base and PRP"
+
+[install]
+layout = "system"
+
+[build]
+source = "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz"
+checksum = "9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b"
+type = "raw"
+use_qemu = false
+capabilities = ["c-toolchain"]
+build_deps = ["binutils", "gawk", "make", "zig"]

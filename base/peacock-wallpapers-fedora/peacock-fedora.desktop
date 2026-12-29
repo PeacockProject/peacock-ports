@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=PeacockOS Fedora wallpaper
+OnlyShowIn=KDE;
+TryExec=plasma-apply-wallpaperimage
+Exec=/usr/bin/peacock-fedora-wallpaper
+NoDisplay=true

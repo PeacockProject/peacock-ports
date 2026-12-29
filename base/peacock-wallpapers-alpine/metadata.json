@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockAlpine",
+        "Name": "Alpenglow — Alpine × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

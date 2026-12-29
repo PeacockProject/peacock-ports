@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE wallpapers SYSTEM "gnome-wp-list.dtd">
+<wallpapers>
+  <wallpaper deleted="false">
+    <name>Redshift — Debian × PeacockOS</name>
+    <filename>/usr/share/wallpapers/PeacockDebian/contents/images/1080x2280.png</filename>
+    <options>zoom</options>
+    <shade_type>solid</shade_type>
+    <pcolor>#091120</pcolor>
+    <scolor>#091120</scolor>
+  </wallpaper>
+  <wallpaper deleted="false">
+    <name>The Long Tide — Debian × PeacockOS</name>
+    <filename>/usr/share/wallpapers/PeacockDebianAlt/contents/images/1080x2280.png</filename>
+    <options>zoom</options>
+    <shade_type>solid</shade_type>
+    <pcolor>#091120</pcolor>
+    <scolor>#091120</scolor>
+  </wallpaper>
+</wallpapers>

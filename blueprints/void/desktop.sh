@@ -32,8 +32,22 @@ dbus elogind polkit"
 # Package sets come from the shared catalog. kde5 exists but is now a transitional dummy package —
 # the catalog uses the real Plasma packages. Void's Phosh stack, and Plasma Mobile's shell +
 # feedbackd, come from the PeacockOS native repo (`native` in the catalog); the rest is upstream.
+# Install desktop hardware support even when every optional app is deselected.
+hardware_pkgs="NetworkManager wpa_supplicant ModemManager alsa-pipewire alsa-ucm-conf bluez upower pipewire wireplumber alsa-utils"
 de_pkgs=${BP_DESKTOP_PACKAGES:-}
 de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
+
+# GNOME Shell needs GDM for its lock screen. Older saved answers and
+# unattended installs can bypass the wizard's GDM-only dropdown.
+case "${BP_DESKTOP_ID:-}:${BP_DM_ID:-}" in
+	*:gdm) ;; # Already resolved from the signed catalog.
+	gnome:*|gnome-mobile:*)
+		BP_DM_LABEL=GDM
+		BP_DM_PACKAGES=gdm
+		BP_DM_NATIVE_PACKAGES=
+		BP_DM_SERVICE=gdm
+		;;
+esac
 dm_pkg=${BP_DM_PACKAGES:-}
 dm_native=${BP_DM_NATIVE_PACKAGES:-}
 dm_svc=${BP_DM_SERVICE:-}
@@ -102,7 +116,7 @@ bp_progress 40
 
 bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this downloads packages"
 # shellcheck disable=SC2086
-run_xbps xbps-install -Sy $common_pkgs $de_pkgs $dm_pkg \
+run_xbps xbps-install -Sy $common_pkgs $hardware_pkgs $de_pkgs $dm_pkg \
 	|| bp_fail "package install failed (network?)"
 # Native-repo packages (catalog `native`) come after the distro set; native.sh has already added
 # the signed PeacockOS repo + key.
@@ -116,7 +130,7 @@ bp_progress 75
 # dbus is needed by every DE here; udevd (device nodes for input/DRM) is already linked into the
 # default runsvdir by the stock rootfs, so it isn't re-linked. Best-effort: a service directory
 # that a given package version doesn't ship must not fail the whole install.
-for svc in dbus; do
+for svc in dbus NetworkManager bluetoothd ModemManager; do
 	if run_in_target test -d "/etc/sv/$svc"; then
 		run_in_target ln -sf "/etc/sv/$svc" "/etc/runit/runsvdir/default/$svc" \
 			|| bp_log "note: could not enable $svc"

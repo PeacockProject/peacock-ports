@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockKaliAlt",
+        "Name": "After Hours — Kali × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

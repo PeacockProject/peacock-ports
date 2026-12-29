@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE wallpapers SYSTEM "gnome-wp-list.dtd">
+<wallpapers>
+  <wallpaper deleted="false">
+    <name>Event Horizon — Void × PeacockOS</name>
+    <filename>/usr/share/wallpapers/PeacockVoid/contents/images/1080x2280.png</filename>
+    <options>zoom</options>
+    <shade_type>solid</shade_type>
+    <pcolor>#091120</pcolor>
+    <scolor>#091120</scolor>
+  </wallpaper>
+  <wallpaper deleted="false">
+    <name>Negative Space — Void × PeacockOS</name>
+    <filename>/usr/share/wallpapers/PeacockVoidAlt/contents/images/1080x2280.png</filename>
+    <options>zoom</options>
+    <shade_type>solid</shade_type>
+    <pcolor>#091120</pcolor>
+    <scolor>#091120</scolor>
+  </wallpaper>
+</wallpapers>

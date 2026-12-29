@@ -298,6 +298,16 @@ func TestFlavorWifiManager(t *testing.T) {
 			filepath.Join(wants, "NetworkManager.service")); err != nil {
 			t.Fatal(err)
 		}
+		if got := flavorWifiManager(root); got != "" {
+			t.Fatalf("NetworkManager without a supplicant took ownership: %s", got)
+		}
+		bin := filepath.Join(root, "usr/sbin/wpa_supplicant")
+		if err := os.MkdirAll(filepath.Dir(bin), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(bin, nil, 0755); err != nil {
+			t.Fatal(err)
+		}
 		if got := flavorWifiManager(root); got != "NetworkManager.service" {
 			t.Errorf("flavorWifiManager = %q, want NetworkManager.service", got)
 		}
@@ -837,5 +847,33 @@ func TestProjectDeviceOverlayRejectsTraversal(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(outsideDir, "rules.d")); !os.IsNotExist(err) {
 		t.Errorf("overlay created directories outside the flavor (err=%v)", err)
+	}
+}
+
+func TestDevModeRequiresCompletedSetupAndExplicitConsent(t *testing.T) {
+	state := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(state, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("dev-mode", "enabled\n")
+	if devModeEnabled(state) {
+		t.Fatal("unfinished setup enabled SSH")
+	}
+	write(".done", "done\n")
+	if !devModeEnabled(state) {
+		t.Fatal("completed setup ignored Dev mode")
+	}
+	write("dev-mode", "false\n")
+	if devModeEnabled(state) {
+		t.Fatal("invalid marker enabled SSH")
+	}
+	if err := os.Remove(filepath.Join(state, "dev-mode")); err != nil {
+		t.Fatal(err)
+	}
+	if devModeEnabled(state) {
+		t.Fatal("missing marker enabled SSH")
 	}
 }

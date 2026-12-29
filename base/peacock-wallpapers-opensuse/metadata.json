@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockOpenSUSE",
+        "Name": "Canopy — openSUSE × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

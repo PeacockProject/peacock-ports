@@ -44,6 +44,15 @@ session = "xfce"
 mobile  = false
 preview = "previews/xfce.png"
 
+  [desktop.native]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["peacock-wallpapers-void"]
+
   [desktop.packages]
   arch     = ["xfce4", "xfce4-goodies", "xorg-server"]
   alpine   = ["xfce4", "xfce4-session", "xfce4-terminal"]
@@ -56,6 +65,8 @@ preview = "previews/xfce.png"
   [desktop.fallback]
   fedora   = ["xfce-desktop"]
 
+# Debian and Kali skip recommended packages. Both Plasma sessions need the
+# SVG loader and KDE icon engine even when no optional apps are selected.
 [[desktop]]
 id      = "kde-plasma"
 label   = "KDE Plasma"
@@ -64,11 +75,20 @@ mobile  = false
 requires = ["accel"]
 preview = "previews/kde-plasma.png"
 
+  [desktop.native]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["peacock-wallpapers-void"]
+
   [desktop.packages]
   arch     = ["plasma-meta", "kde-applications-meta"]
   alpine   = ["plasma-desktop", "plasma-workspace", "konsole", "dolphin"]
-  debian   = ["kde-plasma-desktop", "konsole", "xserver-xorg"]
-  kali     = ["kali-desktop-kde", "xserver-xorg"]
+  debian   = ["kde-plasma-desktop", "konsole", "xserver-xorg", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins", "libkf6iconthemes-bin"]
+  kali     = ["kali-desktop-kde", "xserver-xorg", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins", "libkf6iconthemes-bin"]
   fedora   = ["@kde-desktop-environment"]
   opensuse = ["patterns-kde-kde_plasma"]
   void     = ["plasma-desktop", "plasma-workspace", "konsole", "dolphin"]
@@ -83,6 +103,15 @@ session = "gnome"
 mobile  = false
 requires = ["accel"]
 preview = "previews/gnome.png"
+
+  [desktop.native]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["peacock-wallpapers-void"]
 
   [desktop.packages]
   arch     = ["gnome-shell", "gnome-session", "gnome-control-center", "gnome-terminal",
@@ -121,7 +150,13 @@ preview = "previews/phosh.png"
               "xdg-desktop-portal-phosh"]
   # Void's Phosh stack is built and served by the PeacockOS native repo.
   [desktop.native]
-  void     = ["phosh", "phoc", "phosh-mobile-settings", "phrog", "squeekboard"]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["phosh", "phoc", "phosh-mobile-settings", "phrog", "squeekboard", "peacock-wallpapers-void"]
 
 [[desktop]]
 id      = "plasma-mobile"
@@ -132,17 +167,60 @@ requires = ["accel"]
 preview = "previews/plasma-mobile.png"
 
   [desktop.packages]
-  arch     = ["plasma-mobile", "plasma-settings"]
-  alpine   = ["plasma-mobile"]
-  debian   = ["plasma-mobile", "hfd-service"]
-  kali     = ["plasma-mobile", "hfd-service"]
-  fedora   = ["plasma-mobile", "plasma-keyboard", "plasma-settings"]
-  opensuse = ["plasma6-mobile", "plasma6-keyboard", "plasma-settings"]
+  arch     = [
+    "plasma-mobile", "plasma-settings", "upower", "bluez", "hicolor-icon-theme",
+    "curl", "wget", "unzip", "plasma-keyboard", "plasma-nm",
+    "bluedevil", "modemmanager", "noto-fonts", "noto-fonts-emoji", "networkmanager",
+    "breeze-icons", "qt6-svg",
+  ]
+  alpine   = [
+    "plasma-mobile", "upower", "bluez", "hicolor-icon-theme", "curl",
+    "wget", "unzip", "plasma-keyboard", "plasma-nm", "bluedevil",
+    "modemmanager", "font-noto", "font-noto-emoji", "networkmanager", "breeze-icons",
+    "qt6-qtsvg", "plasma-settings",
+  ]
+  debian   = [
+    "plasma-mobile", "hfd-service", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins",
+    "libkf6iconthemes-bin", "upower", "bluez", "curl", "wget",
+    "unzip", "maliit-keyboard", "plasma-nm", "bluedevil", "modemmanager",
+    "fonts-noto-core", "fonts-noto-color-emoji", "network-manager", "plasma-settings",
+  ]
+  kali     = [
+    "plasma-mobile", "hfd-service", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins",
+    "libkf6iconthemes-bin", "upower", "bluez", "curl", "wget",
+    "unzip", "plasma-keyboard", "plasma-nm", "bluedevil", "modemmanager",
+    "wpasupplicant", "wireplumber", "pipewire-pulse", "libspa-0.2-bluetooth",
+    "alsa-ucm-conf", "alsa-utils",
+    "fonts-noto-core", "fonts-noto-color-emoji", "network-manager", "plasma-settings",
+  ]
+  fedora   = [
+    "plasma-mobile", "plasma-keyboard", "plasma-settings", "upower", "bluez",
+    "hicolor-icon-theme", "curl", "wget2-wget", "unzip", "plasma-nm",
+    "bluedevil", "ModemManager", "google-noto-sans-fonts", "google-noto-color-emoji-fonts", "NetworkManager",
+    "kf6-breeze-icons", "qt6-qtsvg",
+  ]
+  opensuse = [
+    "plasma6-mobile", "plasma6-keyboard", "plasma-settings", "upower", "bluez",
+    "hicolor-icon-theme", "curl", "wget", "unzip", "plasma6-nm",
+    "bluedevil6", "ModemManager", "google-noto-sans-fonts", "google-noto-coloremoji-fonts", "NetworkManager",
+    "kf6-breeze-icons", "libQt6Svg6",
+  ]
   # The shell and feedbackd come from the PeacockOS native repo; the keyboard,
   # nano shell and bluez applet come from Void itself.
-  void     = ["plasma-nano", "plasma-keyboard", "kf6-bluez-qt"]
+  void     = [
+    "plasma-nano", "plasma-keyboard", "kf6-bluez-qt", "upower", "bluez",
+    "hicolor-icon-theme", "curl", "wget", "unzip", "plasma-nm",
+    "bluedevil", "ModemManager", "noto-fonts-ttf", "noto-fonts-emoji", "NetworkManager",
+    "breeze-icons", "qt6-svg",
+  ]
   [desktop.native]
-  void     = ["plasma-mobile", "feedbackd"]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["plasma-mobile", "feedbackd", "peacock-wallpapers-void"]
 
 [[desktop]]
 id      = "gnome-mobile"
@@ -151,6 +229,15 @@ session = "gnome-mobile"
 mobile  = true
 requires = ["accel"]
 preview = "previews/gnome-mobile.png"
+
+  [desktop.native]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["peacock-wallpapers-void"]
 
   [desktop.packages]
   arch     = ["gnome-shell", "gnome-session", "gnome-control-center", "gnome-terminal",
@@ -171,6 +258,15 @@ label   = "Sway"
 session = "sway"
 mobile  = true
 preview = "previews/sway.png"
+
+  [desktop.native]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["peacock-wallpapers-void"]
 
   [desktop.packages]
   arch     = ["sway", "swayidle", "swaylock", "swaybg", "foot"]

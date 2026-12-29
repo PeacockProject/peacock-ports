@@ -1,0 +1,15 @@
+[package]
+name = "peacock-wallpapers-kali"
+version = "1.1.0"
+description = "Kali × PeacockOS wallpapers — Confluence and After Hours"
+flavor = ["kali"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+
+[native]
+arch = ["any"]
+makedepends = ["librsvg2-bin"]

@@ -10,6 +10,26 @@ echo "=== peacock-netdbg ==="
 exec 9>/run/peacock-netdbg.lock
 $BB flock -n 9 || exit 0
 
+# WebUSB connects to the phone’s own USB address via loopback before pairing.
+$BB ip link set lo up || $BB ifconfig lo 127.0.0.1 netmask 255.0.0.0 up ||
+  echo "warning: loopback unavailable, WebUSB setup may fail"
+
+# Match Linux g_ffs with CONFIG_USB_FUNCTIONFS_RNDIS. The shared
+# FunctionFS VID/PID avoids Samsung's VID-specific Windows bus driver.
+# EF/02/01 tells Windows to group RNDIS using its interface association.
+set_usb_identity() {
+  case "$2" in
+    webusb) set -- "$1" 0x1d6b 0x0105 0x0104 0xef 0x02 0x01 ;;
+    *)      set -- "$1" 0x04e8 0x6863 0x0100 0 0 0 ;;
+  esac
+  printf '%s' "$2" > "$1/idVendor" &&
+    printf '%s' "$3" > "$1/idProduct" &&
+    printf '%s' "$4" > "$1/bcdDevice" &&
+    printf '%s' "$5" > "$1/bDeviceClass" &&
+    printf '%s' "$6" > "$1/bDeviceSubClass" &&
+    printf '%s' "$7" > "$1/bDeviceProtocol"
+}
+
 G=/sys/kernel/config/usb_gadget/peacock
 $BB mkdir -p /sys/kernel/config 2>/dev/null
 $BB mountpoint -q /sys/kernel/config 2>/dev/null || $BB mount -t configfs configfs /sys/kernel/config 2>/dev/null
@@ -25,7 +45,7 @@ done
 
 if [ -z "$($BB cat "$G/UDC" 2>/dev/null)" ]; then
   $BB mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" "$G/functions/rndis.usb0"
-  printf 0x04e8 > "$G/idVendor"; printf 0x6863 > "$G/idProduct"
+  set_usb_identity "$G" rndis || exit 1
   printf Peacock   > "$G/strings/0x409/manufacturer"
   printf PeacockOS > "$G/strings/0x409/product"
   printf peacock   > "$G/strings/0x409/serialnumber"
@@ -34,7 +54,41 @@ if [ -z "$($BB cat "$G/UDC" 2>/dev/null)" ]; then
   printf 02:1A:11:00:00:01 > "$G/functions/rndis.usb0/dev_addr"
   printf 02:1A:11:00:00:02 > "$G/functions/rndis.usb0/host_addr"
   $BB ln -snf "$G/functions/rndis.usb0" "$G/configs/c.1/rndis.usb0" 2>/dev/null
-  printf '%s' "$UDC" > "$G/UDC" || { echo "UDC bind failed"; exit 1; }
+  # Preserve RNDIS on kernels or controllers without FunctionFS capacity.
+  webpid=""
+  if [ -x "/sbin/peacock-webusb" ] && $BB mkdir -p "$G/functions/ffs.peacock" /dev/ffs-peacock &&
+      $BB mount -t functionfs peacock /dev/ffs-peacock; then
+    /sbin/peacock-webusb </dev/null >/dev/null 2>&1 9>&- &
+    webpid=$!
+    for retry in 1 2 3 4 5 6 7 8 9 10; do
+      [ -e /dev/ffs-peacock/ep2 ] && break
+      $BB sleep 0.1
+    done
+    if [ -e /dev/ffs-peacock/ep2 ] &&
+        $BB ln -s "$G/functions/ffs.peacock" "$G/configs/c.1/ffs.peacock"; then
+      # Keep the legacy RNDIS-only identity out of the composite path.
+      set_usb_identity "$G" webusb || exit 1
+      # Advertise RNDIS and WinUSB on separate child devices.
+      os="$G/os_desc"
+      { [ -d "$os" ] &&
+          printf RNDIS > "$G/functions/rndis.usb0/os_desc/interface.rndis/compatible_id" &&
+          printf 5162001 > "$G/functions/rndis.usb0/os_desc/interface.rndis/sub_compatible_id" &&
+          printf MSFT100 > "$os/qw_sign" &&
+          printf 0xcd > "$os/b_vendor_code" &&
+          { [ -L "$os/c.1" ] || $BB ln -s "$G/configs/c.1" "$os/c.1"; } &&
+          printf 1 > "$os/use"; } || echo "Microsoft USB descriptors unavailable" >&2
+    fi
+  fi
+  if ! printf '%s' "$UDC" > "$G/UDC"; then
+    if [ -L "$G/os_desc/c.1" ]; then
+      printf 0 > "$G/os_desc/use"
+      $BB rm -f "$G/os_desc/c.1"
+    fi
+    set_usb_identity "$G" rndis || exit 1
+    $BB rm -f "$G/configs/c.1/ffs.peacock"
+    [ -z "$webpid" ] || kill "$webpid" 2>/dev/null || true
+    printf '%s' "$UDC" > "$G/UDC" || { echo "UDC bind failed"; exit 1; }
+  fi
   echo "gadget bound to $UDC"
 fi
 

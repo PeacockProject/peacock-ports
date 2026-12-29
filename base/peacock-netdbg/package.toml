@@ -1,12 +1,13 @@
 [package]
 name = "peacock-netdbg"
-version = "0.1.1"
-description = "PeacockOS USB RNDIS and DHCP for desktop communication during first boot"
-depends = ["busybox"]
+version = "0.1.7"
+description = "PeacockOS RNDIS, DHCP and WebUSB with opt-in USB developer SSH"
+depends = ["busybox", "dropbear", "sftp-server"]
 
 [install]
 layout = "system"
 
 [build]
 type = "raw"
+capabilities = ["c-toolchain"]
 use_qemu = false

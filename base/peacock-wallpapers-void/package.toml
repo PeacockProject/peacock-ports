@@ -1,0 +1,15 @@
+[package]
+name = "peacock-wallpapers-void"
+version = "1.0.0"
+description = "Void × PeacockOS wallpapers — Event Horizon and Negative Space"
+flavor = ["void"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+
+[native]
+arch = ["any"]
+makedepends = ["librsvg-utils"]

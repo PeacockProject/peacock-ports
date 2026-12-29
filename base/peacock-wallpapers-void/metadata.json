@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockVoid",
+        "Name": "Event Horizon — Void × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "peacock-wallpapers-fedora"
+version = "1.0.0"
+description = "Fedora × PeacockOS wallpapers — Lift and Continuum"
+flavor = ["fedora"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+
+[native]
+arch = ["any"]
+makedepends = ["librsvg2-tools"]
