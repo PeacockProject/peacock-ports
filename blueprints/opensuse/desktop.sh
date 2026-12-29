@@ -61,6 +61,8 @@ fi
 # per-arch, patterns-kde-kde_plasma is noarch). XFCE additionally gets an X server because it has
 # no Wayland session to fall back on. Phosh comes from the PinePhone OBS repo added below (the OSS
 # repo has no phosh/phoc); Plasma Mobile is the OSS plasma6-mobile package.
+# Install desktop hardware support even when every optional app is deselected.
+hardware_pkgs="NetworkManager NetworkManager-wwan wpa_supplicant ModemManager pipewire-pulseaudio pipewire-spa-plugins-0_2 alsa-ucm-conf bluez upower pipewire wireplumber alsa-utils"
 de_pkgs=${BP_DESKTOP_PACKAGES:-}
 de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
 dm_pkg=${BP_DM_PACKAGES:-}
@@ -137,7 +139,11 @@ bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this d
 # NOTE: no --no-recommends. openSUSE patterns pull most of their content through Recommends, so
 # suppressing them would "install" a desktop that is an empty metapackage.
 # shellcheck disable=SC2086
-in_flavor zypper -n install $de_pkgs || bp_fail "desktop install failed (network?)"
+in_flavor zypper -n install $hardware_pkgs $de_pkgs || bp_fail "desktop install failed (network?)"
+for svc in NetworkManager bluetooth ModemManager; do
+	in_flavor systemctl enable "$svc.service" >/dev/null 2>&1 ||
+		bp_log "Could not enable $svc.service"
+done
 # Native-repo packages (catalog `native`) come after the distro set; native.sh has already added
 # the signed PeacockOS repo + key.
 if [ -n "$de_native" ]; then

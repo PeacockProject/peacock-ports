@@ -1,5 +1,6 @@
 """Exercise the signed package actions without running any package manager."""
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import tomllib
@@ -69,32 +70,55 @@ class Selection(unittest.TestCase):
                     if f["key"] in ("pkg_terminal", "pkg_files", "pkg_browser", "pkg_editor"):
                         self.assertEqual(f["when"], "desktop != none")
                 for key in defaults:
-                    self.assertIn(manager, simulate(flavor, **{key: "true"}))
+                    desktop = "phosh" if key == "sms" else "plasma-mobile"
+                    self.assertIn(manager, simulate(flavor, desktop=desktop, **{key: "true"}))
                 simulate(flavor, terminal="true", fail=True)
 
-    def test_mobile_groups(self):
+    def test_groups_on_every_desktop(self):
         catalog = tomllib.loads((ROOT / "catalog/desktops.toml").read_text())
-        mobile = next(d for d in catalog["desktop"] if d["id"] == "plasma-mobile")
+        for flavor in MANAGERS:
+            fields = {f["key"][4:]: f for f in stage(flavor)["field"]}
+            defaults = {key: f["default"] for key, f in fields.items()}
+            for desktop in catalog["desktop"]:
+                session = desktop["id"]
+                with self.subTest(flavor=flavor, desktop=session):
+                    kde = session in ("kde-plasma", "plasma-mobile")
+                    expected = dict(mobile="kamoso", utilities="kclock", media="haruna",
+                                    office="okular", tools="spectacle", maps="kweather") if kde else dict(
+                        mobile="gnome-contacts", utilities="gnome-clocks", media="totem",
+                        office="papers", tools="gnome-system-monitor", maps="gnome-maps")
+                    apps = simulate(flavor, desktop=session, **defaults)
+                    if session in ("phosh", "gnome", "gnome-mobile"):
+                        self.assertTrue({"gnome-console", "nautilus"} <= set(apps))
+                        self.assertNotIn("dolphin", apps)
+                    for key, app in expected.items():
+                        self.assertEqual(fields[key]["when"], "desktop != none")
+                        enabled = key in ("mobile", "utilities")
+                        self.assertEqual(defaults[key], "true" if enabled else "false")
+                        self.assertEqual(any(name.endswith(app) for name in apps), enabled)
+                        selected = simulate(flavor, desktop=session, **{key: "true"})
+                        self.assertTrue(any(name.endswith(app) for name in selected))
+                        self.assertFalse(simulate(flavor, desktop=session, **{key: "true --bad-option"}))
+                    self.assertFalse(simulate(flavor, desktop=session, **dict.fromkeys(defaults, "false")))
+            self.assertFalse(simulate(flavor, desktop="none", **defaults))
+            all_groups = dict.fromkeys(("mobile", "utilities", "media", "office", "tools", "maps"), "true")
+            self.assertFalse(simulate(flavor, desktop="", **all_groups))
+
+    def test_hardware_is_independent_of_app_choices(self):
         for flavor in MANAGERS:
             with self.subTest(flavor=flavor):
-                core = mobile["packages"][flavor]
-                self.assertTrue({"upower", "bluez", "curl", "unzip", "hicolor-icon-theme"} <= set(core))
-                fields = {f["key"][4:]: f for f in stage(flavor)["field"]}
-                defaults = {key: f["default"] for key, f in fields.items()}
-                apps = simulate(flavor, **defaults)
-                self.assertIn("kamoso", apps)
-                self.assertIn("kclock", apps)
-                for key, app in dict(media="haruna", office="okular", tools="discover",
-                                     maps="kweather", mobile="kamoso").items():
-                    self.assertEqual(fields[key]["when"],
-                                     "desktop == Plasma Mobile || desktop == plasma-mobile")
-                    self.assertEqual(defaults[key], "true" if key == "mobile" else "false")
-                    selected = simulate(flavor, **{key: "true"})
-                    self.assertTrue(any(app in name for name in selected))
-                    self.assertFalse(simulate(flavor, desktop="xfce", **{key: "true"}))
-                    self.assertFalse(simulate(flavor, **{key: "true --bad-option"}))
-                    if key != "mobile":
-                        self.assertFalse(any(app in name for name in apps))
+                script = (ROOT / flavor / "desktop.sh").read_text()
+                packages = re.search(r'^hardware_pkgs="([^"]+)"', script, re.M)[1].split()
+                self.assertTrue({"bluez", "pipewire", "wireplumber", "alsa-utils"} <= set(packages))
+                self.assertTrue({"wpasupplicant", "wpa_supplicant"} & set(packages))
+                self.assertTrue({"alsa-ucm", "alsa-ucm-conf"} & set(packages))
+                self.assertIn("$hardware_pkgs", script)
+                self.assertNotIn("ANS_pkg_", script)
+
+    def test_opensuse_chatty_requires_phosh_repo(self):
+        self.assertIn("chatty", simulate("opensuse", desktop="phosh", sms="true"))
+        for session in ("gnome-mobile", "plasma-mobile", "xfce", ""):
+            self.assertFalse(simulate("opensuse", desktop=session, sms="true"))
 
     def test_kali_mobile_backends(self):
         catalog = tomllib.loads((ROOT / "catalog/desktops.toml").read_text())

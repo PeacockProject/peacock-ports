@@ -26,6 +26,8 @@ esac
 # Phosh is the biggest --no-install-recommends trap: Debian's phosh only Recommends the on-screen
 # keyboard (squeekboard), the GNOME session/settings glue it launches into, and feedbackd, so the
 # catalog lists them explicitly.
+# Install desktop hardware support even when every optional app is deselected.
+hardware_pkgs="network-manager wpasupplicant modemmanager pipewire-pulse libspa-0.2-bluetooth alsa-ucm-conf bluez upower pipewire wireplumber alsa-utils"
 de_pkgs=${BP_DESKTOP_PACKAGES:-}
 de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
 dm_pkg=${BP_DM_PACKAGES:-}
@@ -77,8 +79,12 @@ run_in_target env DEBIAN_FRONTEND=noninteractive apt-get update || bp_fail "apt-
 bp_progress 25
 # shellcheck disable=SC2086
 run_in_target env DEBIAN_FRONTEND=noninteractive DEBIAN_PRIORITY=critical \
-	apt-get -y --no-install-recommends install $de_pkgs $dm_pkg \
+	apt-get -y --no-install-recommends install $hardware_pkgs $de_pkgs $dm_pkg \
 	|| bp_fail "package install failed (network? disk space?)"
+for svc in NetworkManager bluetooth ModemManager; do
+	run_in_target systemctl enable "$svc.service" >/dev/null 2>&1 ||
+		bp_log "Could not enable $svc.service"
+done
 # Native-repo packages (catalog `native`) come after the distro set; native.sh has already added
 # the signed PeacockOS repo + key.
 if [ -n "$de_native$dm_native" ]; then

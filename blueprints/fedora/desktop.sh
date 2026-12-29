@@ -80,6 +80,8 @@ fi
 #     plain `@gnome-desktop` group.
 #   * the catalog's `fallback` is the leaner same-DE <group> for `group install`, in case this
 #     image's dnf5 declines an environment spec.
+# Install desktop hardware support even when every optional app is deselected.
+hardware_pkgs="NetworkManager NetworkManager-wifi NetworkManager-wwan wpa_supplicant ModemManager pipewire-pulseaudio alsa-ucm bluez upower pipewire wireplumber alsa-utils"
 de_spec=${BP_DESKTOP_PACKAGES:-}
 de_alt=${BP_DESKTOP_FALLBACK:-}
 de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
@@ -95,9 +97,13 @@ bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this d
 # plumbing (portals, audio, themes, input) and comes out unusable without them. Phosh/Plasma
 # Mobile/Sway are plain package lists (de_alt empty), so only fall back to a group when there is one.
 # shellcheck disable=SC2086
-in_flavor dnf -y install $de_spec \
-	|| { [ -n "$de_alt" ] && in_flavor dnf -y group install "$de_alt"; } \
+in_flavor dnf -y install $hardware_pkgs $de_spec \
+	|| { [ -n "$de_alt" ] && in_flavor dnf -y group install "$de_alt" && in_flavor dnf -y install $hardware_pkgs; } \
 	|| bp_fail "desktop install failed (network?)"
+for svc in NetworkManager bluetooth ModemManager; do
+	in_flavor systemctl enable "$svc.service" >/dev/null 2>&1 ||
+		bp_log "Could not enable $svc.service"
+done
 # Native-repo packages (catalog `native`) come after the distro set; native.sh has already added
 # the signed PeacockOS repo + key.
 if [ -n "$de_native" ]; then

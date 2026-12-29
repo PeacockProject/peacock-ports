@@ -25,6 +25,8 @@ esac
 # names Phosh's keyboard/settings app and Plasma Mobile's settings app, which
 # are only optdepends upstream. Sway gets its idle/lock helpers because the
 # Peacock lockscreen port hooks into swayidle/swaylock.
+# Install desktop hardware support even when every optional app is deselected.
+hardware_pkgs="networkmanager wpa_supplicant modemmanager bluez-utils pipewire-audio pipewire-pulse alsa-ucm-conf bluez upower pipewire wireplumber alsa-utils"
 de_pkgs=${BP_DESKTOP_PACKAGES:-}
 de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
 dm_pkg=${BP_DM_PACKAGES:-}
@@ -149,7 +151,17 @@ run_in_target pacman -Syu --noconfirm || bp_fail "system upgrade failed (network
 bp_progress 55
 bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this downloads packages"
 # shellcheck disable=SC2086
-run_in_target pacman -S --noconfirm --needed $de_pkgs $dm_pkg || bp_fail "package install failed (network?)"
+run_in_target pacman -S --noconfirm --needed $hardware_pkgs $de_pkgs $dm_pkg || bp_fail "package install failed (network?)"
+if run_in_target test -x /usr/lib/systemd/systemd; then
+	for svc in NetworkManager bluetooth ModemManager; do
+		run_in_target systemctl enable "$svc.service" >/dev/null 2>&1 ||
+			bp_log "Could not enable $svc.service"
+	done
+else
+	for svc in networkmanager bluetooth modemmanager; do
+		run_in_target rc-update add "$svc" default || bp_log "Could not enable $svc"
+	done
+fi
 # Native-repo packages (catalog `native`) come after the distro set; native.sh
 # has already added the signed PeacockOS repo + key.
 if [ -n "$de_native$dm_native" ]; then
