@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockAlpineAlt",
+        "Name": "Polar Night — Alpine × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=PeacockOS Debian wallpaper
+OnlyShowIn=KDE;
+TryExec=plasma-apply-wallpaperimage
+Exec=/usr/bin/peacock-debian-wallpaper
+NoDisplay=true

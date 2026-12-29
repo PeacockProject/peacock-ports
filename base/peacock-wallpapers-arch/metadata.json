@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockArch",
+        "Name": "Zenith — Arch × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

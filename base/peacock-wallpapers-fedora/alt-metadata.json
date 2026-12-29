@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockFedoraAlt",
+        "Name": "Continuum — Fedora × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

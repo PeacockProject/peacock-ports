@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=PeacockOS openSUSE wallpaper
+OnlyShowIn=KDE;
+TryExec=plasma-apply-wallpaperimage
+Exec=/usr/bin/peacock-opensuse-wallpaper
+NoDisplay=true

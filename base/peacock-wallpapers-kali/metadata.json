@@ -2,6 +2,10 @@
     "KPlugin": {
         "Id": "PeacockKali",
         "Name": "Confluence — Kali × PeacockOS",
-        "Authors": [{"Name": "PeacockOS"}]
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
     }
 }

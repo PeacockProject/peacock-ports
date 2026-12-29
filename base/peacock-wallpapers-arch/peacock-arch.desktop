@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=PeacockOS Arch wallpaper
+OnlyShowIn=KDE;
+TryExec=plasma-apply-wallpaperimage
+Exec=/usr/bin/peacock-arch-wallpaper
+NoDisplay=true

@@ -1,0 +1,15 @@
+[package]
+name = "peacock-wallpapers-opensuse"
+version = "1.0.0"
+description = "openSUSE × PeacockOS wallpapers — Canopy and Chromatophore"
+flavor = ["opensuse"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+
+[native]
+arch = ["any"]
+makedepends = ["rsvg-convert"]

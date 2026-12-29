@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "PeacockDebian",
+        "Name": "Redshift — Debian × PeacockOS",
+        "Authors": [
+            {
+                "Name": "PeacockOS"
+            }
+        ]
+    }
+}

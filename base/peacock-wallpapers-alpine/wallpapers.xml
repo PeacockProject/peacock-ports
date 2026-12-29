@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE wallpapers SYSTEM "gnome-wp-list.dtd">
+<wallpapers>
+  <wallpaper deleted="false">
+    <name>Alpenglow — Alpine × PeacockOS</name>
+    <filename>/usr/share/wallpapers/PeacockAlpine/contents/images/1080x2280.png</filename>
+    <options>zoom</options>
+    <shade_type>solid</shade_type>
+    <pcolor>#091120</pcolor>
+    <scolor>#091120</scolor>
+  </wallpaper>
+  <wallpaper deleted="false">
+    <name>Polar Night — Alpine × PeacockOS</name>
+    <filename>/usr/share/wallpapers/PeacockAlpineAlt/contents/images/1080x2280.png</filename>
+    <options>zoom</options>
+    <shade_type>solid</shade_type>
+    <pcolor>#091120</pcolor>
+    <scolor>#091120</scolor>
+  </wallpaper>
+</wallpapers>

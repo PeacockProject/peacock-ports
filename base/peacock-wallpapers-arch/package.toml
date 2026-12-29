@@ -1,0 +1,15 @@
+[package]
+name = "peacock-wallpapers-arch"
+version = "1.0.0"
+description = "Arch × PeacockOS wallpapers — Zenith and Blueprint"
+flavor = ["arch"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+
+[native]
+arch = ["any"]
+makedepends = ["librsvg"]

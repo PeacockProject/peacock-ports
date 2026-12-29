@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE wallpapers SYSTEM "gnome-wp-list.dtd">
+<wallpapers>
+  <wallpaper deleted="false">
+    <name>Zenith — Arch × PeacockOS</name>
+    <filename>/usr/share/wallpapers/PeacockArch/contents/images/1080x2280.png</filename>
+    <options>zoom</options>
+    <shade_type>solid</shade_type>
+    <pcolor>#091120</pcolor>
+    <scolor>#091120</scolor>
+  </wallpaper>
+  <wallpaper deleted="false">
+    <name>Blueprint — Arch × PeacockOS</name>
+    <filename>/usr/share/wallpapers/PeacockArchAlt/contents/images/1080x2280.png</filename>
+    <options>zoom</options>
+    <shade_type>solid</shade_type>
+    <pcolor>#091120</pcolor>
+    <scolor>#091120</scolor>
+  </wallpaper>
+</wallpapers>
