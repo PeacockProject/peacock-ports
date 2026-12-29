@@ -88,6 +88,9 @@ class Selection(unittest.TestCase):
                         mobile="gnome-contacts", utilities="gnome-clocks", media="totem",
                         office="papers", tools="gnome-system-monitor", maps="gnome-maps")
                     apps = simulate(flavor, desktop=session, **defaults)
+                    self.assertIn("peacock-wallpapers-" + flavor, apps)
+                    self.assertNotIn("peacock-wallpapers-" + flavor,
+                                     simulate(flavor, desktop=session, wallpaper="false"))
                     if session in ("phosh", "gnome", "gnome-mobile"):
                         self.assertTrue({"gnome-console", "nautilus"} <= set(apps))
                         self.assertNotIn("dolphin", apps)

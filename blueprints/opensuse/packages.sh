@@ -20,6 +20,7 @@ if [ -n "${BP_DESKTOP_ID:-}" ] && [ "$BP_DESKTOP_ID" != none ]; then
     [ "${ANS_pkg_files:-false}" = true ] && set -- "$@" "$files"
     [ "${ANS_pkg_browser:-false}" = true ] && set -- "$@" "$browser"
     [ "${ANS_pkg_editor:-false}" = true ] && set -- "$@" "$editor"
+    [ "${ANS_pkg_wallpaper:-false}" = true ] && set -- "$@" peacock-wallpapers-opensuse
     case "$BP_DESKTOP_ID" in
         plasma-mobile|kde-plasma)
             [ "${ANS_pkg_mobile:-false}" = true ] && set -- "$@" calls plasma-phonebook kamoso koko

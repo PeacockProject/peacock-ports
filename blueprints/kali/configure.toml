@@ -244,7 +244,7 @@ script      = "packages.sh"
   [[stage.field]]
   key     = "pkg_wallpaper"
   type    = "toggle"
-  label   = "Kali × PeacockOS wallpaper"
+  label   = "Kali × PeacockOS wallpapers"
   default = "true"
   when    = "desktop != none"
 

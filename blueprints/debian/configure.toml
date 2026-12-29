@@ -237,3 +237,10 @@ script      = "packages.sh"
   type    = "toggle"
   label   = "Git and htop"
   default = "false"
+
+  [[stage.field]]
+  key     = "pkg_wallpaper"
+  type    = "toggle"
+  label   = "Debian × PeacockOS wallpapers"
+  default = "true"
+  when    = "desktop != none"

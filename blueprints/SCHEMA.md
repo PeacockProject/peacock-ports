@@ -45,7 +45,9 @@ select additional packages. Turning a toggle off leaves the base and desktop
 dependencies in place. The terminal, file manager and browser start enabled
 for graphical sessions. Console installs offer command-line tools only.
 
-Kali adds a wallpaper and mobile utilities by default for graphical sessions.
+Graphical installs offer a default-on pair of flavor wallpapers. The native
+package includes Plasma entries and GNOME Mobile and Phosh backgrounds.
+Kali also enables mobile utilities by default.
 Plasma Mobile uses QMLKonsole, Dolphin and Angelfish. Local security auditing
 (Lynis) and packet analysis (TShark and tcpdump) are independent opt-ins.
 Installing them grants no extra packet capture privileges.
