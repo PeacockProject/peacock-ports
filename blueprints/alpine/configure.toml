@@ -5,7 +5,7 @@
 # bp_log/bp_progress/bp_fail.
 #
 # Same stages, keys, labels and dropdown options as every other flavor so the wizard UX is uniform;
-# only the scripts behind them are Alpine-specific (apk, OpenRC, sudo, musl).
+# only the scripts behind them are Alpine-specific (apk, OpenRC, doas, musl).
 
 schema = 1
 kind   = "oobe"

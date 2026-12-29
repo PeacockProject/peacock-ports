@@ -1,4 +1,4 @@
-"""Check every signed flavor's mandatory sudo policy with real visudo."""
+"""Check every signed flavor's mandatory admin policy."""
 import re
 import subprocess
 import tempfile
@@ -25,6 +25,13 @@ class SudoPolicies(unittest.TestCase):
                 self.assertIn(f"{group},peacock-admin", account)
                 script = (folder / action["script"]).read_text()
                 self.assertNotIn("NOPASSWD", script)
+                if flavor == "alpine":
+                    for stage in (script, (folder / "prep-base.sh").read_text()):
+                        self.assertIn("doas doas-sudo-shim", stage)
+                    self.assertIn('echo "permit persist :wheel"', script)
+                    self.assertNotIn("nopass", script)
+                    self.assertLess(script.index('doas -C "$tmp"'), script.index('mv -f "$tmp" "$policy"'))
+                    continue
                 # Extract the actual printf argument and parse it in isolation.
                 match = re.search(r'printf "%s\\n" "([^"]+)" > "\$tmp"', script)
                 self.assertIsNotNone(match)
