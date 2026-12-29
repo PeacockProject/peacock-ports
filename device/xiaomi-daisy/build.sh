@@ -220,7 +220,7 @@ EOF
   install -Dm755 bt-address "$overlay/usr/lib/peacock/daisy-bt-address"
   install -Dm644 bluetooth.conf "$overlay/etc/systemd/system/bluetooth.service.d/peacock-daisy.conf"
   install -Dm644 modem.conf "$overlay/etc/systemd/system/ModemManager.service.d/peacock-daisy.conf"
-  for file in ucm/*.conf; do
-    install -Dm644 "$file" "$overlay/usr/share/alsa/ucm2/conf.d/xiaomi-daisy/${file##*/}"
+  for file in xiaomi-daisy.conf HiFi.conf; do
+    install -Dm644 "$file" "$overlay/usr/share/alsa/ucm2/conf.d/xiaomi-daisy/$file"
   done
 }
