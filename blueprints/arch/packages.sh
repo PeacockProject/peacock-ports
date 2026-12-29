@@ -89,6 +89,20 @@ mount_target() {
 }
 
 mount_target
+
+# The stock Arch Linux ARM HTTP redirector can loop until pacman gives up.
+# Replace only its active entry, preserving local mirrors and signing policy.
+mirrorlist="$ROOT/etc/pacman.d/mirrorlist"
+redirector='^[[:space:]]*Server[[:space:]]*=[[:space:]]*https\{0,1\}://mirror\.archlinuxarm\.org/'
+if [ -f "$mirrorlist" ] && grep -q "$redirector" "$mirrorlist"; then
+	bp_log "Using direct Arch Linux ARM HTTPS mirrors"
+	sed -i '\|'"$redirector"'|c\
+Server = https://de3.mirror.archlinuxarm.org/$arch/$repo\
+Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo\
+Server = https://ca.us.mirror.archlinuxarm.org/$arch/$repo' "$mirrorlist" ||
+		bp_fail "Could not update the Arch Linux ARM mirror list"
+fi
+
 bp_log "Installing $*"
 bp_progress 10
 mode=-S

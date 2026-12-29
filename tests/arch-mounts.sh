@@ -33,6 +33,12 @@ run_in_target() {
     return 0
 }
 for stage in desktop mobile packages; do
+    list=$ROOT/etc/pacman.d/mirrorlist
+    cat >"$list" <<'LIST'
+Server = http://mirror.archlinuxarm.org/$arch/$repo
+# Server = http://mirror.archlinuxarm.org/$arch/$repo
+Server = https://custom.example/$arch/$repo
+LIST
     for fail in 0 1; do
         echo "Testing $stage with simulated pacman exit $fail"
         # A resumed transaction may already have the self-bind.
@@ -40,6 +46,12 @@ for stage in desktop mobile packages; do
         rc=0
         (trap - EXIT; . "./blueprints/arch/$stage.sh") || rc=$?
         if [ "$stage" = mobile ]; then test "$rc" = 0; else test "$rc" = "$fail"; fi
+        if [ "$stage" != mobile ]; then
+            test "$(grep -c '^Server = https://.*\.mirror\.archlinuxarm\.org/' "$list")" = 3
+            grep -Fqx 'Server = https://custom.example/$arch/$repo' "$list"
+            grep -Fqx '# Server = http://mirror.archlinuxarm.org/$arch/$repo' "$list"
+            if grep -q '^Server = http://' "$list"; then exit 4; fi
+        fi
         test -f "$work/ran"
         rm "$work/ran"
         test ! -e "$work/broken"
