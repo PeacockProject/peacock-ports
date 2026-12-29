@@ -87,6 +87,18 @@ de_alt=${BP_DESKTOP_FALLBACK:-}
 de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
 # Fedora's GTK greeter package is `lightdm-gtk`; there is no `lightdm-gtk-greeter` (that name only
 # exists as lightdm-gtk-greeter-settings).
+
+# GNOME Shell needs GDM for its lock screen. Older saved answers and
+# unattended installs can bypass the wizard's GDM-only dropdown.
+case "${BP_DESKTOP_ID:-}:${BP_DM_ID:-}" in
+	*:gdm) ;; # Already resolved from the signed catalog.
+	gnome:*|gnome-mobile:*)
+		BP_DM_LABEL=GDM
+		BP_DM_PACKAGES=gdm
+		BP_DM_NATIVE_PACKAGES=
+		BP_DM_SERVICE=gdm
+		;;
+esac
 dm_pkg=${BP_DM_PACKAGES:-}
 dm_native=${BP_DM_NATIVE_PACKAGES:-}
 dm_svc=${BP_DM_SERVICE:-}

@@ -141,7 +141,16 @@ script      = "desktop.sh"
   label   = "LOGIN MANAGER"
   catalog = "login"
   default = "none"
-  when    = "desktop != none"
+  when    = "desktop != none && desktop != GNOME && desktop != GNOME Mobile"
+
+  # Both fields store the same catalog answer. Only one is visible at a time.
+  [[stage.field]]
+  key     = "dm"
+  type    = "dropdown"
+  label   = "LOGIN MANAGER (required for GNOME screen locking)"
+  options = ["GDM"]
+  default = "GDM"
+  when    = "desktop == GNOME || desktop == GNOME Mobile"
 
 
 # Mobile UX: install the Peacock mobile helpers and configure autologin for

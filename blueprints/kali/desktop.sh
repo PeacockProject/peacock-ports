@@ -35,6 +35,19 @@ if grep -aq 'xiaomi,daisy' /proc/device-tree/compatible 2>/dev/null; then
 	de_pkgs="$de_pkgs rmtfs qrtr-tools libqmi-utils"
 fi
 de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
+
+# GNOME Shell needs GDM for its lock screen. Older saved answers and
+# unattended installs can bypass the wizard's GDM-only dropdown.
+case "${BP_DESKTOP_ID:-}:${BP_DM_ID:-}" in
+	*:gdm) ;; # Already resolved from the signed catalog.
+	gnome:*|gnome-mobile:*)
+		BP_DM_LABEL=GDM
+		BP_DM_PACKAGES=gdm3
+		BP_DM_NATIVE_PACKAGES=
+		BP_DM_SERVICE=gdm3
+		BP_DM_BINARY=/usr/sbin/gdm3
+		;;
+esac
 dm_pkg=${BP_DM_PACKAGES:-}
 dm_native=${BP_DM_NATIVE_PACKAGES:-}
 dm_svc=${BP_DM_SERVICE:-}
