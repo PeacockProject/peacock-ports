@@ -53,7 +53,13 @@ mounted=""
 ensure_mount() {
 	dest=$1
 	shift
-	is_mnt "$dest" && return 0
+	# A self-bind hides earlier child mounts without removing their
+	# mountinfo entries. Check the visible tree for child binds.
+	if [ "$2" = bind ] && [ "$3" != "$dest" ]; then
+		[ "$dest" -ef "$3" ] && return 0
+	else
+		is_mnt "$dest" && return 0
+	fi
 	mnt "$@" "$dest" || return 1
 	mounted="$dest $mounted"
 }
@@ -72,6 +78,13 @@ mount_target() {
 	ensure_mount "$R/proc" -t proc proc || bp_fail "could not mount /proc in $R"
 	ensure_mount "$R/sys" -o bind /sys || bp_fail "could not mount /sys in $R"
 	ensure_mount "$R/dev" -o bind /dev || bp_fail "could not mount /dev in $R"
+	# Restore the device files referenced by systemd drop-ins without
+	# exposing the rest of the base's /run to package scripts.
+	if [ -d /run/peacock/device ]; then
+		mkdir -p "$R/run/peacock/device" &&
+			ensure_mount "$R/run/peacock/device" -o bind /run/peacock/device ||
+			bp_fail "could not mount the Peacock device overlay in $R"
+	fi
 	mkdir -p "$R/dev/pts" "$R/dev/shm" 2>/dev/null || true
 	ensure_mount "$R/dev/pts" -o bind /dev/pts 2>/dev/null || true
 	ensure_mount "$R/dev/shm" -o bind /dev/shm 2>/dev/null || true
@@ -199,12 +212,12 @@ bp_log "installing ${BP_DESKTOP_LABEL}${BP_DM_LABEL:+ ($BP_DM_LABEL)} — this d
 run_in_target pacman -S --noconfirm --needed $hardware_pkgs $de_pkgs $dm_pkg || bp_fail "package install failed (network?)"
 if run_in_target test -x /usr/lib/systemd/systemd; then
 	for svc in NetworkManager bluetooth ModemManager; do
-		run_in_target systemctl enable "$svc.service" >/dev/null 2>&1 ||
-			bp_log "Could not enable $svc.service"
+		run_in_target systemctl enable "$svc.service" ||
+			bp_fail "Could not enable $svc.service"
 	done
 else
 	for svc in networkmanager bluetooth modemmanager; do
-		run_in_target rc-update add "$svc" default || bp_log "Could not enable $svc"
+		run_in_target rc-update add "$svc" default || bp_fail "Could not enable $svc"
 	done
 fi
 # Native-repo packages (catalog `native`) come after the distro set; native.sh

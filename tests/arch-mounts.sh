@@ -8,10 +8,24 @@ busybox mount -t tmpfs tmpfs /tmp
 busybox mount -t sysfs sysfs /sys
 busybox mount -t tmpfs tmpfs /dev
 mkdir /dev/pts /dev/shm
+busybox mount -t tmpfs tmpfs /dev/pts
+busybox mount -t tmpfs tmpfs /dev/shm
+busybox mount -t tmpfs tmpfs /run
+mkdir -p /run/peacock/device
+touch /run/peacock/device/drop-in /run/base-only
 touch /dev/null
 work=$(mktemp -d)
 ROOT=$work/arch
 mkdir -p "$ROOT/etc/pacman.d/gnupg" "$work/bin"
+# Reproduce peacock-init's mounts below a root that isn't itself a mount.
+mkdir -p "$ROOT/run" "$ROOT/dev"
+busybox mount -o bind /run "$ROOT/run"
+busybox mount -o bind /dev "$ROOT/dev"
+check_cleanup() {
+    test "$ROOT/run" -ef /run
+    test "$ROOT/dev" -ef /dev
+    test "$(grep -Fc " $ROOT" /proc/self/mountinfo)" = 2
+}
 for tool in mount umount mountpoint; do
     printf '#!/bin/sh\ntouch "%s/broken"\nexit 127\n' "$work" > "$work/bin/$tool"
     chmod +x "$work/bin/$tool"
@@ -26,7 +40,16 @@ run_in_target() {
     if [ "$1" = /bin/sh ] && [ "$2" = -ec ]; then
         touch "$work/policy"
     fi
+    if [ "$1" = systemctl ] && [ "$2" = enable ]; then
+        echo "$3" >> "$work/services"
+        [ "$3" != "${reject:-}" ] || return 1
+    fi
     if [ "$1" = pacman ]; then
+        if [ -d /run/peacock/device ]; then
+            test "$ROOT/run/peacock/device/drop-in" -ef /run/peacock/device/drop-in || exit 6
+        fi
+        test ! -e "$ROOT/run/base-only" || exit 7
+        test "$ROOT/dev/null" -ef /dev/null || exit 8
         if [ "$stage" = desktop ] && [ "$2" = -Syu ]; then
             test "$*" = "pacman -Syu --noconfirm --needed sudo" || exit 5
             touch "$work/upgrade"
@@ -63,13 +86,32 @@ LIST
         rm "$work/ran"
         test ! -e "$work/broken"
         if [ "$fail" = 1 ]; then busybox umount "$ROOT"; fi
-        ! grep -F " $ROOT" /proc/self/mountinfo || exit 3
+        check_cleanup
     done
 done
-# Console-only setup must still upgrade, install sudo and configure the policy.
-rm -f "$work/upgrade" "$work/policy"
+for svc in NetworkManager bluetooth ModemManager; do
+    grep -Fxq "$svc.service" "$work/services"
+done
+stage=desktop fail=0 reject=bluetooth.service
+if (. ./blueprints/arch/desktop.sh); then exit 9; fi
+check_cleanup
+unset reject
+# A resumed setup with a visible overlay must leave existing mounts intact.
+busybox umount "$ROOT/dev"
+busybox umount "$ROOT/run"
+busybox mount -o bind "$ROOT" "$ROOT"
+mkdir -p "$ROOT/run/peacock/device"
+busybox mount -o bind /run/peacock/device "$ROOT/run/peacock/device"
+(. ./blueprints/arch/desktop.sh)
+test "$ROOT/run/peacock/device" -ef /run/peacock/device
+busybox umount "$ROOT/run/peacock/device"
+busybox umount "$ROOT"
+# Console-only setup without a device overlay still installs sudo and its policy.
+mv /run/peacock/device /run/peacock/device.off
+rm -f "$work/upgrade" "$work/policy" "$work/services"
 stage=desktop fail=0 BP_DESKTOP_ID=""
 (. ./blueprints/arch/desktop.sh)
 test -f "$work/upgrade"
 test -f "$work/policy"
+test ! -e "$work/services"
 TEST

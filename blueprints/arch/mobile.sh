@@ -35,7 +35,13 @@ mounted=""
 ensure_mount() {
 	dest=$1
 	shift
-	is_mnt "$dest" && return 0
+	# A self-bind hides earlier child mounts without removing their
+	# mountinfo entries. Check the visible tree for child binds.
+	if [ "$2" = bind ] && [ "$3" != "$dest" ]; then
+		[ "$dest" -ef "$3" ] && return 0
+	else
+		is_mnt "$dest" && return 0
+	fi
 	mnt "$@" "$dest" || return 1
 	mounted="$dest $mounted"
 }
@@ -54,6 +60,13 @@ mount_target() {
 	ensure_mount "$R/proc" -t proc proc || bp_fail "could not mount /proc in $R"
 	ensure_mount "$R/sys" -o bind /sys || bp_fail "could not mount /sys in $R"
 	ensure_mount "$R/dev" -o bind /dev || bp_fail "could not mount /dev in $R"
+	# Restore the device files referenced by systemd drop-ins without
+	# exposing the rest of the base's /run to package scripts.
+	if [ -d /run/peacock/device ]; then
+		mkdir -p "$R/run/peacock/device" &&
+			ensure_mount "$R/run/peacock/device" -o bind /run/peacock/device ||
+			bp_fail "could not mount the Peacock device overlay in $R"
+	fi
 	mkdir -p "$R/dev/pts" "$R/dev/shm" 2>/dev/null || true
 	ensure_mount "$R/dev/pts" -o bind /dev/pts 2>/dev/null || true
 	ensure_mount "$R/dev/shm" -o bind /dev/shm 2>/dev/null || true
