@@ -12,4 +12,5 @@ type = "raw"
 
 [native]
 arch = ["any"]
-makedepends = ["librsvg"]
+# Keep fontconfig and the Expat symbols it uses in sync on cached ARM builders.
+makedepends = ["librsvg", "expat"]
