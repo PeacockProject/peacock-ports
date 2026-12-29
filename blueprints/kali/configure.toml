@@ -242,13 +242,6 @@ script      = "packages.sh"
   default = "false"
 
   [[stage.field]]
-  key     = "pkg_wallpaper"
-  type    = "toggle"
-  label   = "Kali × PeacockOS wallpapers"
-  default = "true"
-  when    = "desktop != none"
-
-  [[stage.field]]
   key     = "pkg_audit"
   type    = "toggle"
   label   = "Lynis system audit"

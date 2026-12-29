@@ -88,9 +88,11 @@ class Selection(unittest.TestCase):
                         mobile="gnome-contacts", utilities="gnome-clocks", media="totem",
                         office="papers", tools="gnome-system-monitor", maps="gnome-maps")
                     apps = simulate(flavor, desktop=session, **defaults)
-                    self.assertIn("peacock-wallpapers-" + flavor, apps)
-                    self.assertNotIn("peacock-wallpapers-" + flavor,
-                                     simulate(flavor, desktop=session, wallpaper="false"))
+                    self.assertNotIn("wallpaper", fields)
+                    bundled = [pkg for pkg in desktop["native"][flavor]
+                               if pkg.startswith("peacock-wallpapers-")]
+                    self.assertEqual(bundled, ["peacock-wallpapers-" + flavor])
+                    self.assertFalse(set(bundled).intersection(apps))
                     if session in ("phosh", "gnome", "gnome-mobile"):
                         self.assertTrue({"gnome-console", "nautilus"} <= set(apps))
                         self.assertNotIn("dolphin", apps)
@@ -134,7 +136,7 @@ class Selection(unittest.TestCase):
         defaults = {f["key"][4:]: f["default"] for f in stage("kali")["field"]}
         args = simulate("kali", **defaults)
         self.assertEqual(args[args.index("install")+1:],
-                         ("qmlkonsole dolphin angelfish peacock-wallpapers-kali plasma-dialer "
+                         ("qmlkonsole dolphin angelfish plasma-dialer "
                           "spacebar plasma-phonebook kamoso koko kalk kclock").split())
         self.assertIn("firefox-esr", simulate("kali", desktop="xfce", browser="true"))
         args = simulate("kali", desktop="", packets="true", audit="true", files="true")

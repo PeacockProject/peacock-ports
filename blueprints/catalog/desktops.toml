@@ -44,6 +44,15 @@ session = "xfce"
 mobile  = false
 preview = "previews/xfce.png"
 
+  [desktop.native]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["peacock-wallpapers-void"]
+
   [desktop.packages]
   arch     = ["xfce4", "xfce4-goodies", "xorg-server"]
   alpine   = ["xfce4", "xfce4-session", "xfce4-terminal"]
@@ -66,6 +75,15 @@ mobile  = false
 requires = ["accel"]
 preview = "previews/kde-plasma.png"
 
+  [desktop.native]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["peacock-wallpapers-void"]
+
   [desktop.packages]
   arch     = ["plasma-meta", "kde-applications-meta"]
   alpine   = ["plasma-desktop", "plasma-workspace", "konsole", "dolphin"]
@@ -85,6 +103,15 @@ session = "gnome"
 mobile  = false
 requires = ["accel"]
 preview = "previews/gnome.png"
+
+  [desktop.native]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["peacock-wallpapers-void"]
 
   [desktop.packages]
   arch     = ["gnome-shell", "gnome-session", "gnome-control-center", "gnome-terminal",
@@ -123,7 +150,13 @@ preview = "previews/phosh.png"
               "xdg-desktop-portal-phosh"]
   # Void's Phosh stack is built and served by the PeacockOS native repo.
   [desktop.native]
-  void     = ["phosh", "phoc", "phosh-mobile-settings", "phrog", "squeekboard"]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["phosh", "phoc", "phosh-mobile-settings", "phrog", "squeekboard", "peacock-wallpapers-void"]
 
 [[desktop]]
 id      = "plasma-mobile"
@@ -181,7 +214,13 @@ preview = "previews/plasma-mobile.png"
     "breeze-icons", "qt6-svg",
   ]
   [desktop.native]
-  void     = ["plasma-mobile", "feedbackd"]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["plasma-mobile", "feedbackd", "peacock-wallpapers-void"]
 
 [[desktop]]
 id      = "gnome-mobile"
@@ -190,6 +229,15 @@ session = "gnome-mobile"
 mobile  = true
 requires = ["accel"]
 preview = "previews/gnome-mobile.png"
+
+  [desktop.native]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["peacock-wallpapers-void"]
 
   [desktop.packages]
   arch     = ["gnome-shell", "gnome-session", "gnome-control-center", "gnome-terminal",
@@ -210,6 +258,15 @@ label   = "Sway"
 session = "sway"
 mobile  = true
 preview = "previews/sway.png"
+
+  [desktop.native]
+  arch     = ["peacock-wallpapers-arch"]
+  alpine   = ["peacock-wallpapers-alpine"]
+  debian   = ["peacock-wallpapers-debian"]
+  kali     = ["peacock-wallpapers-kali"]
+  fedora   = ["peacock-wallpapers-fedora"]
+  opensuse = ["peacock-wallpapers-opensuse"]
+  void     = ["peacock-wallpapers-void"]
 
   [desktop.packages]
   arch     = ["sway", "swayidle", "swaylock", "swaybg", "foot"]
