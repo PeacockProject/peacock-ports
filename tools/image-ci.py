@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Discover, preflight, and build PRP / MinKernel images through pkgd.
+"""Discover and build device packages, kernels and recovery/boot images through pkgd.
 
 The GitHub workflow checks out peacock-ports at the pushed commit, then runs::
 
@@ -7,7 +7,7 @@ The GitHub workflow checks out peacock-ports at the pushed commit, then runs::
 
 The helper:
 
-1. discovers every ``device/prp-*`` and ``device/minkernel-*`` port and the
+1. discovers device, kernel, PRP and MinKernel ports and the
    target architecture from ``device/<device>/device.toml``;
 2. filters to images affected by the push, collects host tools recursively
    through ``build_dep_packages``, and checks the live x86_64 index;
@@ -24,6 +24,8 @@ import argparse
 import json
 import os
 import platform
+import re
+import shlex
 import subprocess
 import sys
 import time
@@ -59,6 +61,10 @@ class Target:
     kind: str
 
     @property
+    def priority(self) -> int:
+        return {"kernel": 0, "device": 2}.get(self.kind, 1)
+
+    @property
     def label(self) -> str:
         return f"{self.kind}/{self.device} ({self.arch})"
 
@@ -91,8 +97,10 @@ def find_device_arch(ports_root: Path, device: str) -> str:
     return arch
 
 
-def discover_targets(ports_root: Path = PORTS) -> tuple[list[Target], list[str]]:
-    """Return supported image targets plus human-readable skip reasons."""
+def discover_targets(
+    ports_root: Path = PORTS, *, include_ports: bool = False
+) -> tuple[list[Target], list[str]]:
+    """Manual builds default to images. Pushes also publish changed device and kernel ports."""
     targets: list[Target] = []
     skipped: list[str] = []
     device_root = ports_root / "device"
@@ -105,20 +113,32 @@ def discover_targets(ports_root: Path = PORTS) -> tuple[list[Target], list[str]]
         if not isinstance(name, str):
             continue
         prefix = next((p for p in IMAGE_PREFIXES if name.startswith(p)), None)
-        if prefix is None:
+        if prefix:
+            device = name[len(prefix):]
+            kind = "mk" if prefix == "minkernel-" else "prp"
+        elif include_ports and name.startswith("linux-"):
+            device = name.removeprefix("linux-")
+            kind = "kernel"
+        elif include_ports and (port / "device.toml").is_file():
+            device = port.name
+            kind = "device"
+        else:
             continue
-        device = name[len(prefix):]
         if not device:
             continue
-        arch = find_device_arch(ports_root, device)
+        arch = None
+        if kind == "kernel" and not (device_root / device / "device.toml").is_file():
+            arch = manifest.get("build", {}).get("target_arch")
+        if not arch:
+            arch = find_device_arch(ports_root, device)
         if arch not in SUPPORTED_ARCHES:
             skipped.append(
-                f"{name}: device/{device}/device.toml targets {arch}; "
+                f"{name}: targets {arch}; "
                 "the worker has no provisioned rootfs/repo for that arch"
             )
             continue
-        kind = "mk" if prefix == "minkernel-" else "prp"
         targets.append(Target(name, port, device, arch, kind))
+    targets.sort(key=lambda t: t.priority)
     return targets, skipped
 
 
@@ -235,13 +255,26 @@ class ToolResolver:
         return needed, seen
 
 
-# The PRP assembly scripts also install signed target packages from the live
-# mirror. These inputs are separate from the sandbox's build_dep_packages.
-PRP_PAYLOAD = set("""
-    busybox dropbear sftp-server util-linux-prp e2fsprogs-prp wpa_supplicant
-    peacock-splash ca-certificates openssl-prp curl-prp feather peacock-mkinitfs
-    peacock-init-wrapper mkbootimg
-""".split())
+def recovery_payload(port: Path) -> set[str]:
+    """Read the signed FTR install lists embedded in this recovery recipe."""
+    declared = load_toml(port / "package.toml").get("ci", {}).get("payload_packages")
+    if declared is not None:
+        if not isinstance(declared, list) or not all(isinstance(p, str) for p in declared):
+            raise CiError(f"{port}: ci.payload_packages must be a list of package names")
+        return set(declared)
+    script = port / "build.sh"
+    if not script.is_file():
+        return set()
+    # Recipes embed shell in Python strings, so continuations can be escaped
+    # twice. Ignore the old prp-base command being replaced and local archives.
+    text = re.sub(r"\\+\n", " ", script.read_text())
+    prefix = '"$FTR" install --root "$STAGE" --arch "$ARCH" '
+    packages = set()
+    for line in text.splitlines():
+        command = line.strip()
+        if command.startswith(prefix) and not command.endswith("'''"):
+            packages.update(shlex.split(command[len(prefix):], comments=True))
+    return packages
 
 
 def changed_paths(root: Path, before: str, ref: str) -> set[str] | None:
@@ -253,7 +286,7 @@ def changed_paths(root: Path, before: str, ref: str) -> set[str] | None:
     if set(before) == {"0"} or subprocess.run(
         git + ["cat-file", "-e", before + "^{commit}"], capture_output=True
     ).returncode:
-        print("[image-ci] push base unavailable; building all images", file=sys.stderr)
+        print("[image-ci] push base unavailable; building all supported targets", file=sys.stderr)
         return None
     diff = subprocess.run(
         git + ["diff", "--name-only", "-z", "--no-renames", before, ref, "--"],
@@ -268,7 +301,15 @@ def affected_images(
     resolver: ToolResolver, targets: list[Target], paths: set[str]
 ) -> tuple[list[Target], set[str], dict[str, set[str]]]:
     """Return selected images, changed host tools and published payloads by arch."""
-    dirs = {Path(*Path(path).parts[:2]) for path in paths}
+    dirs = set()
+    for path in paths:
+        parts = Path(path).parts
+        # Only site metadata directly under a device directory is excluded.
+        if (len(parts) == 3 and parts[0] == "device"
+                and (parts[2] == "status.toml" or parts[2].startswith("image."))
+                and (resolver.ports_root / parts[0] / parts[1] / "device.toml").is_file()):
+            continue
+        dirs.add(Path(*parts[:2]))
     changed = {name for name, port in resolver.catalog.items()
                if port.relative_to(resolver.ports_root) in dirs}
     shared = "toolchains.toml" in paths or "tools/publish-images.py" in paths
@@ -276,9 +317,11 @@ def affected_images(
     tools = set()
     payloads: dict[str, set[str]] = {}
     for target in targets:
+        if target.kind in ("kernel", "device") and target.package not in changed:
+            continue
         host, inputs = resolver.inputs([target])
         rebuild = changed & host
-        payload = changed & PRP_PAYLOAD if target.kind == "prp" else set()
+        payload = changed & recovery_payload(target.port) if target.kind == "prp" else set()
         helpers = {"default", "cross"}
         for name in inputs | (host & resolver.catalog.keys()):
             helpers.add(resolver.manifest(name).get("build", {}).get("type", "raw"))
@@ -532,7 +575,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv or sys.argv[1:])
     resolver = ToolResolver(PORTS)
-    targets, skipped = discover_targets(PORTS)
+    targets, skipped = discover_targets(PORTS, include_ports=bool(args.since or args.target))
 
     if args.target:
         wanted = set(args.target)
@@ -567,7 +610,7 @@ def main(argv: list[str] | None = None) -> int:
             targets, tools, payloads = affected_images(resolver, targets, paths)
             forced.update(tools)
             if not targets:
-                print("[image-ci] no affected images; skipping pkgd", file=sys.stderr)
+                print("[image-ci] no affected packages; skipping pkgd", file=sys.stderr)
                 return 0
 
     if args.list:
@@ -576,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not targets:
-        raise CiError("no supported image targets found")
+        raise CiError("no supported targets found")
 
     print("[image-ci] targets: " + ", ".join(t.label for t in targets))
 
@@ -649,7 +692,7 @@ def main(argv: list[str] | None = None) -> int:
     if failures:
         print(f"[image-ci] {len(failures)} target(s) failed", file=sys.stderr)
         return 1
-    print(f"[image-ci] done: {len(published)} image target(s) published")
+    print(f"[image-ci] done: {len(published)} target(s) published")
     return 0
 
 

@@ -124,7 +124,7 @@ class PushTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.resolver = image_ci.ToolResolver(ROOT)
-        cls.targets, _ = image_ci.discover_targets(ROOT)
+        cls.targets, _ = image_ci.discover_targets(ROOT, include_ports=True)
 
     def plan(self, *paths):
         selected, tools, payloads = image_ci.affected_images(
@@ -134,10 +134,10 @@ class PushTest(unittest.TestCase):
 
     def test_device_changes(self):
         self.assertEqual(self.plan("device/linux-xiaomi-daisy/patches/fix.patch"),
-                         ({"prp-xiaomi-daisy"}, set(), {}))
+                         ({"linux-xiaomi-daisy", "prp-xiaomi-daisy"}, set(), {}))
         self.assertEqual(self.plan("device/xiaomi-ginkgo/device.toml",
                                    "device/prp-xiaomi-ginkgo/build.sh")[0],
-                         {"prp-xiaomi-ginkgo", "minkernel-xiaomi-ginkgo"})
+                         {"device-xiaomi-ginkgo", "prp-xiaomi-ginkgo", "minkernel-xiaomi-ginkgo"})
         self.assertEqual(self.plan("device/minkernel-oppo-a16/package.toml")[0],
                          {"minkernel-oppo-a16"})
 
@@ -150,13 +150,44 @@ class PushTest(unittest.TestCase):
         self.assertEqual(self.plan("lib/build/bootloader.sh")[0], mk)
         self.assertEqual(self.plan("toolchains.toml")[0], mk | prp)
 
-    def test_assembly_inputs_match_scripts(self):
-        for target in self.targets:
-            if target.kind == "prp":
-                script = (target.port / "build.sh").read_text()
-                packages = script.rsplit('"$FTR" install --root "$STAGE" --arch "$ARCH"', 1)[1]
-                packages = packages.split("# prp-gui", 1)[0].replace("\\", " ")
-                self.assertEqual(set(packages.split()), image_ci.PRP_PAYLOAD)
+    def test_device_package_only(self):
+        self.assertEqual(self.plan("device/xiaomi-daisy/hardware-init")[0],
+                         {"device-xiaomi-daisy"})
+        self.assertEqual(self.plan("device/xiaomi-daisy/status.toml",
+                                   "device/xiaomi-daisy/image.jpg")[0], set())
+
+    def test_new_device_dispatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "toolchains.toml").touch()
+            def port(directory, name, extra=""):
+                path = root / directory
+                path.mkdir(parents=True)
+                (path / "package.toml").write_text(f'[package]\nname = "{name}"\n' + extra)
+                return path
+            device = port("device/new-phone", "device-new-phone")
+            (device / "device.toml").write_text('[device]\narchitecture = "aarch64"\n')
+            port("device/linux-new-phone", "linux-new-phone")
+            port("device/minkernel-new-phone", "minkernel-new-phone")
+            prp = port("device/prp-new-phone", "prp-new-phone",
+                       '[build]\nbuild_dep_packages = ["linux-new-phone-prp"]\n')
+            port("base/custom-runtime", "custom-runtime")
+            (prp / "build.sh").write_text(
+                '"$FTR" install --root "$STAGE" --arch "$ARCH" custom-runtime\n')
+            def dispatch_for(paths):
+                with mock.patch.object(image_ci, "PORTS", root), \
+                        mock.patch.object(image_ci, "changed_paths", return_value=paths), \
+                        mock.patch.object(image_ci, "dispatch_and_wait", return_value={}) as dispatch:
+                    image_ci.main(["--since", "a"*40, "--ref", "b"*40, "--dry-run", "--no-tools"])
+                    return [(c.kwargs["package"], c.kwargs["arch"]) for c in dispatch.call_args_list]
+            self.assertEqual(dispatch_for({str(p.relative_to(root)) for p in root.rglob("package.toml")}),
+                             [(name, "aarch64") for name in (
+                                 "custom-runtime", "linux-new-phone", "minkernel-new-phone",
+                                 "prp-new-phone", "device-new-phone")])
+            self.assertEqual(dispatch_for({"device/linux-new-phone/config"}),
+                             [("linux-new-phone", "aarch64"), ("prp-new-phone", "aarch64")])
+            self.assertEqual(dispatch_for({"base/custom-runtime/build.sh"}),
+                             [("custom-runtime", "aarch64"), ("prp-new-phone", "aarch64")])
 
     def test_unrelated_push_never_contacts_mirror(self):
         with mock.patch.object(image_ci, "changed_paths", return_value={

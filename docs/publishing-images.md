@@ -162,10 +162,26 @@ queues any missing ones, in dependency order, before dispatching the images.
 On each push to `main`, `.github/workflows/images.yml` compares the previous
 branch tip with the pushed commit. This includes every commit in a merge.
 Unrelated pushes exit before contacting pkgd. A new branch or unavailable
-base commit falls back to building all supported images.
+base commit falls back to building all supported device packages and images.
 
-Changes under an image port select that image. Device metadata selects both
-images for the device. The helper follows sandbox dependencies (including
+CI discovers new ports from `device/*/package.toml`. For a new device:
+
+- Put `device.toml` and the device package manifest in `device/<device>/`.
+  Set `[device].architecture` to a supported worker architecture.
+- Name the kernel package `linux-<device>`. A standalone kernel without a
+  matching device directory can supply `[build].target_arch`.
+- Name the images `prp-<device>` and `minkernel-<device>`. Declare the kernel
+  or its `-prp` subpackage in the recovery's `[build].build_dep_packages`.
+  This lets later kernel updates select the right recoveries.
+- CI reads signed package names from the standard recovery assembly command
+  `"$FTR" install --root "$STAGE" --arch "$ARCH"`. For a custom recipe,
+  declare these inputs in `package.toml` under `[ci]` as
+  `payload_packages = ["my-runtime", "my-firmware"]`. This overrides detection.
+
+A changed kernel gets its own publication before dependent images. Device
+packages publish after images. Changes to `device.toml` also select both
+images for that device. Website-only status and photo edits skip builds.
+The helper follows sandbox dependencies (including
 kernel subpackages), host tools and their runtime libraries. It also tracks
 the signed packages installed by PRP assembly. Changed host tools and PRP
 payloads are published first for their respective architectures. Changes to
