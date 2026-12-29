@@ -10,12 +10,12 @@ kind   = "install"
 flavor = "arch"
 title  = "Arch base install"
 
-# The flavor base tarball + its digest. This is the Arch Linux ARM aarch64 generic rootfs, mirrored
-# on genmirror. The TOML is minisign-signed, so the digest is trusted — fetch-base.sh verifies the
-# download against it before extraction. (Refresh url+sha256 together whenever the mirror updates.)
+# Build with tools/build-arch-rootfs.sh from the pinned Arch Linux ARM generic
+# image. Peacock supplies the kernel, initramfs and device firmware. Publish
+# each build under a new name so cached signed manifests still work.
 [archive]
-url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/arch-base.tar.gz"
-sha256 = "3cf5764fb6fec7bffdff98787e52ccd15d5d6390a2496c7028d7c4950404c56a"
+url    = "https://genmirror.peacockos.org/flavors/edge/aarch64/arch-userspace-7ce69347872b2332.tar.gz"
+sha256 = "7ce69347872b2332973aea1b81ed39ec047e1a733d1def7b2eb1bb77ccf5ceb6"
 
 # Native PeacockOS package repo (L2 packages built by `peacock build-native`).
 # The install phase adds the repo + signing key before the first boot, so the
