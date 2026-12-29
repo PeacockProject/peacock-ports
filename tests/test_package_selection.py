@@ -30,7 +30,7 @@ def simulate(flavor, desktop="plasma-mobile", fail=False, **answers):
             path = Path(root, name)
             path.parent.mkdir(parents=True)
             path.touch()
-        env = dict(ROOT=root, PATH="/nonexistent", BP_DESKTOP_ID=desktop,
+        env = dict(ROOT="/" if flavor == "arch" else root, PATH="/nonexistent", BP_DESKTOP_ID=desktop,
                    SCRIPT=str(ROOT / flavor / stage(flavor)["script"]), FAIL=str(int(fail)))
         env.update({"ANS_pkg_" + key: value for key, value in answers.items()})
         result = subprocess.run(["/bin/sh", "-c", MOCK], env=env, capture_output=True, text=True)

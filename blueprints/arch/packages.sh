@@ -38,6 +38,57 @@ fi
 [ "${ANS_pkg_devtools:-false}" = true ] && set -- "$@" git htop
 [ "$#" -gt 0 ] || { bp_log "No extra packages selected"; exit 0; }
 
+# Each signed stage runs independently. Keep this mount block identical in
+# desktop.sh, mobile.sh and packages.sh so retries work after a reboot.
+have() { command -v "$1" >/dev/null 2>&1; }
+# Base util-linux binaries can exist without libmount.so.1. Use the
+# self-contained applets and detect same-filesystem binds via mountinfo.
+mnt() {
+	if have busybox; then busybox mount "$@"; else mount "$@"; fi
+}
+umnt() {
+	if have busybox; then busybox umount "$@"; else umount "$@"; fi
+}
+is_mnt() {
+	awk -v path="$1" '$5 == path { found=1; exit } END { exit !found }' /proc/self/mountinfo
+}
+# pacman's CheckSpace refuses a chroot whose / is not a mount point, and its
+# signature/sandbox checks need /proc + /dev visible in the target. Bind the
+# target on itself first, then (re)mount the pseudo-filesystems under it.
+# Only unwind mounts created by this attempt, children first.
+mounted=""
+ensure_mount() {
+	dest=$1
+	shift
+	is_mnt "$dest" && return 0
+	mnt "$@" "$dest" || return 1
+	mounted="$dest $mounted"
+}
+cleanup_mounts() {
+	for dest in $mounted; do
+		umnt "$dest" 2>/dev/null || umnt -l "$dest" 2>/dev/null || true
+	done
+}
+trap cleanup_mounts EXIT
+
+mount_target() {
+	R="$ROOT"
+	[ "$R" = "/" ] && return 0
+	mkdir -p "$R/proc" "$R/sys" "$R/dev"
+	ensure_mount "$R" -o bind "$R" || bp_fail "could not bind-mount $R onto itself"
+	ensure_mount "$R/proc" -t proc proc || bp_fail "could not mount /proc in $R"
+	ensure_mount "$R/sys" -o bind /sys || bp_fail "could not mount /sys in $R"
+	ensure_mount "$R/dev" -o bind /dev || bp_fail "could not mount /dev in $R"
+	mkdir -p "$R/dev/pts" "$R/dev/shm" 2>/dev/null || true
+	ensure_mount "$R/dev/pts" -o bind /dev/pts 2>/dev/null || true
+	ensure_mount "$R/dev/shm" -o bind /dev/shm 2>/dev/null || true
+	[ -e "$R/etc/mtab" ] || ln -sf ../proc/self/mounts "$R/etc/mtab" 2>/dev/null || true
+	if [ ! -s "$R/etc/resolv.conf" ] && [ -s /etc/resolv.conf ]; then
+		cp /etc/resolv.conf "$R/etc/resolv.conf" 2>/dev/null || true
+	fi
+}
+
+mount_target
 bp_log "Installing $*"
 bp_progress 10
 mode=-S

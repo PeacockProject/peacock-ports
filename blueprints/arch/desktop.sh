@@ -33,27 +33,36 @@ dm_pkg=${BP_DM_PACKAGES:-}
 dm_native=${BP_DM_NATIVE_PACKAGES:-}
 dm_svc=${BP_DM_SERVICE:-}
 
-# ---- shell helpers (the base is busybox; a full flavor has util-linux) ----
+# Each signed stage runs independently. Keep this mount block identical in
+# desktop.sh, mobile.sh and packages.sh so retries work after a reboot.
 have() { command -v "$1" >/dev/null 2>&1; }
-mnt()  { if have mount;   then mount "$@";   else busybox mount "$@";   fi; }
-umnt() { if have umount;  then umount "$@";  else busybox umount "$@";  fi; }
-is_mnt() { if have mountpoint; then mountpoint -q "$1"; else busybox mountpoint -q "$1"; fi; }
-run_timeout() {
-	if have timeout; then timeout 20 "$@"
-	elif have busybox && busybox --list 2>/dev/null | grep -qx timeout; then busybox timeout 20 "$@"
-	else "$@"; fi
+# Base util-linux binaries can exist without libmount.so.1. Use the
+# self-contained applets and detect same-filesystem binds via mountinfo.
+mnt() {
+	if have busybox; then busybox mount "$@"; else mount "$@"; fi
 }
-
+umnt() {
+	if have busybox; then busybox umount "$@"; else umount "$@"; fi
+}
+is_mnt() {
+	awk -v path="$1" '$5 == path { found=1; exit } END { exit !found }' /proc/self/mountinfo
+}
 # pacman's CheckSpace refuses a chroot whose / is not a mount point, and its
 # signature/sandbox checks need /proc + /dev visible in the target. Bind the
 # target on itself first, then (re)mount the pseudo-filesystems under it.
+# Only unwind mounts created by this attempt, children first.
+mounted=""
+ensure_mount() {
+	dest=$1
+	shift
+	is_mnt "$dest" && return 0
+	mnt "$@" "$dest" || return 1
+	mounted="$dest $mounted"
+}
 cleanup_mounts() {
-	R="$ROOT"
-	[ "$R" = "/" ] && return 0
-	for d in dev/pts dev/shm dev sys proc; do
-		is_mnt "$R/$d" && umnt "$R/$d" 2>/dev/null || true
+	for dest in $mounted; do
+		umnt "$dest" 2>/dev/null || umnt -l "$dest" 2>/dev/null || true
 	done
-	is_mnt "$R" && umnt "$R" 2>/dev/null || true
 }
 trap cleanup_mounts EXIT
 
@@ -61,19 +70,23 @@ mount_target() {
 	R="$ROOT"
 	[ "$R" = "/" ] && return 0
 	mkdir -p "$R/proc" "$R/sys" "$R/dev"
-	if ! is_mnt "$R"; then
-		mnt --bind "$R" "$R" || bp_fail "could not bind-mount $R onto itself"
-	fi
-	is_mnt "$R/proc" || mnt -t proc proc "$R/proc" || bp_fail "could not mount /proc in $R"
-	is_mnt "$R/sys"  || mnt --bind /sys "$R/sys"        || bp_fail "could not mount /sys in $R"
-	is_mnt "$R/dev"  || mnt --bind /dev "$R/dev"        || bp_fail "could not mount /dev in $R"
+	ensure_mount "$R" -o bind "$R" || bp_fail "could not bind-mount $R onto itself"
+	ensure_mount "$R/proc" -t proc proc || bp_fail "could not mount /proc in $R"
+	ensure_mount "$R/sys" -o bind /sys || bp_fail "could not mount /sys in $R"
+	ensure_mount "$R/dev" -o bind /dev || bp_fail "could not mount /dev in $R"
 	mkdir -p "$R/dev/pts" "$R/dev/shm" 2>/dev/null || true
-	is_mnt "$R/dev/pts" || mnt --bind /dev/pts "$R/dev/pts" 2>/dev/null || true
-	is_mnt "$R/dev/shm" || mnt --bind /dev/shm "$R/dev/shm" 2>/dev/null || true
+	ensure_mount "$R/dev/pts" -o bind /dev/pts 2>/dev/null || true
+	ensure_mount "$R/dev/shm" -o bind /dev/shm 2>/dev/null || true
 	[ -e "$R/etc/mtab" ] || ln -sf ../proc/self/mounts "$R/etc/mtab" 2>/dev/null || true
 	if [ ! -s "$R/etc/resolv.conf" ] && [ -s /etc/resolv.conf ]; then
 		cp /etc/resolv.conf "$R/etc/resolv.conf" 2>/dev/null || true
 	fi
+}
+
+run_timeout() {
+	if have timeout; then timeout 20 "$@"
+	elif have busybox && busybox --list 2>/dev/null | grep -qx timeout; then busybox timeout 20 "$@"
+	else "$@"; fi
 }
 
 # The daisy RTC does not survive reboot, so the clock starts at 1970. Package
