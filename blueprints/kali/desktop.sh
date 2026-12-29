@@ -28,6 +28,10 @@ esac
 # and its on-screen keyboard explicitly. Kali's newer phosh recommends Stevia (phosh-osk-stevia)
 # rather than squeekboard — squeekboard is not in the Kali archive.
 de_pkgs=${BP_DESKTOP_PACKAGES:-}
+# Daisy uses the stock modem partitions through rmtfs in read-only mode.
+if [ "$BP_DESKTOP_ID" = plasma-mobile ] && grep -aq 'xiaomi,daisy' /proc/device-tree/compatible 2>/dev/null; then
+	de_pkgs="$de_pkgs rmtfs qrtr-tools libqmi-utils"
+fi
 de_native=${BP_DESKTOP_NATIVE_PACKAGES:-}
 dm_pkg=${BP_DM_PACKAGES:-}
 dm_native=${BP_DM_NATIVE_PACKAGES:-}
@@ -91,6 +95,10 @@ if [ -n "$de_native$dm_native" ]; then
 	run_in_target env DEBIAN_FRONTEND=noninteractive DEBIAN_PRIORITY=critical \
 		apt-get -y --no-install-recommends install $de_native $dm_native \
 		|| bp_fail "native package install failed (network?)"
+fi
+if [ "$BP_DESKTOP_ID" = plasma-mobile ]; then
+	run_in_target systemctl enable bluetooth.service ModemManager.service ||
+		bp_log "Could not enable Bluetooth and modem services"
 fi
 bp_progress 80
 

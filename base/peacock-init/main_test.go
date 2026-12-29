@@ -298,6 +298,16 @@ func TestFlavorWifiManager(t *testing.T) {
 			filepath.Join(wants, "NetworkManager.service")); err != nil {
 			t.Fatal(err)
 		}
+		if got := flavorWifiManager(root); got != "" {
+			t.Fatalf("NetworkManager without a supplicant took ownership: %s", got)
+		}
+		bin := filepath.Join(root, "usr/sbin/wpa_supplicant")
+		if err := os.MkdirAll(filepath.Dir(bin), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(bin, nil, 0755); err != nil {
+			t.Fatal(err)
+		}
 		if got := flavorWifiManager(root); got != "NetworkManager.service" {
 			t.Errorf("flavorWifiManager = %q, want NetworkManager.service", got)
 		}

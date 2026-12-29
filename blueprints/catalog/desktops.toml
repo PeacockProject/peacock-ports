@@ -156,6 +156,8 @@ preview = "previews/plasma-mobile.png"
     "plasma-mobile", "hfd-service", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins",
     "libkf6iconthemes-bin", "upower", "bluez", "curl", "wget",
     "unzip", "plasma-keyboard", "plasma-nm", "bluedevil", "modemmanager",
+    "wpasupplicant", "wireplumber", "pipewire-pulse", "libspa-0.2-bluetooth",
+    "alsa-ucm-conf", "alsa-utils",
     "fonts-noto-core", "fonts-noto-color-emoji", "network-manager", "plasma-settings",
   ]
   fedora   = [

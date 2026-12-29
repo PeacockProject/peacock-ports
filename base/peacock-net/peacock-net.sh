@@ -368,6 +368,7 @@ cmd_stop() {
 }
 
 case "${1:-}" in
+	prepare)     iface=$(detect_iface) || exit 1; apply_device_mac "$iface" ;;
 	daemon)      cmd_daemon ;;
 	stop)        cmd_stop ;;
 	scan)        with_oplock cmd_scan ;;
@@ -375,5 +376,5 @@ case "${1:-}" in
 	status)      cmd_status ;;
 	set-country) shift; [ $# -ge 1 ] || { log "set-country needs <CC>"; exit 2; }; cmd_set_country "$1" ;;
 	"")          cmd_up ;;
-	*)           echo "usage: peacock-net [daemon | stop | scan | connect <ssid> [psk] | status | set-country <CC>]" >&2; exit 2 ;;
+	*)           echo "usage: peacock-net [prepare | daemon | stop | scan | connect <ssid> [psk] | status | set-country <CC>]" >&2; exit 2 ;;
 esac

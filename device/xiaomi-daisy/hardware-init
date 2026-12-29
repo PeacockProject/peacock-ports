@@ -1,0 +1,63 @@
+#!/bin/sh
+# Run in the base before guest systemd starts. Do not expose persist to the guest.
+set -u
+bb=/usr/bin/busybox
+grep -aq 'xiaomi,daisy' /proc/device-tree/compatible || exit 1
+
+partition() {
+    # MMC and removable SD may swap numbers on each boot.
+    for f in /sys/class/block/mmcblk*p*/uevent; do
+        [ -f "$f" ] || continue
+        disk=${f%p*/uevent}
+        [ "$(cat "$disk/device/type" 2>/dev/null)" = MMC ] || continue
+        if grep -qx "PARTNAME=$1" "$f"; then
+            d=${f%/uevent}
+            echo "/dev/${d##*/}"
+            return
+        fi
+    done
+    return 1
+}
+load() {
+    for m in "$@"; do
+        "$bb" modprobe "$m" || echo "daisy: failed to load $m" >&2
+    done
+}
+
+# Publish just the six-byte factory address for BlueZ.
+persist=/run/daisy-persist
+mkdir -p "$persist" /run/peacock
+if dev=$(partition persist) && "$bb" mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$persist"; then
+    addr=$("$bb" hexdump -n 6 -v -e '1/1 "%02X "' "$persist/wlan_bt/bt.mac" | awk 'NF==6 {print $1":"$2":"$3":"$4":"$5":"$6}')
+    "$bb" umount "$persist" || exit 1
+    case "$addr" in
+        ""|00:00:00:00:00:00|FF:FF:FF:FF:FF:FF) echo 'daisy: missing Bluetooth address' >&2 ;;
+        *) echo "$addr" >/run/peacock/daisy-bt-address ;;
+    esac
+fi
+load btqcomsmd
+
+# Match the active Android slot. The kernel requests the split image files by name.
+slot=$(tr ' ' '\n' </proc/cmdline | sed -n 's/^androidboot.slot_suffix=\(_[ab]\)$/\1/p')
+case "$slot" in _a|_b) ;; *) echo 'daisy: unknown boot slot' >&2; exit 1 ;; esac
+fw=/lib/firmware/daisy-stock
+mkdir -p "$fw"
+dev=$(partition "modem$slot") || exit 1
+if ! grep -q " $fw " /proc/mounts; then
+    "$bb" mount -t vfat -o ro,nosuid,nodev,noexec "$dev" "$fw" || exit 1
+fi
+[ -r "$fw/image/adsp.mdt" ] || exit 1
+echo "$fw/image" >/sys/module/firmware_class/parameters/path
+load qcom_q6v5 qcom_q6v5_pas apr snd_soc_msm8916_analog snd_soc_msm8916_digital
+load q6core q6afe q6afe_dai q6afe_clocks q6adm q6routing q6asm q6asm_dai
+load q6voice_common q6mvm q6cvs q6cvp q6voice q6voice_dai
+# The built-in amp driver has probed by now. Omit only its missing backend.
+for amp in /sys/bus/i2c/devices/*-003a; do
+    if [ ! -L "$amp/driver" ] && grep -q 'maxim,max98927' "$amp/modalias" 2>/dev/null; then
+        "$bb" modprobe snd_soc_qcom_common daisy_skip_speaker=1 || true
+    fi
+done
+load snd_soc_apq8016_sbc
+if [ -r "$fw/image/mba.mbn" ] && [ -r "$fw/image/modem.mdt" ]; then
+    load qcom_q6v5_mss ipa2_lite rmnet rmtfs_mem
+fi

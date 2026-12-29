@@ -1,0 +1,8 @@
+#!/bin/sh
+# Only configure an adapter still missing its public address.
+set -eu
+[ -r /run/peacock/daisy-bt-address ] || exit 0
+command -v btmgmt >/dev/null || exit 0
+if LC_ALL=C btmgmt -i 0 config | grep -q 'missing options:.*public-address'; then
+    btmgmt -i 0 public-addr "$(cat /run/peacock/daisy-bt-address)"
+fi

@@ -96,6 +96,13 @@ class Selection(unittest.TestCase):
                     if key != "mobile":
                         self.assertFalse(any(app in name for name in apps))
 
+    def test_kali_mobile_backends(self):
+        catalog = tomllib.loads((ROOT / "catalog/desktops.toml").read_text())
+        mobile = next(d for d in catalog["desktop"] if d["id"] == "plasma-mobile")
+        required = {"network-manager", "wpasupplicant", "bluez", "modemmanager",
+                    "wireplumber", "pipewire-pulse", "libspa-0.2-bluetooth", "alsa-ucm-conf"}
+        self.assertFalse(required.difference(mobile["packages"]["kali"]))
+
     def test_kali(self):
         defaults = {f["key"][4:]: f["default"] for f in stage("kali")["field"]}
         args = simulate("kali", **defaults)
