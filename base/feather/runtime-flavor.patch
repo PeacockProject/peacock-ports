@@ -1,0 +1,39 @@
+diff --git a/src/cmd_flavor.c b/src/cmd_flavor.c
+index 073f3cf..2fdeb38 100644
+--- a/src/cmd_flavor.c
++++ b/src/cmd_flavor.c
+@@ -1,13 +1,11 @@
+ /*
+  * cmd_flavor.c — `ftr flavor`
+  *
+- * Report the active Peacock base flavor. The authority is the
+- * /etc/peacock/active-flavor pointer written by the installer. Inside a
+- * flavor that file is not visible (the flavor has its own /etc), so we also
+- * consult:
++ * Report the current boot choice. A one-time selection can differ from
++ * the persistent default, so check these sources in order:
+  *
+- *   - /run/peacock/active-flavor, a copy peacock-init publishes for the
+- *     flavor (/run/peacock is bind-mounted into the guest);
++ *   - /run/peacock/active-flavor, published by PID 1 and shared with the guest
++ *   - /etc/peacock/active-flavor, the configured default
+  *   - /proc/self/mountinfo, whose root mount carries /flavors/<name> as its
+  *     root field after peacock-init pivot_roots into the flavor;
+  *   - the sole directory under /flavors, which mirrors peacock-init's
+@@ -253,14 +251,14 @@ int cmd_flavor(int argc, char **argv)
+ 		return 2;
+ 	}
+ 
+-	name = read_pointer(root, ACTIVE_FLAVOR_REL);
++	name = read_pointer(root, RUNTIME_FLAVOR_REL);
+ 	if (name && !valid_flavor_name(name)) {
+ 		err_log("flavor: invalid active flavor name '%s'", name);
+ 		free(name);
+ 		return 1;
+ 	}
+ 	if (!name) {
+-		name = read_pointer(root, RUNTIME_FLAVOR_REL);
++		name = read_pointer(root, ACTIVE_FLAVOR_REL);
+ 		if (name && !valid_flavor_name(name)) {
+ 			err_log("flavor: invalid active flavor name '%s'", name);
+ 			free(name);

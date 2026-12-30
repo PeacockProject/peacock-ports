@@ -11,6 +11,7 @@ build() {
 
 package() {
   mkdir -p "$pkgdir/usr/bin"
+  install -Dm644 Adwaita-LICENSE "$pkgdir/usr/share/licenses/peacock-splash/Adwaita-LICENSE"
   cp splash.c "$pkgdir/usr/bin/splash.c"
   cp peacock-splash "$pkgdir/usr/bin/peacock-splash"
 }

@@ -8,7 +8,7 @@
 //     the base mount tree private,
 //  2. starts the async network/time daemon (Wi-Fi + NTP) and leaves it running
 //     in the background while the rest of boot proceeds,
-//  3. reads the active flavor (/etc/peacock/active-flavor),
+//  3. selects a flavor (default from /etc/peacock/active-flavor),
 //  4. bind-mounts the base-owned trees (/apps /compat /data) and /dev /run
 //     into the flavor root under /flavors/<active>,
 //  5. enters the flavor in its OWN PID + mount namespace (the flavor's init
@@ -183,6 +183,7 @@ func main() {
 
 	earlyMounts()
 	openKmsg() // retry once /dev (devtmpfs) is mounted
+	splash.start("Starting base services")
 
 	// Images built before /peacock was retired still carry their flavor,
 	// network, and OOBE state there. Move it before anything reads the new
@@ -192,7 +193,7 @@ func main() {
 	runDebugNet()    // USB networking for setup, independent of developer access
 	startNTPDaemon() // async NTP clock sync; consumes netd.state, publishes timed.state
 
-	flavor := activeFlavor()
+	flavor := chooseFlavor()
 	root := filepath.Join(flavorsRoot, flavor)
 	if !isDir(root) {
 		fatalf("active flavor %q has no rootfs at %s", flavor, root)
@@ -210,6 +211,7 @@ func main() {
 	if err := publishRuntimeFlavor(flavor); err != nil {
 		logf("warning: publish active flavor: %v", err)
 	}
+	splash.status("Preparing " + flavorLabel(flavor))
 	useNS := namespacesSupported()
 	logf("active flavor: %s (%s); namespaces=%v", flavor, root, useNS)
 
@@ -243,6 +245,7 @@ func main() {
 		startNetDaemon()
 	}
 
+	splash.status("Initializing hardware")
 	runHardwareStep("/usr/lib/peacock/device/hardware-init")
 
 	// The broker and its client are installed before flavor entry. The agent
@@ -250,6 +253,8 @@ func main() {
 	agentPID := startAgent()
 	installFlavorClient(root)
 
+	splash.prepare(root, oobeAnswersPath(flavor), kernelSystemdUnit())
+	splash.status("Starting " + flavorLabel(flavor))
 	initPath := flavorInitPath(root)
 	_ = os.Remove(readyFile) // clear any stale ready marker
 	logf("entering flavor (init=%s) via %s", initPath, entryMode(useNS))
@@ -260,6 +265,7 @@ func main() {
 
 	startDevSSH(flavor, child.Process.Pid, useNS)
 	res, killPID := supervise(child.Process.Pid, agentPID)
+	splash.stop()
 	switch res {
 	case outcomeReboot:
 		logf("flavor requested reboot")
@@ -269,7 +275,7 @@ func main() {
 		shutdownDevice(false)
 	default:
 		logf("flavor %s — entering recovery", res)
-		enterRecovery(killPID)
+		enterRecovery(killPID, res, flavor)
 	}
 
 	// shutdownDevice/enterRecovery only return on failure; keep PID 1 alive.
@@ -364,6 +370,10 @@ func maybeRunOOBE(flavor, root string) {
 	_ = os.MkdirAll(peacockLogDir, 0o755)
 	answers := oobeAnswersPath(flavor)
 	logf("first boot for flavor %q — running OOBE (%s)", flavor, oobeBin)
+	if splash.process != nil {
+		splash.stop()
+		defer splash.start("Preparing " + flavorLabel(flavor))
+	}
 	cmd := exec.Command(oobeBin, "--root", root, "--answers", answers)
 	cmd.Env = childEnv
 	cmd.Stdin = os.Stdin
@@ -752,7 +762,7 @@ func entryMode(useNS bool) string {
 }
 
 // publishRuntimeFlavor writes the active flavor name under /run/peacock, which
-// is bind-mounted into the guest. The authority remains /etc/peacock.
+// is bind-mounted into the guest. The saved default can differ from the runtime choice.
 func publishRuntimeFlavor(flavor string) error {
 	if err := os.MkdirAll(filepath.Dir(runtimeFlavorFile), 0o755); err != nil {
 		return err
@@ -1313,12 +1323,18 @@ func supervise(flavorPID, agentPID int) (outcome, int) {
 		if !booted {
 			if _, err := os.Stat(readyFile); err == nil {
 				booted = true
+				if splash.desktop != "" && splash.desktop != "none" {
+					splash.status("Starting " + splash.desktop)
+				} else {
+					splash.status("Starting the login screen")
+				}
 				logf("flavor signaled ready; booted OK")
 			} else if time.Now().After(deadline) {
 				logf("flavor did not signal ready within %s", bootTimeout)
 				return outcomeTimeout, flavorPID
 			}
 		}
+		splash.check(booted, time.Now().After(deadline))
 		var ws syscall.WaitStatus
 		pid, err := syscall.Wait4(-1, &ws, syscall.WNOHANG, nil)
 		switch {
@@ -1334,7 +1350,15 @@ func supervise(flavorPID, agentPID int) (outcome, int) {
 		}
 		if pid == 0 {
 			// Nothing changed state; idle briefly so we re-check ready/timeout.
-			time.Sleep(500 * time.Millisecond)
+			if splash.process != nil {
+				time.Sleep(25 * time.Millisecond)
+			} else {
+				time.Sleep(500 * time.Millisecond)
+			}
+			continue
+		}
+		if splash.process != nil && pid == splash.process.Pid {
+			splash.released()
 			continue
 		}
 		if pid == agentPID {
@@ -1377,7 +1401,7 @@ func supervise(flavorPID, agentPID int) (outcome, int) {
 // enterRecovery stops a hung flavor, then finds + mounts the existing
 // PRP_ROOTFS partition and enters it as the recovery environment — no reboot,
 // no hard reset. Falls back to the base emergency shell when PRP is absent.
-func enterRecovery(killPID int) {
+func enterRecovery(killPID int, reason outcome, flavor string) {
 	if killPID > 0 {
 		logf("stopping flavor namespace (pid %d)", killPID)
 		_ = syscall.Kill(killPID, syscall.SIGKILL)
@@ -1443,15 +1467,18 @@ func enterRecovery(killPID int) {
 	// outside the chroot, so probe the real busybox binary.
 	if entry := firstExec(recoveryMount, "/usr/bin/prp-recovery-enter", "/sbin/prp-recovery-enter", "/init"); entry != "" {
 		logf("recovery entry: %s (PRP recovery session)", entry)
+		splash.failure(reason, flavor)
 		runRecoveryCmd(recoveryMount, entry)
 		return
 	}
 	if bb := firstExec(recoveryMount, "/sbin/busybox", "/bin/busybox", "/usr/bin/busybox"); bb != "" {
 		logf("recovery entry: %s sh (no prp-recovery-enter; toolbox shell)", bb)
+		splash.failure(reason, flavor)
 		runRecoveryCmd(recoveryMount, bb, "sh")
 		return
 	}
 	if entry := firstExec(recoveryMount, "/sbin/init", "/bin/sh", "/bin/bash"); entry != "" {
+		splash.failure(reason, flavor)
 		runRecoveryCmd(recoveryMount, entry)
 		return
 	}
@@ -1617,6 +1644,7 @@ func recoveryDevice() string {
 // haltLoud keeps PID 1 alive (returning would panic the kernel) and offers an
 // emergency shell. Last resort when recovery is unavailable.
 func haltLoud(reason string) {
+	splash.stop()
 	logf("HALT: %s — emergency shell (/bin/sh)", reason)
 	if isExec("/bin/sh") {
 		sh := exec.Command("/bin/sh")

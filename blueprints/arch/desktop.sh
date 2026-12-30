@@ -247,6 +247,18 @@ if [ -n "$dm_svc" ]; then
 		run_in_target systemctl enable "${dm_svc}.service" || bp_fail "could not enable $dm_svc (systemd)"
 		run_in_target systemctl set-default graphical.target >/dev/null 2>&1 || true
 	else
+		cat > "$ROOT/etc/init.d/peacock-splash" <<'EOF'
+#!/sbin/openrc-run
+depend() { before sddm lightdm gdm gdm3; }
+start() {
+    if [ -r /run/peacock/release-display ]; then
+        /bin/sh /run/peacock/release-display || :
+    fi
+    return 0
+}
+EOF
+		chmod 755 "$ROOT/etc/init.d/peacock-splash"
+		run_in_target rc-update add peacock-splash default || bp_log "splash hook unavailable"
 		run_in_target rc-update add "$dm_svc" default || bp_fail "could not enable $dm_svc (openrc)"
 	fi
 	bp_log "enabled $dm_svc"

@@ -1,0 +1,152 @@
+diff --git a/assets/initramfs/init.sh.in b/assets/initramfs/init.sh.in
+index 7807add..7f18e79 100644
+--- a/assets/initramfs/init.sh.in
++++ b/assets/initramfs/init.sh.in
+@@ -68,7 +68,7 @@ splash() {
+                 fbdev="/dev/graphics/fb1"
+             fi
+         fi
+-        # Keep a resolved global FBDEV so later handoff flare can reuse it.
++        # Remember the resolved framebuffer for error messages.
+         if [ -z "${FBDEV:-}" ] && [ -n "$fbdev" ]; then
+             FBDEV="$fbdev"
+         fi
+@@ -125,15 +125,6 @@ log "Checking framebuffer devices..."
+ ls -la /dev/graphics/ 2>&1 | head -5 | while read line; do log "FB DEV: $line"; done || true
+ ls -la /dev/fb* 2>&1 | while read line; do log "FB: $line"; done || true
+ 
+-# Wait briefly for fb0; root discovery must not be held hostage by display init.
+-for i in 1 2 3; do
+-    [ -e /dev/fb0 ] && break
+-    /bin/busybox sleep 1
+-done
+-if [ ! -e /dev/fb0 ]; then
+-    log "ERROR: /dev/fb0 did not appear after waiting 3 seconds"
+-fi
+-
+ # Try to set framebuffer mode if unset
+ if [ -e /sys/class/graphics/fb0/modes ] && [ -z "$(cat /sys/class/graphics/fb0/mode 2>/dev/null)" ]; then
+     fb_mode="$(head -n 1 /sys/class/graphics/fb0/modes 2>/dev/null)"
+@@ -198,13 +189,13 @@ if [ -z "$FBDEV" ]; then
+     fi
+ fi
+ 
+-splash "Peacock Initramfs: Booting..." 1
++log "Peacock Initramfs: Booting..."
+ 
+ # Load modules (simplified)
+ # for mod in /lib/modules/*/kernel/drivers/*; do insmod $mod; done
+ 
+ # Mount Root (detect by label)
+-splash "Mounting root by label {{.RootLabel}}..." 2
++log "Mounting root by label {{.RootLabel}}..."
+ mkdir -p /new_root
+ ROOT_DEV=""
+ find_root_by_label() {
+@@ -222,7 +213,7 @@ find_root_by_label() {
+ }
+ 
+ # Try direct label lookup first, but never block boot if findfs stalls.
+-splash "Root detect: label lookup..." 3
++log "Root detect: label lookup..."
+ find_root_by_label
+ 
+ # Source generic nested-container discovery helpers. They scan block
+@@ -244,7 +235,7 @@ while [ -z "$ROOT_DEV" ] || [ ! -b "$ROOT_DEV" ]; do
+         [ -n "$ROOT_DEV" ] && [ -b "$ROOT_DEV" ] && break
+     fi
+     attempt=$((attempt + 1))
+-    splash "Root detect: nested GPT scan ($attempt/12)..." 3
++    log "Root detect: nested GPT scan ($attempt/12)..."
+     if command -v find_root_partition >/dev/null 2>&1; then
+         ROOT_DEV="$(find_root_partition "{{.RootLabel}}" 2>/dev/null || true)"
+     fi
+@@ -269,9 +260,24 @@ if [ -z "$ROOT_DEV" ] || [ ! -b "$ROOT_DEV" ]; then
+     exec /bin/busybox sh
+ fi
+ 
+-splash "Found root device: $ROOT_DEV" 3
+-
+-splash "Mounting root filesystem..." 4
++log "Found root device: $ROOT_DEV"
++# Only normal boot gets the animation. Never keep a renderer across switch_root.
++SPLASH_PID=""
++stop_boot_splash() {
++    [ -n "$SPLASH_PID" ] || return 0
++    kill "$SPLASH_PID" 2>/dev/null || true
++    for tick in 1 2 3 4 5 6 7 8; do
++        kill -0 "$SPLASH_PID" 2>/dev/null || break
++        /bin/busybox usleep 10000 2>/dev/null || break
++    done
++    kill -KILL "$SPLASH_PID" 2>/dev/null || true
++    SPLASH_PID=""
++}
++if [ -x /bin/peacock-splash ]; then
++    /bin/peacock-splash --root "Mounting root filesystem" "$FBDEV" 2>/dev/kmsg &
++    SPLASH_PID=$!
++fi
++log "Mounting root filesystem..."
+ /bin/busybox mount -t ext4 "$ROOT_DEV" /new_root || \
+     /bin/busybox mount -t ext4 -o noload "$ROOT_DEV" /new_root || \
+     /bin/busybox mount -t ext2 "$ROOT_DEV" /new_root || \
+@@ -283,6 +289,7 @@ if [ $mount_rc -eq 0 ]; then
+     flash_led 4 200
+ fi
+ if [ $mount_rc -ne 0 ]; then
++    stop_boot_splash
+     log "Error: Failed to mount $ROOT_DEV"
+     splash "Error: Failed to mount $ROOT_DEV" 5
+     echo "Peacock: mount failed for $ROOT_DEV (status $mount_rc)" >/dev/console
+@@ -295,49 +302,14 @@ fi
+ 
+ # Handover to real init
+ log "Switching root to {{.InitSystem}}..."
+-splash "Switching root to {{.InitSystem}}..." 6
+-if [ -x /bin/peacock-splash ] && [ -n "$FBDEV" ]; then
+-	/bin/peacock-splash "Switching root to {{.InitSystem}}..." 6 "$FBDEV" 000000 noclear logo textmode "text=${PEACOCK_SPLASH_TEXT_COLOR:-FFFF00}" 2>&1 | while read line; do log "peacock-splash: $line"; done || true
+-fi
++export PEACOCK_FBDEV="$FBDEV"
++[ -z "$SPLASH_PID" ] || : >/tmp/peacock-switching
+ /bin/busybox mkdir -p /new_root/var/log 2>/dev/null || true
+ echo "attempt $(date +%s) init={{.InitSystem}}" >> /new_root/var/log/peacock-switch-root.status 2>/dev/null || true
+ 
+-handoff_flare() {
+-    [ -x /bin/peacock-splash ] || { log "handoff flare: splash binary missing"; return 0; }
+-    if [ -z "$FBDEV" ]; then
+-        if [ -c /dev/fb0 ]; then
+-            FBDEV="/dev/fb0"
+-        elif [ -c /dev/graphics/fb0 ]; then
+-            FBDEV="/dev/graphics/fb0"
+-        elif [ -c /dev/fb1 ]; then
+-            FBDEV="/dev/fb1"
+-        elif [ -c /dev/graphics/fb1 ]; then
+-            FBDEV="/dev/graphics/fb1"
+-        fi
+-    fi
+-    [ -n "$FBDEV" ] || { log "handoff flare: FBDEV missing"; return 0; }
+-    local img=""
+-    for cand in /etc/peacock/conspiracy.png /conspiracy.png; do
+-        [ -f "$cand" ] || continue
+-        img="$cand"
+-        break
+-    done
+-    [ -n "$img" ] || { log "handoff flare: image missing"; return 0; }
+-    log "handoff flare: glitch+image ($img)"
+-    if /bin/busybox --list 2>/dev/null | /bin/busybox grep -qx timeout; then
+-        /bin/busybox timeout 1 /bin/peacock-splash " " 0 "$FBDEV" 000000 noclear glitch "image=$img" 2>&1 | while read line; do log "peacock-splash: $line"; done || true
+-    else
+-        /bin/peacock-splash " " 0 "$FBDEV" 000000 noclear glitch "image=$img" 2>&1 | while read line; do log "peacock-splash: $line"; done || true
+-    fi
+-    /bin/busybox usleep 60000 2>/dev/null || true
+-    # Avoid leaving the flare frame stuck if userspace display startup is delayed.
+-    /bin/peacock-splash " " 0 "$FBDEV" 000000 2>&1 | while read line; do log "peacock-splash: $line"; done || true
+-}
+-
+-handoff_flare
+-
+ # Flash 5x = about to switch_root
+ flash_led 5 200
++stop_boot_splash
+ 
+ stop_fb_refresher() {
+     # switch_root can fail on some stacks if a long-running process keeps the initramfs root busy.

@@ -80,6 +80,18 @@ bp_progress 90
 # The DM is the one service whose absence would leave a graphical install with no way in, so this
 # one IS fatal.
 if [ -n "$dm_svc" ]; then
+	cat > "$ROOT/etc/init.d/peacock-splash" <<'EOF'
+#!/sbin/openrc-run
+depend() { before sddm lightdm gdm gdm3; }
+start() {
+    if [ -r /run/peacock/release-display ]; then
+        /bin/sh /run/peacock/release-display || :
+    fi
+    return 0
+}
+EOF
+	chmod 755 "$ROOT/etc/init.d/peacock-splash"
+	run_in_target rc-update add peacock-splash default || bp_log "splash hook unavailable"
 	run_in_target rc-update add "$dm_svc" default || bp_fail "could not enable $dm_svc (openrc)"
 	bp_log "enabled $dm_svc"
 fi

@@ -219,5 +219,33 @@ done
 EOF
 		fi
 	fi
+	# Release only after the coldplug wait. Use the distro's conf hook if
+	# supported, otherwise launch the original run script from its own cwd.
+	service="$ROOT/etc/sv/$dm_svc"
+	if grep -Eq '^[[:space:]]*\.[[:space:]]+([^ ]*/)?conf([[:space:]]|$)' "$service/run" || [ "$dm_svc" = sddm ]; then
+		if ! grep -qs 'peacock/release-display' "$service/conf"; then
+			cat >> "$service/conf" <<'EOF'
+
+if [ -r /run/peacock/release-display ]; then
+    /bin/sh /run/peacock/release-display || :
+fi
+EOF
+		fi
+	else
+		wrapper="/etc/sv/peacock-$dm_svc"
+		mkdir -p "$ROOT$wrapper"
+		cat > "$ROOT$wrapper/run" <<EOF
+#!/bin/sh
+if [ -r /run/peacock/release-display ]; then
+    /bin/sh /run/peacock/release-display || :
+fi
+cd /etc/sv/$dm_svc || exit 1
+exec ./run
+EOF
+		chmod 755 "$ROOT$wrapper/run"
+		run_in_target ln -sfn "$wrapper" "/etc/runit/runsvdir/default/$dm_svc"
+	fi
+	mkdir -p "$ROOT/etc/peacock"
+	: > "$ROOT/etc/peacock/splash-runit"
 fi
 bp_progress 100

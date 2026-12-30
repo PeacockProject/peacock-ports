@@ -1,7 +1,7 @@
 [package]
 name = "peacock-splash"
-version = "1.1.3"
-description = "Simple framebuffer splash screen utility for initramfs"
+version = "1.2.0"
+description = "Animated framebuffer boot splash for initramfs and the base supervisor"
 
 # Phase 1 schema migration — defaults to layout = "system"; revisit per-port later.
 [install]
@@ -11,7 +11,7 @@ layout = "system"
 source = ""
 checksum = ""
 use_qemu = false
-build_deps = []
+build_deps = ["coreutils"]
 # Arch-agnostic: the cross toolchain + CROSS_COMPILE resolve per consuming
 # device arch via the c-toolchain capability (no hardcoded triple).
 capabilities = ["c-toolchain"]

@@ -23,6 +23,7 @@
 #include "prp_theme.h"
 #include "prp_touch.h"
 #include "oobe_wizard.h"
+#include "boot_menu.h"
 
 static volatile sig_atomic_t g_stop = 0;
 static void on_sig(int s) { (void)s; g_stop = 1; }
@@ -95,27 +96,14 @@ static const char *flavor_display_name(const char *slug) {
     return "PeacockOS";
 }
 
-int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answers_file) {
+int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answers_file, int menu_argc, char **menu_argv) {
+    bool menu = menu_argv != NULL;
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
     // Retry USB networking in case the controller was unavailable when PID 1 started.
     // The helper is idempotent and runs in the background.
-    if(access("/sbin/peacock-netdbg", X_OK) == 0) system("/sbin/peacock-netdbg &");
-    if(!fbdev || !*fbdev) fbdev = "/dev/fb0";
-
-    // Active flavor (for the title + the blueprint dir): the active-flavor file, else basename(root).
-    static char flavor[64] = "";
-    char *af = read_trim("/etc/peacock/active-flavor");
-    if(af) snprintf(flavor, sizeof flavor, "%s", af);
-    else if(root) { const char *b = strrchr(root, '/'); snprintf(flavor, sizeof flavor, "%s", b ? b + 1 : root); }
-
-    static char device[256] = "";
-    if(!detect_device_name(device, sizeof device)) device[0] = '\0';
-
-    // Blueprint source: <genmirror blueprints base>/<flavor>, from /etc/peacock/blueprints-base.
-    static char bp_base[512] = "";
-    char *gb = read_trim("/etc/peacock/blueprints-base");
-    if(gb && flavor[0]) snprintf(bp_base, sizeof bp_base, "%s/%s", gb, flavor);
+    if(!menu && access("/sbin/peacock-netdbg", X_OK) == 0) system("/sbin/peacock-netdbg &");
+    if(!fbdev || !*fbdev) fbdev = access("/dev/fb0", F_OK) == 0 ? "/dev/fb0" : "/dev/graphics/fb0";
 
     lv_init();
     lv_tick_set_cb(tick_get_ms);
@@ -162,7 +150,7 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answ
     // EVIOCGABS claims 0..4095 (daisy's Goodix does), so pin the true input range explicitly.
     bool ok = false;
     char ev[64] = {0};
-    for(int tries = 0; tries < 30 && !ok; tries++) {
+    for(int tries = 0; tries < (menu ? 5 : 30) && !ok; tries++) {
         if(pick_touch_event(ev, sizeof ev)) {
             lv_indev_t *indev = lv_evdev_create(LV_INDEV_TYPE_POINTER, ev);
             if(indev) {
@@ -178,6 +166,30 @@ int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answ
     } else {
         fprintf(stderr, "peacock-oobe: no touch input\n");
     }
+
+    if(menu) {
+        int selected = ok ? boot_menu_run(menu_argc, menu_argv, scr, sw, sh, &g_stop) : -1;
+        prp_fbdev_deinit(&fb);
+        if(selected < 0) return 1;
+        return dprintf(3, "boot %d", selected) < 0;
+    }
+
+    // Active flavor for the title and blueprint directory.
+    static char flavor[64] = "";
+    // A one-time boot can differ from the persistent default. PID 1 supplies
+    // /flavors/<id> for the exact root whose signed blueprint must run.
+    const char *id = root && strncmp(root, "/flavors/", 9) == 0 ? root+9 : NULL;
+    if(!id || !*id || strchr(id, '/')) id = read_trim("/etc/peacock/active-flavor");
+    if(id) snprintf(flavor, sizeof flavor, "%s", id);
+    else if(root) { const char *b = strrchr(root, '/'); snprintf(flavor, sizeof flavor, "%s", b ? b + 1 : root); }
+
+    static char device[256] = "";
+    if(!detect_device_name(device, sizeof device)) device[0] = '\0';
+
+    // Blueprint source: <genmirror blueprints base>/<flavor>, from /etc/peacock/blueprints-base.
+    static char bp_base[512] = "";
+    char *gb = read_trim("/etc/peacock/blueprints-base");
+    if(gb && flavor[0]) snprintf(bp_base, sizeof bp_base, "%s/%s", gb, flavor);
 
     // DEBUG: snapshot the input topology + the pick so we can diagnose touch after a boot.
     FILE *d = fopen("/var/log/peacock/oobe-touch-debug.log", "w");

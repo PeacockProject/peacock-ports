@@ -36,7 +36,7 @@ static int cached_verified(const char *path, const char *pubkey, char *err, size
 }
 
 /* fbdev UI entry (oobe_uimain.c) — runs the first-boot wizard when invoked without --apply. */
-int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answers_file);
+int oobe_run_ui(const char *root, int scale, const char *fbdev, const char *answers_file, int menu_argc, char **menu_argv);
 
 static void usage(void) {
 	fprintf(stderr,
@@ -128,6 +128,9 @@ int main(int argc, char **argv) {
 	char *sec_k[32], *sec_v[32];
 	size_t n_sec = 0;
 
+	if (argc > 1 && !strcmp(argv[1], "--boot-menu"))
+		return oobe_run_ui(NULL, 0, getenv("PEACOCK_FBDEV"), NULL, argc - 2, argv + 2);
+
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--apply")) apply = 1;
 		else if (!strcmp(argv[i], "--kind") && i + 1 < argc) kind = argv[++i];
@@ -174,7 +177,7 @@ int main(int argc, char **argv) {
 
 	/* no --apply: first-boot fbdev UI. peacock-init passes the per-flavor
 	 * answers path so a newly added flavor gets its own wizard state. */
-	if (!apply) return oobe_run_ui(root, ui_scale, ui_fbdev, answers_file);
+	if (!apply) return oobe_run_ui(root, ui_scale, ui_fbdev, answers_file, 0, NULL);
 
 	/* The fbdev wizard hands secrets over an inherited pipe rather than argv, so a password never
 	 * shows up in /proc/<pid>/cmdline. Lines are key=value and join this run's --secret set. */

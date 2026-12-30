@@ -1,4 +1,5 @@
 #define _DEFAULT_SOURCE
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -495,7 +496,7 @@ int splash_init(const char *fbdev) {
         fprintf(stderr, "peacock-splash: using fbdev %s\n", fbdev);
     } else {
         // Try common framebuffer devices
-        const char *devs[] = {"/dev/graphics/fb0", "/dev/fb0", NULL};
+        const char *devs[] = {"/dev/graphics/fb0", "/dev/fb0", "/dev/fb1", "/dev/graphics/fb1", NULL};
         for (int i = 0; devs[i]; i++) {
             fb_fd = open(devs[i], O_RDWR);
             if (fb_fd >= 0) {
@@ -520,6 +521,23 @@ int splash_init(const char *fbdev) {
         close(fb_fd);
         return -1;
     }
+    const struct fb_bitfield fields[] = {vinfo.red, vinfo.green, vinfo.blue, vinfo.transp};
+    for (int i = 0; i < 4; ++i) {
+        if (fields[i].length > 8 ||
+            (fields[i].length && fields[i].offset > vinfo.bits_per_pixel - fields[i].length)) {
+            close(fb_fd);
+            return -1;
+        }
+    }
+    if (vinfo.xres > 32768 || vinfo.yres > 32768 || !finfo.line_length ||
+        (uint64_t)vinfo.xres_virtual * (vinfo.bits_per_pixel / 8) > finfo.line_length ||
+        (uint64_t)vinfo.xoffset + vinfo.xres > vinfo.xres_virtual ||
+        (uint64_t)vinfo.yoffset + vinfo.yres > vinfo.yres_virtual ||
+        (uint64_t)vinfo.yres_virtual * finfo.line_length > LONG_MAX ||
+        (finfo.smem_len && (uint64_t)vinfo.yres_virtual * finfo.line_length > finfo.smem_len)) {
+        close(fb_fd);
+        return -1;
+    }
     screensize = (long int)vinfo.yres_virtual * finfo.line_length;
     bytes_per_pixel = vinfo.bits_per_pixel / 8;
     fprintf(stderr, "peacock-splash: fb %dx%d bpp=%u line_length=%u\n",
@@ -538,14 +556,13 @@ int splash_init(const char *fbdev) {
         vinfo.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
         splash_flush();
     }
-    open_active_tty();
     fb_mem = (char*)mmap(0, screensize, PROT_READ | PROT_WRITE, MAP_SHARED, fb_fd, 0);
     
     if (fb_mem == MAP_FAILED) {
         close(fb_fd);
         return -1;
     }
-    
+    open_active_tty();
     return 0;
 }
 
@@ -621,7 +638,12 @@ void splash_close(void) {
     }
 }
 
+#include "boot.h"
+
 int main(int argc, char *argv[]) {
+    if (argc > 1 && (!strcmp(argv[1], "--boot") || !strcmp(argv[1], "--root") ||
+                     !strcmp(argv[1], "--preview")))
+        return boot_mode(argc, argv);
     if (argc < 2) {
         fprintf(stderr, "Usage: %s <message> [y] [fbdev] [clear_hex] [options...]\n", argv[0]);
         fprintf(stderr, "Options: noclear textmode logo glitch text=<RRGGBB> image=<path>\n");

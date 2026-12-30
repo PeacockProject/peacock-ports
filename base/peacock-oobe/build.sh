@@ -46,6 +46,7 @@ build() {
     -I"$INC" -I"$LVGL_DIR/include" -I"$LVGL_DIR/src" -I. \
     $LVGL_SRCS \
     prp_fbdev.c pk_serif_30.c pk_serif_44.c pk_mono_16.c pk_mono_20.c \
+    boot_menu.c boot_font_18.c boot_font_24.c boot_font_38.c \
     oobe_wizard.c oobe_uimain.c prp_net_ui.c prp_touch.c \
     blueprint.c toml.c bp_verify.c tweetnacl.c main.c \
     -lm -lpthread \
@@ -53,6 +54,7 @@ build() {
 }
 
 package() {
+  install -Dm644 Adwaita-LICENSE "$pkgdir/usr/share/licenses/peacock-oobe/Adwaita-LICENSE"
   install -Dm755 peacock-oobe "$pkgdir/sbin/peacock-oobe"
   install -Dm755 peacock-webusb "$pkgdir/sbin/peacock-webusb"
   install -Dm755 oobed "$pkgdir/sbin/oobed"
