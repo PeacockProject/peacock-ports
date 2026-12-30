@@ -1,0 +1,40 @@
+[package]
+name = "device-samsung-a15"
+version = "0.1.0"
+description = "Samsung Galaxy A15 4G (SM-A155F) device package"
+depends = ["linux-samsung-a15"]
+
+[install]
+layout = "system"
+
+[build]
+type = "raw"
+use_qemu = false
+target_arch = "aarch64"
+dependencies = ["linux-samsung-a15"]
+dependencies_systemd = ["base"]
+dependencies_openrc = [
+    "filesystem",
+    "glibc",
+    "bash",
+    "coreutils",
+    "util-linux",
+    "openrc",
+    "sysvinit-tools",
+    "procps-ng",
+    "grep",
+    "sed",
+    "gawk",
+    "tar",
+    "pacman",
+    "gcc-libs",
+    "shadow",
+    "psmisc",
+    "iproute2",
+    "iputils",
+    "inetutils",
+    "nano",
+    "dhcpcd",
+    "udev-openrc"
+]
+script = "echo 'device-samsung-a15 installed'"
