@@ -1,0 +1,2692 @@
+diff --git a/configs/samsung-a15.env b/configs/samsung-a15.env
+new file mode 100644
+index 0000000..6b9a2f0
+--- /dev/null
++++ b/configs/samsung-a15.env
+@@ -0,0 +1,92 @@
++# PRP device config: Samsung Galaxy A15 4G (SM-A155F, MediaTek MT6789)
++#
++# Boots on hardware (2026-12-30): all modules load; USB network, SSH, display, touch and
++# Wi-Fi work.
++#
++# Boot image values, module order and device trees match the stock
++# A155FXXS7CYG4 recovery image.
++
++TARGET_NAME="samsung-a15"
++TARGET_ARCH="aarch64"
++BOARD_NAME="SRPWI18B007"
++IS_MSM="0"
++
++# The base DTB's own bootargs already set androidboot.hardware=mt6789.
++# log_buf_len: Samsung's TrustZone driver logs an error twice a second, which pushes
++# the boot messages out of the default buffer within minutes.
++CMDLINE="bootopt=64S3,32N2,64N2 loop.max_part=7 printk.devkmsg=on panic=5 log_buf_len=8M"
++BASE="0x3fff8000"
++KERNEL_OFFSET="0x00008000"
++RAMDISK_OFFSET="0x26f08000"
++SECOND_OFFSET="0xc0008000"
++TAGS_OFFSET="0x07c88000"
++DTB_OFFSET="0x07c88000"
++PAGESIZE="4096"
++HEADER_VERSION="2"
++APPEND_SEANDROIDENFORCE="1"
++OS_VERSION="${OS_VERSION:-12.0.0}"
++OS_PATCH_LEVEL="${OS_PATCH_LEVEL:-2025-08}"
++
++# The kernel package ships a separate DTB table and overlay table.
++KERNEL_PACKAGE="linux-samsung-a15"
++KERNEL_IMAGE="${KERNEL_IMAGE:-}"
++KERNEL_CONFIG="${KERNEL_CONFIG:-/boot/config}"
++DTB_IMAGE="${DTB_IMAGE:-/boot/dtb.img}"
++RECOVERY_DTBO_IMAGE="${RECOVERY_DTBO_IMAGE:-/boot/recovery_dtbo.img}"
++RECOVERY_PARTITION_SIZE="83886080"
++
++# Clocks, USB, UFS and display are all modules on this kernel.
++EARLY_MODULES_FILE="configs/samsung-a15.modules"
++
++RAMDISK_PREBUILT=""
++RAMDISK_FORMAT="gzip"
++INITRAMFS_ROOTFS="initramfs/rootfs"
++BUSYBOX_STATIC="${BUSYBOX_STATIC:-/usr/bin/busybox}"
++
++# Everything in one image. Leave the phone's other partitions alone.
++PRP_MONOLITHIC_INITRAMFS="1"
++MOUNT_PRP_ROOTFS="0"
++DO_MOUNT_SUBPARTS="0"
++PROBE_DEBUG_PARTITION="0"
++USERDATA_DEV_HINT="/dev/block/by-name/userdata"
++ROOTFS_DEV_HINT=""
++
++# Flashed from Samsung Download Mode with Heimdall by Peacock GUI. The scripts
++# in this repo only know adb-dd and fastboot, so FLASH_METHOD makes
++# flash-recovery.sh stop instead of writing.
++FLASH_METHOD="heimdall-bootimg"
++RECOVERY_BLOCK="/dev/block/by-name/recovery"
++
++# MT6789 radio: MediaTek's WMT driver plus this network driver. Firmware and calibration
++# are read from the phone's own Android partitions.
++WIFI_MTK_MODULE="wlan_drv_gen4m_6789"
++# SSH has no password here, so do not offer it on Wi-Fi.
++SHELLS_USB_ONLY="1"
++
++REQUIRE_TWRP_SBIN="0"
++USB_SERIAL="PRP-SAMSUNG-A15"
++USB_UDC_NAME="${USB_UDC_NAME:-musb-hdrc}"
++# NCM works on macOS and Linux without extra drivers.
++USB_NET_MODE="ncm"
++# musb_dr.c: 0 off, 1 automatic, 2 host, 3 device.
++USB_DEVICE_MODE_FALLBACK="/sys/class/udc/musb-hdrc/device/cmode=3"
++
++# The display driver is DRM/KMS only and has no /dev/fb0.
++ENABLE_FB_IO="0"
++ENABLE_DRM_GUI="${ENABLE_DRM_GUI:-1}"
++# The phone has one of these two touch controllers. The tested one has the Zinitix.
++GUI_MODULES="zt7650m_ts focaltech_ts_ft3418"
++# 1080x2340: draw at half size and double it.
++GUI_SCALE="200"
++USE_FB_REFRESHER="0"
++GUI_POWER_HINT="mtk-pmic-keys mtk-kpd"
++GUI_POWER_CODE="116"
++
++DEBUG_BOOT="${DEBUG_BOOT:-0}"
++START_TTY_SHELLS="0"
++TEXT_CONSOLE_LOG="0"
++START_SSH="1"
++SMOKE_ONLY="0"
++# The smoke test image ends in Samsung's Download mode. sec_reboot.ko handles that,
++# so seeing the Download screen proves the kernel, /init and the modules work.
++SMOKE_REBOOT="download"
+diff --git a/configs/samsung-a15.modules b/configs/samsung-a15.modules
+new file mode 100644
+index 0000000..f3fb9b5
+--- /dev/null
++++ b/configs/samsung-a15.modules
+@@ -0,0 +1,208 @@
++# Early kernel modules for the Samsung Galaxy A15 4G (SM-A155F, MT6789).
++# /init loads these in order before anything else.
++#
++# Order and content follow modules.load.recovery in the stock A155FXXS7CYG4
++# recovery, with repeats removed. Keep the watchdog and debug modules: the
++# bootloader may leave the watchdog running, and the display driver depends on
++# several of the debug ones.
++mkp
++bootprof
++dbgtop-drm
++sec_debug
++sec_extra_info
++mrdump
++mtk_disp_notify
++aee_aed
++aee_hangdet
++monitor_hang
++mtk_printk_ctrl
++log_store
++nvmem_mtk-devinfo
++mtk_wdt
++softdog
++sec-rng
++device-apc-common
++device-apc-mt6789
++abc
++abc_hub
++pinctrl-mtk-v2
++pinctrl-mt6789
++pinctrl-mtk-common-v2_debug
++clk-common
++clk-mt6789
++clk-mt6789-audiosys
++clk-mt6789-cam
++clk-mt6789-mmsys
++clk-mt6789-img
++clk-mt6789-i2c
++clk-mt6789-bus
++clk-mt6789-vcodec
++clk-mt6789-disp_dsc
++clk-mt6789-impen
++clk-mt6789-mfgcfg
++mtk-scpsys
++mtk-scpsys-mt6789
++mtk-scpsys-bringup
++clk-bringup
++pd-chk-mt6789
++clk-fmeter-mt6789
++mtk_dramc
++mtk-dvfsrc
++mtk-dvfsrc-regulator
++mtk-emi
++mtk-smi
++mtk-smi-dbg
++arm_dsu_pmu
++mtk-swpm-perf-arm-pmu
++mtk-icc-core
++mtk-mmdvfs
++mtk-mmdvfs-debug
++mmqos-common
++mmqos-mt6789
++iommu_secure
++iommu_debug
++mtk_iommu
++iommu_test
++mtk_mm_heap
++system_heap
++mtk-cmdq-drv-ext
++cmdq-platform-mt6789
++cmdq_helper_inf
++mtk-mml
++mtk_panel_ext
++mediatek-drm
++mediatek-drm-gateic
++aee_rs
++mmprofile
++mtk-uart-apdma
++8250_mtk
++phy-generic
++phy-mtk-tphy
++musb_boost
++musb_hdrc
++musb_main
++mtk-usb-audio
++mtk-pmic-wrap
++mt635x-auxadc
++mt6397
++mt63xx-debug
++mtk-spmi-pmic
++spmi-mtk-pmif
++mt6358-regulator
++i2c-gpio
++regmap-spmi
++cqhci
++mtk-mmc-autok
++mtk-mmc-dbg
++mtk-mmc-sec
++phy-mtk-ufs
++rpmb
++rpmb-mtk
++ufs-mediatek-mod
++ufs-mediatek-dbg
++blocktag
++pidmap
++mtk-pmic-keys
++sec_reboot
++sec_reset
++sec_ext
++mtk-kpd
++i2c-mt65xx
++rtc-mt6397
++mt6789_dcm
++mtk_dcm
++clk-chk-mt6789
++spi-mt65xx
++extdev_io_class
++rt5133-regulator
++clkbuf
++teeperf
++tzdev
++industrialio-triggered-buffer
++kfifo_buf
++pd_dbg_info
++tcpc_class
++pwm-mtk-disp
++leds-mtk
++leds-mtk-pwm
++extcon-mtk-usb
++mt6577_auxadc
++mtk-dvfsrc-helper
++mtk-dvfsrc-devfreq
++cache-parity
++pmic_lbat_service
++reset-ti-syscon
++sec_panel_notifier_v2
++mcd-panel
++usdm-panel-oled-common
++mcd-panel-s6e8fc3_a15
++mtk-mcd-panel-adapter
++mtk_slbc
++vcp_status
++meta
++mtk_sync
++emi
++emi-mpu
++mediatek-cpufreq-hw
++cfg80211
++mac80211
++tinysys-scmi
++mtk-mbox-mailbox
++irq-dbg
++mtk-socinfo
++nfc_sec
++snvm
++sec_common_fn
++sec_input_notifier
++sec_switch_class
++usb_f_conn_gadget
++usb_f_dm
++usb_f_ss_mon_gadget
++usb_notifier
++usb_notify_layer
++usb_typec_manager
++vbus_notifier
++common_muic
++pdic_notifier_module
++if_cb_manager
++sec_pd
++mfd_sm5714
++muic_sm5714
++pdic_sm5714
++sm5714-charger
++sm5461-charger
++sm5714_fuelgauge
++sb-core
++sec-direct-charger
++sec-battery
++s2mpb03
++sec_pm_debug
++sec_thermistor
++cpufreq_limit
++dc_vibrator
++vibrator_vib_info
++sec_vibrator
++mstdrv
++blk-sec-stats
++ssg
++zsmalloc
++zram
++clk-dbg-mt6789
++mtk_battery_oc_throttling
++mtk_low_battery_throttling
++mtk_dynamic_loading_throttling
++mtk_pbm
++mtk_mdpm
++reboot-mode
++syscon-reboot-mode
++mtk-cqdma
++mtk_rpmsg_mbox
++mtk-mbox
++mtk_tinysys_ipi
++clk-disable-unused
++mtk-pm-domain-disable-unused
++sec
++uload_ind
++load_track
++fingerprint
++fingerprint_sysfs
+diff --git a/gui/prp_drm.c b/gui/prp_drm.c
+new file mode 100644
+index 0000000..4afb6b8
+--- /dev/null
++++ b/gui/prp_drm.c
+@@ -0,0 +1,300 @@
++// DRM/KMS output for kernels that have no /dev/fb0. See prp_drm.h.
++//
++// Plain ioctls instead of libdrm keep prp-gui a single static binary.
++
++#include "prp_drm.h"
++
++#include <drm/drm.h>
++#include <drm/drm_fourcc.h>
++#include <drm/drm_mode.h>
++#include <dirent.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/mman.h>
++#include <unistd.h>
++
++#define MAX_IDS 32
++#define MAX_MODES 64
++
++typedef struct {
++    uint32_t connector;
++    uint32_t crtc;
++    struct drm_mode_modeinfo mode;
++} output_t;
++
++static int g_fd = -1;
++static output_t g_out;
++static uint32_t g_fb_id;
++static uint32_t g_handle;
++static bool g_no_dirtyfb;
++
++static int xioctl(int fd, unsigned long req, void *arg) {
++    int r;
++    do {
++        r = ioctl(fd, req, arg);
++    } while(r != 0 && (errno == EINTR || errno == EAGAIN));
++    return r;
++}
++
++static bool fail(const char *what) {
++    fprintf(stderr, "prp-drm: %s: %s\n", what, strerror(errno));
++    return false;
++}
++
++static uint64_t ptr(const void *p) {
++    return (uint64_t)(uintptr_t)p;
++}
++
++// Prefer the CRTC the bootloader or kernel already drives for this connector.
++static uint32_t pick_crtc(int fd, const uint32_t *crtcs, uint32_t n_crtcs,
++                          uint32_t current_encoder, const uint32_t *encoders,
++                          uint32_t n_encoders) {
++    struct drm_mode_get_encoder enc = {.encoder_id = current_encoder};
++    if(current_encoder && xioctl(fd, DRM_IOCTL_MODE_GETENCODER, &enc) == 0 && enc.crtc_id) {
++        return enc.crtc_id;
++    }
++    for(uint32_t e = 0; e < n_encoders; e++) {
++        memset(&enc, 0, sizeof(enc));
++        enc.encoder_id = encoders[e];
++        if(xioctl(fd, DRM_IOCTL_MODE_GETENCODER, &enc) != 0) continue;
++        for(uint32_t c = 0; c < n_crtcs; c++) {
++            if(enc.possible_crtcs & (1u << c)) return crtcs[c];
++        }
++    }
++    return 0;
++}
++
++static bool find_output(int fd, output_t *out, bool verbose) {
++    uint32_t crtcs[MAX_IDS], conns[MAX_IDS];
++    struct drm_mode_card_res res = {
++        .crtc_id_ptr = ptr(crtcs),
++        .count_crtcs = MAX_IDS,
++        .connector_id_ptr = ptr(conns),
++        .count_connectors = MAX_IDS,
++    };
++    if(xioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) != 0) return fail("GETRESOURCES");
++    // The kernel reports the real totals and fills the arrays only if they fit.
++    if(res.count_crtcs > MAX_IDS || res.count_connectors > MAX_IDS) {
++        errno = E2BIG;
++        return fail("too many display objects");
++    }
++
++    bool found = false;
++    for(uint32_t i = 0; i < res.count_connectors; i++) {
++        // Asking with no room for modes makes the kernel probe the connector.
++        struct drm_mode_get_connector probe = {.connector_id = conns[i]};
++        if(xioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &probe) != 0) continue;
++
++        static struct drm_mode_modeinfo modes[MAX_MODES];
++        uint32_t encoders[MAX_IDS];
++        struct drm_mode_get_connector c = {
++            .connector_id = conns[i],
++            .modes_ptr = ptr(modes),
++            .count_modes = MAX_MODES,
++            .encoders_ptr = ptr(encoders),
++            .count_encoders = MAX_IDS,
++        };
++        if(xioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &c) != 0) continue;
++        if(verbose) {
++            printf("connector %u: type %u, %s, %u modes\n", c.connector_id, c.connector_type,
++                   c.connection == 1 ? "connected" : "not connected", c.count_modes);
++        }
++        if(c.connection != 1 || c.count_modes == 0 || c.count_modes > MAX_MODES ||
++           c.count_encoders > MAX_IDS) {
++            continue;
++        }
++
++        uint32_t crtc = pick_crtc(fd, crtcs, res.count_crtcs, c.encoder_id,
++                                  encoders, c.count_encoders);
++        if(!crtc) continue;
++
++        // Keep a mode that is already lit, else the panel's preferred one.
++        int best = -1;
++        struct drm_mode_crtc cur = {.crtc_id = crtc};
++        bool lit = xioctl(fd, DRM_IOCTL_MODE_GETCRTC, &cur) == 0 && cur.mode_valid;
++        for(uint32_t m = 0; m < c.count_modes; m++) {
++            bool is_lit = lit && modes[m].hdisplay == cur.mode.hdisplay &&
++                          modes[m].vdisplay == cur.mode.vdisplay &&
++                          modes[m].vrefresh == cur.mode.vrefresh;
++            if(verbose) {
++                printf("  mode %u: %ux%u@%u%s%s\n", m, modes[m].hdisplay, modes[m].vdisplay,
++                       modes[m].vrefresh,
++                       modes[m].type & DRM_MODE_TYPE_PREFERRED ? " preferred" : "",
++                       is_lit ? " active" : "");
++            }
++            if(is_lit) {
++                best = (int)m;
++            } else if(best < 0 && !lit && (modes[m].type & DRM_MODE_TYPE_PREFERRED)) {
++                best = (int)m;
++            }
++        }
++        if(best < 0) best = 0;
++        if(found) continue; // keep listing in verbose mode
++        out->connector = c.connector_id;
++        out->crtc = crtc;
++        out->mode = modes[best];
++        found = true;
++        if(!verbose) break;
++    }
++    if(!found) {
++        errno = ENODEV;
++        return fail("no connected display");
++    }
++    return true;
++}
++
++static bool set_crtc(void) {
++    struct drm_mode_crtc crtc = {
++        .crtc_id = g_out.crtc,
++        .fb_id = g_fb_id,
++        .set_connectors_ptr = ptr(&g_out.connector),
++        .count_connectors = 1,
++        .mode = g_out.mode,
++        .mode_valid = 1,
++    };
++    return xioctl(g_fd, DRM_IOCTL_MODE_SETCRTC, &crtc) == 0;
++}
++
++// A panel can come up lit but at brightness 0. Leave any other level alone.
++static void ensure_backlight(void) {
++    static const char base[] = "/sys/class/backlight";
++    DIR *dir = opendir(base);
++    if(!dir) return;
++    struct dirent *e;
++    while((e = readdir(dir)) != NULL) {
++        if(e->d_name[0] == '.') continue;
++        char path[512];
++        int level = -1, max = 0;
++        snprintf(path, sizeof(path), "%s/%s/brightness", base, e->d_name);
++        FILE *f = fopen(path, "r");
++        if(f) {
++            if(fscanf(f, "%d", &level) != 1) level = -1;
++            fclose(f);
++        }
++        if(level != 0) continue;
++        snprintf(path, sizeof(path), "%s/%s/max_brightness", base, e->d_name);
++        f = fopen(path, "r");
++        if(f) {
++            if(fscanf(f, "%d", &max) != 1) max = 0;
++            fclose(f);
++        }
++        if(max <= 0) continue;
++        snprintf(path, sizeof(path), "%s/%s/brightness", base, e->d_name);
++        f = fopen(path, "w");
++        if(f) {
++            fprintf(f, "%d", max > 1 ? max / 2 : 1);
++            fclose(f);
++        }
++    }
++    closedir(dir);
++}
++
++static void release(prp_drm_t *drm) {
++    if(drm->mem) munmap(drm->mem, drm->mem_len);
++    if(g_fb_id) xioctl(g_fd, DRM_IOCTL_MODE_RMFB, &g_fb_id);
++    if(g_handle) {
++        struct drm_mode_destroy_dumb d = {.handle = g_handle};
++        xioctl(g_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &d);
++    }
++    if(g_fd >= 0) close(g_fd);
++    g_fd = -1;
++    g_fb_id = 0;
++    g_handle = 0;
++    memset(drm, 0, sizeof(*drm));
++    drm->fd = -1;
++}
++
++static bool create_buffer(prp_drm_t *drm) {
++    struct drm_mode_create_dumb create = {
++        .width = g_out.mode.hdisplay,
++        .height = g_out.mode.vdisplay,
++        .bpp = 32,
++    };
++    if(xioctl(g_fd, DRM_IOCTL_MODE_CREATE_DUMB, &create) != 0) return fail("CREATE_DUMB");
++    g_handle = create.handle;
++    if(create.size == 0 || create.size > UINT32_MAX) {
++        errno = EOVERFLOW;
++        return fail("buffer size");
++    }
++
++    struct drm_mode_fb_cmd2 fb = {
++        .width = create.width,
++        .height = create.height,
++        .pixel_format = DRM_FORMAT_XRGB8888,
++        .handles = {create.handle},
++        .pitches = {create.pitch},
++    };
++    if(xioctl(g_fd, DRM_IOCTL_MODE_ADDFB2, &fb) != 0) return fail("ADDFB2");
++    g_fb_id = fb.fb_id;
++
++    struct drm_mode_map_dumb map = {.handle = create.handle};
++    if(xioctl(g_fd, DRM_IOCTL_MODE_MAP_DUMB, &map) != 0) return fail("MAP_DUMB");
++    void *mem = mmap(NULL, (size_t)create.size, PROT_READ | PROT_WRITE, MAP_SHARED,
++                     g_fd, (off_t)map.offset);
++    if(mem == MAP_FAILED) return fail("mmap");
++    memset(mem, 0, (size_t)create.size);
++
++    drm->fd = g_fd;
++    drm->mem = mem;
++    drm->mem_len = (uint32_t)create.size;
++    drm->width = create.width;
++    drm->height = create.height;
++    drm->line_length = create.pitch;
++    return true;
++}
++
++bool prp_drm_open(prp_drm_t *drm, const char *path) {
++    memset(drm, 0, sizeof(*drm));
++    drm->fd = -1;
++    g_fd = open(path, O_RDWR | O_CLOEXEC);
++    if(g_fd < 0) return fail(path);
++    g_no_dirtyfb = false;
++
++    if(!find_output(g_fd, &g_out, false) || !create_buffer(drm)) {
++        release(drm);
++        return false;
++    }
++    if(!set_crtc()) {
++        fail("SETCRTC");
++        release(drm);
++        return false;
++    }
++    ensure_backlight();
++    fprintf(stderr, "prp-drm: %s connector=%u crtc=%u %ux%u@%u pitch=%u\n", path,
++            g_out.connector, g_out.crtc, drm->width, drm->height, g_out.mode.vrefresh,
++            drm->line_length);
++    return true;
++}
++
++bool prp_drm_present(void) {
++    if(g_fd < 0) return false;
++    if(!g_no_dirtyfb) {
++        struct drm_mode_fb_dirty_cmd dirty = {.fb_id = g_fb_id};
++        if(xioctl(g_fd, DRM_IOCTL_MODE_DIRTYFB, &dirty) == 0) return true;
++        // Many vendor drivers, MediaTek's among them, do not implement it.
++        g_no_dirtyfb = true;
++    }
++    // Setting the same buffer and mode again is a plain, blocking frame update.
++    return set_crtc();
++}
++
++void prp_drm_close(prp_drm_t *drm) {
++    release(drm);
++}
++
++bool prp_drm_print_info(const char *path) {
++    int fd = open(path, O_RDWR | O_CLOEXEC);
++    if(fd < 0) return fail(path);
++    output_t out;
++    bool ok = find_output(fd, &out, true);
++    if(ok) {
++        printf("would use connector %u, crtc %u, %ux%u@%u\n", out.connector, out.crtc,
++               out.mode.hdisplay, out.mode.vdisplay, out.mode.vrefresh);
++    }
++    close(fd);
++    return ok;
++}
+diff --git a/gui/prp_drm.h b/gui/prp_drm.h
+new file mode 100644
+index 0000000..667b461
+--- /dev/null
++++ b/gui/prp_drm.h
+@@ -0,0 +1,27 @@
++// DRM/KMS output for kernels that have no /dev/fb0.
++//
++// Gives prp_fbdev one full-screen 32bpp buffer in mapped memory, so everything
++// above it draws the same way as on a framebuffer device. Unlike fb0, the panel
++// may only refresh when told to: call prp_drm_present() after drawing.
++
++#pragma once
++
++#include <stdbool.h>
++#include <stdint.h>
++
++typedef struct {
++    int fd;
++    uint8_t *mem;
++    uint32_t mem_len;
++    uint32_t width;
++    uint32_t height;
++    uint32_t line_length; // bytes per line
++} prp_drm_t;
++
++// Open a card such as /dev/dri/card0 and light up its first connected display.
++bool prp_drm_open(prp_drm_t *drm, const char *path);
++// Show what has been drawn. Blocks until the kernel has taken the update.
++bool prp_drm_present(void);
++void prp_drm_close(prp_drm_t *drm);
++// Print the display that prp_drm_open would use, without touching the screen.
++bool prp_drm_print_info(const char *path);
+diff --git a/gui/prp_fbdev.c b/gui/prp_fbdev.c
+index 5968497..8947467 100644
+--- a/gui/prp_fbdev.c
++++ b/gui/prp_fbdev.c
+@@ -3,6 +3,7 @@
+ // to the framebuffer's native 16/24/32-bpp layout.
+ 
+ #include "prp_fbdev.h"
++#include "prp_drm.h"
+ 
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -17,6 +18,9 @@
+ #include <unistd.h>
+ 
+ static prp_fbdev_t g_fb;
++// Set when g_fb is a DRM buffer, which has to be presented after drawing.
++static bool g_is_drm;
++static prp_drm_t g_drm;
+ 
+ #if defined(PRP_BENCH) || defined(PRP_GUI_DIAG)
+ #include <time.h>
+@@ -251,13 +255,44 @@ static void build_palette(const prp_fbdev_t *fb) {
+     g_pal32_ready = true;
+ }
+ 
++static bool init_drm(prp_fbdev_t *fb, const char *path) {
++    if(!prp_drm_open(&g_drm, path)) return false;
++    fb->fd = g_drm.fd;
++    fb->mem = g_drm.mem;
++    fb->mem_len = g_drm.mem_len;
++    fb->width = g_drm.width;
++    fb->height = g_drm.height;
++    fb->line_length = g_drm.line_length;
++    // XRGB8888
++    fb->bpp = 32;
++    fb->roff = 16;
++    fb->goff = 8;
++    fb->boff = 0;
++    fb->rlen = fb->glen = fb->blen = 8;
++    g_is_drm = true;
++    g_fb = *fb;
++    build_palette(&g_fb);
++    return true;
++}
++
+ bool prp_fbdev_init(prp_fbdev_t *fb, const char *path) {
+     if(!fb || !path) return false;
+     memset(fb, 0, sizeof(*fb));
++    g_is_drm = false;
++
++    if(strncmp(path, "/dev/dri/", 9) == 0) return init_drm(fb, path);
+ 
+     int fd = open(path, O_RDWR | O_CLOEXEC);
+     if(fd < 0) {
++        const int err = errno;
+         perror("prp_fbdev: open");
++        if(err != ENOENT) return false;
++        // No framebuffer device at all: this kernel may only offer DRM/KMS.
++        for(int i = 0; i < 4; i++) {
++            char card[32];
++            snprintf(card, sizeof(card), "/dev/dri/card%d", i);
++            if(access(card, F_OK) == 0 && init_drm(fb, card)) return true;
++        }
+         return false;
+     }
+ 
+@@ -324,6 +359,13 @@ bool prp_fbdev_init(prp_fbdev_t *fb, const char *path) {
+ 
+ void prp_fbdev_deinit(prp_fbdev_t *fb) {
+     if(!fb) return;
++    if(g_is_drm) {
++        prp_drm_close(&g_drm);
++        g_is_drm = false;
++        memset(fb, 0, sizeof(*fb));
++        memset(&g_fb, 0, sizeof(g_fb));
++        return;
++    }
+     if(fb->mem && fb->mem_len) {
+         munmap(fb->mem, fb->mem_len);
+     }
+@@ -373,6 +415,10 @@ void prp_fbdev_clear(prp_fbdev_t *fb, uint16_t rgb565) {
+             memset(dst, 0, (size_t)px * (size_t)bytespp);
+         }
+     }
++    if(g_is_drm) {
++        prp_drm_present();
++        return;
++    }
+     // Make sure the display sees the new contents promptly.
+     (void)msync(fb->mem, fb->mem_len, MS_SYNC);
+ }
+@@ -397,7 +443,7 @@ static uint8_t *line_reserve(size_t need) {
+     return g_line_buf;
+ }
+ 
+-static void flush_impl(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
++static void flush_pixels(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
+     const prp_fbdev_t *fb = &g_fb;
+     /* v9 renders RGB565: reinterpret the draw buffer as native-order 16-bit
+      * pixels (lv_color16_t is a bitfield struct with no `.full` in 9.6). */
+@@ -559,6 +605,13 @@ static void flush_impl(lv_display_t *disp, const lv_area_t *area, uint8_t *px_ma
+     lv_display_flush_ready(disp);
+ }
+ 
++static void flush_impl(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
++    // LVGL draws one refresh in several pieces. Present once, after the last.
++    const bool last = lv_display_flush_is_last(disp);
++    flush_pixels(disp, area, px_map);
++    if(g_is_drm && last) prp_drm_present();
++}
++
+ void prp_fbdev_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
+ #if defined(PRP_GUI_DIAG)
+     if(g_probe_state < 0) probe_init();
+diff --git a/gui/prp_gui.c b/gui/prp_gui.c
+index 1bf376d..38b8fd9 100644
+--- a/gui/prp_gui.c
++++ b/gui/prp_gui.c
+@@ -34,9 +34,11 @@ LV_FONT_DECLARE(pk_mono_20);
+ 
+ #include "lvgl/drivers/indev/lv_evdev.h"
+ 
++#include "prp_drm.h"
+ #include "prp_fbdev.h"
+ #include "blueprint.h"
+ #include "prp_flavor_ui.h"
++#include "prp_term_ui.h"
+ #include "prp_logo.h"
+ #include "prp_ui.h"
+ #include "prp_wizard.h"
+@@ -72,6 +74,7 @@ static void launch_wizard(void) {
+     g_wiz.disks = enumerate_install_targets();
+     prp_wizard_show(&g_wiz);
+ }
++static void launch_terminal(void) { prp_term_ui_show((int)g_screen_w, (int)g_screen_h); }
+ static void launch_flavors(void) { prp_flavor_show(&g_flavor); }
+ static void launch_network(void) {
+     prp_net_ui_show((int)g_screen_w, (int)g_screen_h, g_scale_pct, NULL);
+@@ -182,7 +185,8 @@ static void start_cmd(const char *cmd) {
+         return;
+     }
+ 
+-    prp_ui_log_appendf("\n$ %s\n", cmd);
++    // The commands say what they do; showing the shell code only confuses.
++    prp_ui_log_append("\n", 1);
+ 
+     int pfd[2];
+     if(pipe(pfd) != 0) {
+@@ -590,7 +594,8 @@ static void cfg_apply_env(prp_gui_cfg_t *cfg) {
+ }
+ 
+ static void usage(const char *argv0) {
+-    fprintf(stderr, "usage: %s [--config PATH] [--fbdev PATH] [--input PATH] [--scale PCT]\n", argv0);
++    fprintf(stderr, "usage: %s [--config PATH] [--fbdev PATH] [--input PATH] [--scale PCT]\n"
++                    "       %s --display-info /dev/dri/card0\n", argv0, argv0);
+ #ifdef PRP_BENCH
+     fprintf(stderr, "  bench: [--bench] [--bench-frames N] [--bench-scene large|small] [--tiles N]\n");
+ #endif
+@@ -840,6 +845,8 @@ int main(int argc, char **argv) {
+         if(strcmp(argv[i], "--help") == 0) {
+             usage(argv[0]);
+             return 0;
++        } else if(strcmp(argv[i], "--display-info") == 0 && i + 1 < argc) {
++            return prp_drm_print_info(argv[++i]) ? 0 : 1;
+         } else if(strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
+             snprintf(cfg.config_path, sizeof(cfg.config_path), "%s", argv[++i]);
+             cfg_load_file(&cfg, cfg.config_path);
+@@ -1003,11 +1010,11 @@ int main(int argc, char **argv) {
+     logo_paths[li] = NULL;
+ 
+     const prp_ui_item_t buttons[] = {
+-        {"Terminal", "Open a command shell on the device", LV_SYMBOL_KEYBOARD,
+-         "setsid cttyhack /bin/sh </dev/tty1 >/dev/tty1 2>&1 &"},
+-        {"Remote access", "Connect from a computer over SSH (port 22)", LV_SYMBOL_WIFI,
+-         "PRP_SSH_ALLOW_BLANK_PASSWORD=1 PRP_SSH_PORT=22 /usr/bin/prp-svc-ssh >/tmp/prp-ssh.log 2>&1; /sbin/busybox sleep 1; if /sbin/busybox pidof dropbear >/dev/null 2>&1; then echo ssh_up port=22; else echo ssh_down; /sbin/busybox head -n 20 /tmp/prp-ssh.log; fi"},
+-        {"Mount system", "Mount the Peacock partitions", LV_SYMBOL_DRIVE, k_cmd_mount_subparts},
++        {.label = "Terminal", .desc = "Open a command shell on the device",
++         .icon = LV_SYMBOL_KEYBOARD, .open = launch_terminal},
++        {"Remote access", "Connect from a computer over SSH", LV_SYMBOL_WIFI,
++         "/usr/bin/prp-remote-access", NULL},
++        {"Mount system", "Mount the Peacock partitions", LV_SYMBOL_DRIVE, k_cmd_mount_subparts, NULL},
+     };
+     const prp_ui_item_t power_items[] = {
+         {"Reboot", NULL, NULL, k_cmd_reboot},
+@@ -1204,7 +1211,9 @@ int main(int argc, char **argv) {
+                     g_job.fd = -1;
+                     g_job.running = false;
+                     if(wr > 0) {
+-                        if(WIFEXITED(st)) prp_ui_log_appendf("[exit] code=%d\n", WEXITSTATUS(st));
++                        if(WIFEXITED(st)) {
++                            if(WEXITSTATUS(st) != 0) prp_ui_log_appendf("[failed] code=%d\n", WEXITSTATUS(st));
++                        }
+                         else if(WIFSIGNALED(st)) prp_ui_log_appendf("[exit] signal=%d\n", WTERMSIG(st));
+                         else prp_ui_log_appendf("[exit] done\n");
+                     } else {
+diff --git a/gui/prp_term.c b/gui/prp_term.c
+new file mode 100644
+index 0000000..6e9a11b
+--- /dev/null
++++ b/gui/prp_term.c
+@@ -0,0 +1,209 @@
++#include "prp_term.h"
++
++#include <stdio.h>
++#include <string.h>
++
++enum { GROUND, ESC, CSI, OSC, OSC_ESC, CHARSET };
++
++static int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
++
++static void blank(prp_term_t *t, int row, int from, int to) {
++    for(int x = from; x < to; x++) t->cell[row][x] = ' ';
++    t->cell[row][t->cols] = '\0';
++}
++
++void prp_term_init(prp_term_t *t, int cols, int rows) {
++    void (*reply)(const char *, size_t) = t->reply;
++    memset(t, 0, sizeof(*t));
++    t->reply = reply;
++    t->cols = clampi(cols, 10, PRP_TERM_MAX_COLS);
++    t->rows = clampi(rows, 4, PRP_TERM_MAX_ROWS);
++    t->bottom = t->rows - 1;
++    for(int y = 0; y < t->rows; y++) blank(t, y, 0, t->cols);
++}
++
++static void scroll_up(prp_term_t *t, int from, int n) {
++    n = clampi(n, 0, t->bottom - from + 1);
++    for(int i = 0; i < n; i++) {
++        if(from == 0) {
++            memcpy(t->history[t->hist_next], t->cell[0], sizeof(t->cell[0]));
++            t->hist_next = (t->hist_next + 1) % PRP_TERM_HISTORY;
++            if(t->hist_len < PRP_TERM_HISTORY) t->hist_len++;
++        }
++        memmove(t->cell[from], t->cell[from + 1], (size_t)(t->bottom - from) * sizeof(t->cell[0]));
++        blank(t, t->bottom, 0, t->cols);
++    }
++}
++
++static void scroll_down(prp_term_t *t, int from, int n) {
++    n = clampi(n, 0, t->bottom - from + 1);
++    for(int i = 0; i < n; i++) {
++        memmove(t->cell[from + 1], t->cell[from], (size_t)(t->bottom - from) * sizeof(t->cell[0]));
++        blank(t, from, 0, t->cols);
++    }
++}
++
++static void line_down(prp_term_t *t) {
++    t->wrap = false;
++    if(t->cy == t->bottom) scroll_up(t, t->top, 1);
++    else if(t->cy < t->rows - 1) t->cy++;
++}
++
++static void put(prp_term_t *t, char c) {
++    if(t->wrap) { t->cx = 0; line_down(t); }
++    t->cell[t->cy][t->cx] = c;
++    if(t->cx == t->cols - 1) t->wrap = true;
++    else t->cx++;
++}
++
++static void move_to(prp_term_t *t, int x, int y) {
++    t->cx = clampi(x, 0, t->cols - 1);
++    t->cy = clampi(y, 0, t->rows - 1);
++    t->wrap = false;
++}
++
++static void csi(prp_term_t *t, char c) {
++    const int p0 = t->params[0], p1 = t->params[1];
++    const int n = p0 > 0 ? p0 : 1;
++    char *row = t->cell[t->cy];
++    switch(c) {
++        case 'A': move_to(t, t->cx, t->cy - n); break;
++        case 'B': case 'e': move_to(t, t->cx, t->cy + n); break;
++        case 'C': case 'a': move_to(t, t->cx + n, t->cy); break;
++        case 'D': move_to(t, t->cx - n, t->cy); break;
++        case 'E': move_to(t, 0, t->cy + n); break;
++        case 'F': move_to(t, 0, t->cy - n); break;
++        case 'G': case '`': move_to(t, n - 1, t->cy); break;
++        case 'd': move_to(t, t->cx, n - 1); break;
++        case 'H': case 'f': move_to(t, (p1 > 0 ? p1 : 1) - 1, n - 1); break;
++        case 'J':
++            if(p0 == 0) blank(t, t->cy, t->cx, t->cols);
++            if(p0 == 1) blank(t, t->cy, 0, t->cx + 1);
++            for(int y = 0; y < t->rows; y++)
++                if(p0 >= 2 || (p0 == 0 && y > t->cy) || (p0 == 1 && y < t->cy)) blank(t, y, 0, t->cols);
++            break;
++        case 'K':
++            blank(t, t->cy, p0 == 0 ? t->cx : 0, p0 == 1 ? t->cx + 1 : t->cols);
++            break;
++        case 'L': if(t->cy >= t->top && t->cy <= t->bottom) scroll_down(t, t->cy, n); break;
++        case 'M':
++            if(t->cy >= t->top && t->cy <= t->bottom) {
++                // Deleted lines are gone, they do not belong in the history.
++                const int len = t->hist_len, next = t->hist_next;
++                scroll_up(t, t->cy, n);
++                t->hist_len = len;
++                t->hist_next = next;
++            }
++            break;
++        case 'P': {
++            const int k = clampi(n, 0, t->cols - t->cx);
++            memmove(row + t->cx, row + t->cx + k, (size_t)(t->cols - t->cx - k));
++            blank(t, t->cy, t->cols - k, t->cols);
++            break;
++        }
++        case '@': {
++            const int k = clampi(n, 0, t->cols - t->cx);
++            memmove(row + t->cx + k, row + t->cx, (size_t)(t->cols - t->cx - k));
++            blank(t, t->cy, t->cx, t->cx + k);
++            break;
++        }
++        case 'X': blank(t, t->cy, t->cx, clampi(t->cx + n, 0, t->cols)); break;
++        case 'S': scroll_up(t, t->top, n); break;
++        case 'T': scroll_down(t, t->top, n); break;
++        case 'r': {
++            const int top = n - 1, bottom = (p1 > 0 ? p1 : t->rows) - 1;
++            if(!t->private_mode && top < bottom && bottom < t->rows) {
++                t->top = top;
++                t->bottom = bottom;
++                move_to(t, 0, 0);
++            }
++            break;
++        }
++        case 's': t->saved_x = t->cx; t->saved_y = t->cy; break;
++        case 'u': move_to(t, t->saved_x, t->saved_y); break;
++        case 'n':
++            if(t->reply && p0 == 6) {
++                char s[32];
++                const int len = snprintf(s, sizeof(s), "\x1b[%d;%dR", t->cy + 1, t->cx + 1);
++                t->reply(s, (size_t)len);
++            }
++            break;
++        case 'h': case 'l':
++            if(t->private_mode && (p0 == 1049 || p0 == 47))   // full-screen programs
++                for(int y = 0; y < t->rows; y++) blank(t, y, 0, t->cols);
++            break;
++        default: break;   // colours and everything else
++    }
++}
++
++static void escape(prp_term_t *t, char c) {
++    t->state = GROUND;
++    switch(c) {
++        case '[':
++            t->state = CSI;
++            memset(t->params, 0, sizeof(t->params));
++            t->n_params = 0;
++            t->private_mode = false;
++            break;
++        case ']': case 'P': case '^': case '_': t->state = OSC; break;
++        case '(': case ')': case '#': t->state = CHARSET; break;
++        case '7': t->saved_x = t->cx; t->saved_y = t->cy; break;
++        case '8': move_to(t, t->saved_x, t->saved_y); break;
++        case 'D': line_down(t); break;
++        case 'E': t->cx = 0; line_down(t); break;
++        case 'M':
++            if(t->cy == t->top) scroll_down(t, t->top, 1);
++            else move_to(t, t->cx, t->cy - 1);
++            break;
++        case 'c': prp_term_init(t, t->cols, t->rows); break;
++        default: break;
++    }
++}
++
++void prp_term_feed(prp_term_t *t, const char *s, size_t n) {
++    for(size_t i = 0; i < n; i++) {
++        const unsigned char c = (unsigned char)s[i];
++        if(t->state == OSC || t->state == OSC_ESC) {   // titles and the like
++            if(c == 7 || (t->state == OSC_ESC && c == '\\')) t->state = GROUND;
++            else t->state = c == 27 ? OSC_ESC : OSC;
++            continue;
++        }
++        if(c == 27) { t->state = ESC; continue; }
++        if(c < 32) {   // control characters work inside sequences too
++            if(c == '\n' || c == 11 || c == 12) line_down(t);
++            else if(c == '\r') { t->cx = 0; t->wrap = false; }
++            else if(c == '\b') { if(t->cx > 0) t->cx--; t->wrap = false; }
++            else if(c == '\t') move_to(t, (t->cx / 8 + 1) * 8, t->cy);
++            continue;
++        }
++        switch(t->state) {
++            case ESC: escape(t, (char)c); break;
++            case CHARSET: t->state = GROUND; break;
++            case CSI:
++                if(c >= '0' && c <= '9') {
++                    if(t->n_params == 0) t->n_params = 1;
++                    int *p = &t->params[t->n_params - 1];
++                    if(*p < 10000) *p = *p * 10 + (c - '0');
++                } else if(c == ';') {
++                    if(t->n_params == 0) t->n_params = 1;
++                    if(t->n_params < 8) t->n_params++;
++                } else if(c >= '<' && c <= '?') {
++                    t->private_mode = true;
++                } else if(c >= 0x40 && c < 0x7f) {
++                    t->state = GROUND;
++                    csi(t, (char)c);
++                }
++                break;
++            default:
++                if(c < 127) put(t, (char)c);
++                else if(c >= 0xc0) put(t, '?');   // first byte of a UTF-8 character
++                break;
++        }
++    }
++}
++
++const char *prp_term_row(const prp_term_t *t, int row, int back) {
++    const int y = row - clampi(back, 0, t->hist_len);
++    if(y >= 0) return t->cell[y];
++    return t->history[(t->hist_next + y + PRP_TERM_HISTORY) % PRP_TERM_HISTORY];
++}
+diff --git a/gui/prp_term.h b/gui/prp_term.h
+new file mode 100644
+index 0000000..a0282b1
+--- /dev/null
++++ b/gui/prp_term.h
+@@ -0,0 +1,35 @@
++#ifndef PRP_TERM_H
++#define PRP_TERM_H
++
++// A small VT100 screen: feed it what a program prints, read back rows of text.
++// Plain ASCII, no colours. Enough for a shell, less, top and vi.
++
++#include <stdbool.h>
++#include <stddef.h>
++
++#define PRP_TERM_MAX_COLS 120
++#define PRP_TERM_MAX_ROWS 80
++#define PRP_TERM_HISTORY 500
++
++typedef struct {
++    int cols, rows;
++    int cx, cy;                 // cursor
++    bool wrap;                  // the next character starts a new line
++    int top, bottom;            // scrolling region, inclusive
++    int saved_x, saved_y;
++    int state;
++    int params[8], n_params;
++    bool private_mode;
++    char cell[PRP_TERM_MAX_ROWS][PRP_TERM_MAX_COLS + 1];
++    char history[PRP_TERM_HISTORY][PRP_TERM_MAX_COLS + 1];  // ring of rows that scrolled away
++    int hist_next, hist_len;
++    // Called when a program asks the terminal a question, such as the cursor position.
++    void (*reply)(const char *s, size_t n);
++} prp_term_t;
++
++void prp_term_init(prp_term_t *t, int cols, int rows);
++void prp_term_feed(prp_term_t *t, const char *s, size_t n);
++// Row to show when the view is scrolled back by `back` rows.
++const char *prp_term_row(const prp_term_t *t, int row, int back);
++
++#endif
+diff --git a/gui/prp_term_ui.c b/gui/prp_term_ui.c
+new file mode 100644
+index 0000000..d414b2c
+--- /dev/null
++++ b/gui/prp_term_ui.c
+@@ -0,0 +1,319 @@
++// prp_term_ui.c - terminal overlay (see prp_term_ui.h).
++//
++// The shell runs on a pseudo-terminal. A timer copies its output into prp_term and
++// shows the result as one label per row. Drag the text to look at earlier output.
++
++#include "prp_term_ui.h"
++
++#include <errno.h>
++#include <fcntl.h>
++#include <signal.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/wait.h>
++#include <termios.h>
++#include <unistd.h>
++
++#define LV_CONF_INCLUDE_SIMPLE 1
++#include "lvgl/lvgl.h"
++
++#include "prp_term.h"
++#include "prp_theme.h"
++
++LV_FONT_DECLARE(pk_serif_30);
++LV_FONT_DECLARE(pk_mono_16);
++LV_FONT_DECLARE(pk_mono_20);
++
++static struct {
++    lv_obj_t *overlay, *screen, *cursor, *keys, *extra;
++    lv_obj_t *row[PRP_TERM_MAX_ROWS];
++    lv_timer_t *timer;
++    int fd;
++    pid_t pid;
++    int cell_w, cell_h;
++    int back, drag_from, drag_back;   // how far the view is scrolled back
++    bool ctrl;
++    prp_term_t term;
++} T = {.fd = -1, .pid = -1};
++
++// Keyboard. W(n) = n units wide; every row is 20 units.
++#define W(n) ((lv_buttonmatrix_ctrl_t)(n))
++#define MODE(n) ((lv_buttonmatrix_ctrl_t)((n) | LV_BUTTONMATRIX_CTRL_CLICK_TRIG | LV_BUTTONMATRIX_CTRL_NO_REPEAT))
++#define R10 W(2), W(2), W(2), W(2), W(2), W(2), W(2), W(2), W(2), W(2)
++#define BKSP LV_SYMBOL_BACKSPACE
++#define ENTER LV_SYMBOL_NEW_LINE
++#define SHIFT LV_SYMBOL_UP " "
++
++static const char *const map_lower[] = {
++    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
++    "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
++    "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
++    SHIFT, "z", "x", "c", "v", "b", "n", "m", BKSP, "\n",
++    "#+=", "/", "-", " ", ".", "|", ENTER, ""};
++static const char *const map_upper[] = {
++    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
++    "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
++    "A", "S", "D", "F", "G", "H", "J", "K", "L", "\n",
++    SHIFT, "Z", "X", "C", "V", "B", "N", "M", BKSP, "\n",
++    "#+=", "/", "-", " ", ".", "|", ENTER, ""};
++static const char *const map_symbols[] = {
++    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
++    "!", "@", "#", "$", "%", "^", "&", "*", "(", ")", "\n",
++    "_", "+", "=", "[", "]", "{", "}", "<", ">", "\n",
++    "abc", "\\", "`", "~", "'", "\"", ":", ";", BKSP, "\n",
++    "abc", "/", "?", " ", ",", "|", ENTER, ""};
++static const lv_buttonmatrix_ctrl_t map_ctrl[] = {
++    R10, R10, W(2), W(2), W(2), W(2), W(2), W(2), W(2), W(2), W(2),
++    MODE(3), W(2), W(2), W(2), W(2), W(2), W(2), W(2), W(3),
++    MODE(3), W(2), W(2), W(6), W(2), W(2), W(3)};
++
++static const char *const map_extra[] = {
++    "Esc", "Tab", "Ctrl", LV_SYMBOL_LEFT, LV_SYMBOL_UP, LV_SYMBOL_DOWN, LV_SYMBOL_RIGHT, ""};
++#define EXTRA_CTRL 2
++
++static void type_in(const char *s, size_t n) {
++    if(T.fd >= 0 && write(T.fd, s, n) < 0 && errno != EAGAIN) fprintf(stderr, "prp-gui: terminal write failed\n");
++}
++
++static void set_ctrl(bool on) {
++    T.ctrl = on;
++    if(on) lv_buttonmatrix_set_button_ctrl(T.extra, EXTRA_CTRL, LV_BUTTONMATRIX_CTRL_CHECKED);
++    else lv_buttonmatrix_clear_button_ctrl(T.extra, EXTRA_CTRL, LV_BUTTONMATRIX_CTRL_CHECKED);
++}
++
++static void redraw(void) {
++    if(T.back > T.term.hist_len) T.back = T.term.hist_len;
++    for(int y = 0; y < T.term.rows; y++) {
++        const char *text = prp_term_row(&T.term, y, T.back);
++        if(strcmp(lv_label_get_text(T.row[y]), text) != 0) lv_label_set_text(T.row[y], text);
++    }
++    lv_obj_set_pos(T.cursor, T.term.cx * T.cell_w, (T.term.cy + T.back) * T.cell_h);
++}
++
++static void set_keys(const char *const *map) {
++    lv_buttonmatrix_set_map(T.keys, map);
++    lv_buttonmatrix_set_ctrl_map(T.keys, map_ctrl);
++}
++
++static void key_cb(lv_event_t *e) {
++    lv_obj_t *m = lv_event_get_target_obj(e);
++    const uint32_t id = lv_buttonmatrix_get_selected_button(m);
++    if(id == LV_BUTTONMATRIX_BUTTON_NONE) return;
++    const char *k = lv_buttonmatrix_get_button_text(m, id);
++    if(!k) return;
++    if(T.back) { T.back = 0; redraw(); }
++
++    if(strcmp(k, "Ctrl") == 0) { set_ctrl(!T.ctrl); return; }
++    if(strcmp(k, SHIFT) == 0) {
++        set_keys(lv_buttonmatrix_get_map(m) == map_lower ? map_upper : map_lower);
++        return;
++    }
++    if(strcmp(k, "#+=") == 0) { set_keys(map_symbols); return; }
++    if(strcmp(k, "abc") == 0) { set_keys(map_lower); return; }
++
++    char one[2] = {k[0], 0};
++    const char *out = one;
++    if(strcmp(k, "Esc") == 0) out = "\x1b";
++    else if(strcmp(k, "Tab") == 0) out = "\t";
++    else if(strcmp(k, BKSP) == 0) out = "\x7f";
++    else if(strcmp(k, ENTER) == 0) out = "\r";
++    else if(strcmp(k, LV_SYMBOL_UP) == 0) out = "\x1b[A";
++    else if(strcmp(k, LV_SYMBOL_DOWN) == 0) out = "\x1b[B";
++    else if(strcmp(k, LV_SYMBOL_RIGHT) == 0) out = "\x1b[C";
++    else if(strcmp(k, LV_SYMBOL_LEFT) == 0) out = "\x1b[D";
++    else if(T.ctrl && k[0] >= '@' && k[0] < 0x7f) one[0] = (char)(k[0] & 0x1f);
++    type_in(out, strlen(out));
++    if(T.ctrl) set_ctrl(false);
++    // Like a phone keyboard: one capital, then back to small letters.
++    if(m == T.keys && lv_buttonmatrix_get_map(m) == map_upper) set_keys(map_lower);
++}
++
++static void drag_cb(lv_event_t *e) {
++    lv_indev_t *in = lv_indev_active();
++    if(!in) return;
++    lv_point_t p;
++    lv_indev_get_point(in, &p);
++    if(lv_event_get_code(e) == LV_EVENT_PRESSED) {
++        T.drag_from = p.y;
++        T.drag_back = T.back;
++        return;
++    }
++    int back = T.drag_back + (p.y - T.drag_from) / T.cell_h;
++    if(back < 0) back = 0;
++    if(back > T.term.hist_len) back = T.term.hist_len;
++    if(back != T.back) { T.back = back; redraw(); }
++}
++
++static void end_shell(void) {
++    if(T.fd >= 0) close(T.fd);
++    T.fd = -1;
++    if(T.pid > 0) {
++        // The shell leads its own session, so this also ends what it started.
++        kill(-T.pid, SIGHUP);
++        kill(-T.pid, SIGKILL);
++        while(waitpid(T.pid, NULL, 0) < 0 && errno == EINTR) {}
++    }
++    T.pid = -1;
++}
++
++static void hide(void) {
++    end_shell();
++    if(T.timer) lv_timer_delete(T.timer);
++    if(T.overlay) lv_obj_delete_async(T.overlay);   // can be called from one of its buttons
++    T.timer = NULL;
++    T.overlay = NULL;
++}
++
++static void close_cb(lv_event_t *e) { (void)e; hide(); }
++
++static void poll_cb(lv_timer_t *timer) {
++    (void)timer;
++    char buf[4096];
++    bool changed = false;
++    for(int i = 0; i < 8; i++) {   // stay responsive when a program prints a lot
++        const ssize_t n = read(T.fd, buf, sizeof(buf));
++        if(n > 0) {
++            prp_term_feed(&T.term, buf, (size_t)n);
++            changed = true;
++            continue;
++        }
++        if(n < 0 && (errno == EAGAIN || errno == EINTR)) break;
++        hide();   // the shell ended
++        return;
++    }
++    if(changed) redraw();
++}
++
++static bool start_shell(void) {
++    const int master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
++    const char *slave_name = NULL;
++    if(master < 0 || grantpt(master) != 0 || unlockpt(master) != 0 || !(slave_name = ptsname(master))) {
++        fprintf(stderr, "prp-gui: no pseudo-terminal: %s\n", strerror(errno));
++        if(master >= 0) close(master);
++        return false;
++    }
++    struct winsize ws = {.ws_col = (unsigned short)T.term.cols, .ws_row = (unsigned short)T.term.rows};
++    // vt100: no colours, which prp_term would drop anyway.
++    static char *const env[] = {
++        "TERM=vt100", "HOME=/root", "PATH=/sbin:/bin:/usr/sbin:/usr/bin", "PS1=\\w # ", NULL};
++    const pid_t pid = fork();
++    if(pid < 0) { close(master); return false; }
++    if(pid == 0) {
++        setsid();
++        const int slave = open(slave_name, O_RDWR);
++        if(slave < 0) _exit(127);
++        ioctl(slave, TIOCSCTTY, 0);
++        ioctl(slave, TIOCSWINSZ, &ws);
++        for(int i = 0; i < 3; i++) dup2(slave, i);
++        for(int i = 3; i < 256; i++) close(i);   // the display, input and log files
++        if(chdir("/root") != 0 && chdir("/") != 0) _exit(127);
++        execle("/bin/sh", "-sh", (char *)NULL, env);
++        _exit(127);
++    }
++    fcntl(master, F_SETFL, O_RDWR | O_NONBLOCK);
++    T.fd = master;
++    T.pid = pid;
++    return true;
++}
++
++static lv_obj_t *plain(lv_obj_t *parent, int x, int y, int w, int h) {
++    lv_obj_t *o = lv_obj_create(parent);
++    lv_obj_remove_style_all(o);
++    lv_obj_set_pos(o, x, y);
++    lv_obj_set_size(o, w, h);
++    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
++    return o;
++}
++
++static lv_obj_t *key_matrix(int y, int w, int h) {
++    lv_obj_t *m = lv_buttonmatrix_create(T.overlay);
++    lv_obj_set_pos(m, 0, y);
++    lv_obj_set_size(m, w, h);
++    lv_obj_set_style_bg_color(m, lv_color_hex(PK_PANEL), 0);
++    lv_obj_set_style_bg_opa(m, LV_OPA_COVER, 0);
++    lv_obj_set_style_border_width(m, 0, 0);
++    lv_obj_set_style_radius(m, 0, 0);
++    lv_obj_set_style_pad_all(m, 4, 0);
++    lv_obj_set_style_pad_gap(m, 4, 0);
++    lv_obj_set_style_bg_color(m, lv_color_hex(PK_LINE), LV_PART_ITEMS);
++    lv_obj_set_style_bg_opa(m, LV_OPA_COVER, LV_PART_ITEMS);
++    lv_obj_set_style_bg_color(m, lv_color_hex(PK_TEALDK), LV_PART_ITEMS | LV_STATE_PRESSED);
++    lv_obj_set_style_bg_color(m, lv_color_hex(PK_TEALDK), LV_PART_ITEMS | LV_STATE_CHECKED);
++    lv_obj_set_style_text_color(m, lv_color_hex(PK_CREAM), LV_PART_ITEMS);
++    lv_obj_set_style_text_color(m, lv_color_hex(PK_TEAL), LV_PART_ITEMS | LV_STATE_CHECKED);
++    lv_obj_set_style_text_font(m, &lv_font_montserrat_20, LV_PART_ITEMS);
++    lv_obj_set_style_border_width(m, 0, LV_PART_ITEMS);
++    lv_obj_set_style_shadow_width(m, 0, LV_PART_ITEMS);
++    lv_obj_set_style_radius(m, 6, LV_PART_ITEMS);
++    lv_obj_add_event_cb(m, key_cb, LV_EVENT_VALUE_CHANGED, NULL);
++    return m;
++}
++
++void prp_term_ui_show(int w, int h) {
++    if(T.overlay) return;
++    const int bar = h / 18 < 48 ? 48 : h / 18, extra = h / 22 < 40 ? 40 : h / 22;
++    const int keys = h * 30 / 100, pad = 8;
++    const int view = h - bar - extra - keys;
++
++    T.overlay = plain(lv_screen_active(), 0, 0, w, h);
++    lv_obj_set_style_bg_color(T.overlay, lv_color_hex(PK_BG), 0);
++    lv_obj_set_style_bg_opa(T.overlay, LV_OPA_COVER, 0);
++    lv_obj_add_flag(T.overlay, LV_OBJ_FLAG_CLICKABLE);
++
++    lv_obj_t *title = lv_label_create(T.overlay);
++    lv_label_set_text(title, "Terminal");
++    lv_obj_set_style_text_font(title, &pk_serif_30, 0);
++    lv_obj_set_style_text_color(title, lv_color_hex(PK_CREAM), 0);
++    lv_obj_set_pos(title, 16, (bar - lv_font_get_line_height(&pk_serif_30)) / 2);
++
++    lv_obj_t *done = plain(T.overlay, w - 120, 0, 120, bar);
++    lv_obj_add_flag(done, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_add_event_cb(done, close_cb, LV_EVENT_CLICKED, NULL);
++    lv_obj_t *l = lv_label_create(done);
++    lv_label_set_text(l, "Close");
++    lv_obj_set_style_text_font(l, &pk_mono_20, 0);
++    lv_obj_set_style_text_color(l, lv_color_hex(PK_TEAL), 0);
++    lv_obj_center(l);
++
++    const lv_font_t *font = &pk_mono_16;
++    T.cell_w = lv_font_get_glyph_width(font, 'M', 'M');
++    T.cell_h = lv_font_get_line_height(font) + 2;
++    T.term.reply = type_in;
++    prp_term_init(&T.term, (w - 2 * pad) / T.cell_w, (view - pad) / T.cell_h);
++    T.back = 0;
++    T.ctrl = false;
++
++    T.screen = plain(T.overlay, pad, bar, w - 2 * pad, view);
++    lv_obj_add_flag(T.screen, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_add_event_cb(T.screen, drag_cb, LV_EVENT_PRESSED, NULL);
++    lv_obj_add_event_cb(T.screen, drag_cb, LV_EVENT_PRESSING, NULL);
++    T.cursor = plain(T.screen, 0, 0, T.cell_w, T.cell_h);
++    lv_obj_set_style_bg_color(T.cursor, lv_color_hex(PK_TEAL), 0);
++    lv_obj_set_style_bg_opa(T.cursor, LV_OPA_60, 0);
++    lv_obj_remove_flag(T.cursor, LV_OBJ_FLAG_CLICKABLE);
++    for(int y = 0; y < T.term.rows; y++) {
++        T.row[y] = lv_label_create(T.screen);
++        lv_label_set_long_mode(T.row[y], LV_LABEL_LONG_MODE_CLIP);
++        lv_obj_set_pos(T.row[y], 0, y * T.cell_h);
++        lv_obj_set_size(T.row[y], w - 2 * pad, T.cell_h);
++        lv_obj_set_style_text_font(T.row[y], font, 0);
++        lv_obj_set_style_text_color(T.row[y], lv_color_hex(PK_CREAM), 0);
++    }
++
++    T.extra = key_matrix(bar + view, w, extra);
++    lv_buttonmatrix_set_map(T.extra, map_extra);
++    lv_buttonmatrix_set_button_ctrl(T.extra, EXTRA_CTRL, LV_BUTTONMATRIX_CTRL_NO_REPEAT);
++    T.keys = key_matrix(bar + view + extra, w, keys);
++    set_keys(map_lower);
++
++    if(start_shell()) {
++        T.timer = lv_timer_create(poll_cb, 20, NULL);
++    } else {
++        static const char msg[] = "Could not start a shell.\r\n";
++        prp_term_feed(&T.term, msg, sizeof(msg) - 1);
++    }
++    redraw();
++}
+diff --git a/gui/prp_term_ui.h b/gui/prp_term_ui.h
+new file mode 100644
+index 0000000..0eaaebe
+--- /dev/null
++++ b/gui/prp_term_ui.h
+@@ -0,0 +1,8 @@
++#ifndef PRP_TERM_UI_H
++#define PRP_TERM_UI_H
++
++// Full-screen terminal with its own keyboard, running a shell. For devices without a
++// text console (/dev/tty1), and for the many phones that have no keyboard either way.
++void prp_term_ui_show(int screen_w, int screen_h);
++
++#endif
+diff --git a/gui/prp_ui.c b/gui/prp_ui.c
+index f8744ec..7c59ebe 100644
+--- a/gui/prp_ui.c
++++ b/gui/prp_ui.c
+@@ -198,8 +198,9 @@ static void tile_changed_cb(lv_event_t *e) {
+ }
+ 
+ static void ui_btn_cb(lv_event_t *e) {
+-    const char *cmd = (const char *)lv_event_get_user_data(e);
+-    if(cmd && g_cfg.run_cmd) g_cfg.run_cmd(cmd);
++    const prp_ui_item_t *it = (const prp_ui_item_t *)lv_event_get_user_data(e);
++    if(it->open) { it->open(); return; }
++    if(it->cmd && g_cfg.run_cmd) g_cfg.run_cmd(it->cmd);
+     // After running an action, slide to the output page so the user sees what happened.
+     if(g_tileview && g_tile_log) lv_obj_set_tile(g_tileview, g_tile_log, LV_ANIM_ON);
+ }
+@@ -606,7 +607,7 @@ void prp_ui_build(const prp_ui_cfg_t *cfg) {
+     for(int i = 0; i < btn_count; i++) {
+         const prp_ui_item_t *it = &g_cfg.buttons[i];
+         make_action_row(list, gap, it->icon, it->label, it->desc,
+-                        &pk_serif_30, font_hint, ui_btn_cb, (void *)it->cmd);
++                        &pk_serif_30, font_hint, ui_btn_cb, (void *)it);
+     }
+ 
+     /* page indicator dots (swipe affordance), persistent over both pages */
+diff --git a/gui/prp_ui.h b/gui/prp_ui.h
+index 3524509..4358711 100644
+--- a/gui/prp_ui.h
++++ b/gui/prp_ui.h
+@@ -13,6 +13,7 @@ typedef struct {
+     const char *desc;    // one-line explanation (optional, NULL to omit)
+     const char *icon;    // an LV_SYMBOL_* glyph (optional, NULL to omit)
+     const char *cmd;     // passed to cfg.run_cmd on tap; NULL = no command
++    void (*open)(void);  // opens a screen of its own instead of running cmd (optional)
+ } prp_ui_item_t;
+ 
+ typedef struct {
+diff --git a/initramfs/prp_reboot.c b/initramfs/prp_reboot.c
+new file mode 100644
+index 0000000..03384e2
+--- /dev/null
++++ b/initramfs/prp_reboot.c
+@@ -0,0 +1,19 @@
++// Restart with an argument for the platform's restart handler, for example
++// "download" on Samsung devices. BusyBox reboot cannot pass one.
++
++#include <linux/reboot.h>
++#include <stdio.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++
++int main(int argc, char **argv) {
++    if(argc != 2) {
++        fprintf(stderr, "usage: %s <reason>\n", argv[0]);
++        return 2;
++    }
++    sync();
++    syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2,
++            LINUX_REBOOT_CMD_RESTART2, argv[1]);
++    perror("reboot");
++    return 1;
++}
+diff --git a/initramfs/prp_super.c b/initramfs/prp_super.c
+new file mode 100644
+index 0000000..918bbd5
+--- /dev/null
++++ b/initramfs/prp_super.c
+@@ -0,0 +1,100 @@
++// Find a logical partition inside Android's "super" partition.
++//
++//   prp-super <super device> <name>     prints "<offset> <size>" in bytes
++//
++// Only reads. The layout is Android's liblp metadata format, version 10. PRP has no
++// device-mapper tools, so this only handles partitions stored in one piece, which a
++// loop device with an offset can open. Tries both copies of the metadata.
++
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <stdlib.h>
++
++#define GEOMETRY_MAGIC 0x616c4467u
++#define HEADER_MAGIC 0x414c5030u
++#define RESERVED 4096
++#define GEOMETRY 4096
++#define SECTOR 512ull
++#define MAX_METADATA (1024 * 1024)
++
++typedef struct { uint32_t offset, count, entry; } table_t;
++
++static uint32_t u32(const uint8_t *p) {
++    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
++}
++static uint64_t u64(const uint8_t *p) { return u32(p) | (uint64_t)u32(p + 4) << 32; }
++
++static table_t table(const uint8_t *header, int index) {
++    const uint8_t *p = header + 80 + 12 * index;
++    return (table_t){u32(p), u32(p + 4), u32(p + 8)};
++}
++
++// Whether the whole table lies inside the tables area.
++static int fits(table_t t, uint32_t area, uint32_t min_entry) {
++    return t.entry >= min_entry && t.offset <= area &&
++           (uint64_t)t.count * t.entry <= area - t.offset;
++}
++
++static int search(const uint8_t *meta, uint32_t len, const char *want) {
++    if(len < 128 || u32(meta) != HEADER_MAGIC) return -1;
++    const uint32_t header_size = u32(meta + 8), area = u32(meta + 44);
++    if(header_size < 128 || header_size > len || area > len - header_size) return -1;
++    const uint8_t *tables = meta + header_size;
++    const table_t parts = table(meta, 0), extents = table(meta, 1);
++    if(!fits(parts, area, 52) || !fits(extents, area, 24)) return -1;
++
++    for(uint32_t i = 0; i < parts.count; i++) {
++        const uint8_t *p = tables + parts.offset + i * parts.entry;
++        char name[37] = {0};
++        memcpy(name, p, 36);
++        if(strcmp(name, want) != 0) continue;
++        const uint32_t first = u32(p + 40), count = u32(p + 44);
++        if(count != 1 || first >= extents.count) {
++            fprintf(stderr, "prp-super: %s is stored in %u pieces\n", want, count);
++            return 1;
++        }
++        const uint8_t *e = tables + extents.offset + first * extents.entry;
++        if(u32(e + 8) != 0 || u32(e + 20) != 0) {  // not linear, or on another device
++            fprintf(stderr, "prp-super: %s has an unsupported layout\n", want);
++            return 1;
++        }
++        printf("%llu %llu\n", (unsigned long long)(u64(e + 12) * SECTOR),
++               (unsigned long long)(u64(e) * SECTOR));
++        return 0;
++    }
++    fprintf(stderr, "prp-super: no partition named %s\n", want);
++    return 1;
++}
++
++int main(int argc, char **argv) {
++    if(argc != 3) {
++        fprintf(stderr, "usage: %s <super device> <name>\n", argv[0]);
++        return 2;
++    }
++    FILE *f = fopen(argv[1], "rb");
++    if(!f) { perror(argv[1]); return 1; }
++
++    uint8_t geo[52];
++    uint32_t max = 0, slots = 0;
++    for(int copy = 0; copy < 2 && !max; copy++) {
++        if(fseek(f, RESERVED + copy * GEOMETRY, SEEK_SET) != 0) break;
++        if(fread(geo, 1, sizeof(geo), f) != sizeof(geo) || u32(geo) != GEOMETRY_MAGIC) continue;
++        max = u32(geo + 40);
++        slots = u32(geo + 44);
++    }
++    if(!max || max > MAX_METADATA || !slots || slots > 4) {
++        fprintf(stderr, "prp-super: no Android partition table in %s\n", argv[1]);
++        return 1;
++    }
++    uint8_t *meta = malloc(max);
++    if(!meta) return 1;
++    for(uint32_t copy = 0; copy < 2; copy++) {
++        const long at = RESERVED + 2 * GEOMETRY + (long)(copy * slots * max);
++        if(fseek(f, at, SEEK_SET) != 0 || fread(meta, 1, max, f) != max) continue;
++        const int r = search(meta, max, argv[2]);
++        if(r >= 0) return r;
++    }
++    fprintf(stderr, "prp-super: the partition table is damaged\n");
++    return 1;
++}
+diff --git a/initramfs/prp_wmt.c b/initramfs/prp_wmt.c
+new file mode 100644
+index 0000000..b18beb7
+--- /dev/null
++++ b/initramfs/prp_wmt.c
+@@ -0,0 +1,184 @@
++// Start the radio of MediaTek phones that use the WMT driver (wmt_drv.ko).
++//
++//   prp-wmt serve <firmware folder> <ready file>
++//       Start the driver, then stay and answer its requests for firmware. Creates the
++//       ready file when the Wi-Fi modules can be loaded.
++//   prp-wmt calibration <file>   hand the phone's Wi-Fi calibration to the driver
++//   prp-wmt on | off             switch Wi-Fi on or off
++//
++// On Android this is the work of wmt_loader, wmt_launcher and wlan_assistant. The
++// requests and their order follow those programs and the driver's source.
++
++#include <dirent.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <poll.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <unistd.h>
++
++// /dev/wmtdetect, common_detect/wmt_detect.h
++#define DETECT_SET_CHIP      _IOW('w', 1, int)
++#define DETECT_GET_SOC_CHIP  _IOR('w', 3, int)
++#define DETECT_MODULE_INIT   _IOR('w', 4, int)
++#define DETECT_CLEANUP       _IOR('w', 5, int)
++#define DETECT_GET_RADIO     _IOR('w', 9, int)
++#define DETECT_HW_INIT       _IOR('w', 10, int)
++
++// /dev/stpwmt, common_main/linux/wmt_dev.c
++#define WMT_SET_MODE         _IOW(0xa0, 5, int)
++#define WMT_SET_KILLED       _IOW(0xa0, 13, int)
++#define WMT_SET_ROM_PATCH    _IOW(0xa0, 31, char *)
++#define MODE_BTIF_FM_COMM    0x23  // STP_BTIF_FULL, WMT_FM_COMM << 4
++
++#define WIFI_SWITCH "/dev/wmtWifi"
++#define MAX_CALIBRATION 4096
++
++struct rom_patch {  // struct wmt_rom_patch_info
++    uint32_t type;
++    uint8_t address[4];
++    char name[256];
++};
++
++static void say(const char *what, int value) {
++    printf("prp-wmt: %s (0x%x)\n", what, (unsigned)value);
++    fflush(stdout);
++}
++
++static int fail(const char *what) {
++    fprintf(stderr, "prp-wmt: %s: %s\n", what, strerror(errno));
++    return 1;
++}
++
++static int open_device(const char *path) {
++    for(int i = 0; i < 50; i++) {  // the node can appear a moment after the driver
++        const int fd = open(path, O_RDWR | O_CLOEXEC);
++        if(fd >= 0 || (errno != ENOENT && errno != ENXIO)) return fd;
++        usleep(100000);
++    }
++    return -1;
++}
++
++// The radio chip decides which firmware fits: the names end in _1d_1 or _1e_1.
++static char variant(int detect) {
++    const int radio = ioctl(detect, DETECT_GET_RADIO, 0);
++    say("radio chip", radio);
++    return radio == 0x6631 ? 'd' : radio == 0x6635 ? 'e' : 0;
++}
++
++// Tell the driver where each firmware part goes in memory. Every *_hdr.bin starts with
++// 16 bytes date, 4 platform, 2 hardware and 2 software version, 4 address and 4 type.
++static int send_patches(int wmt, const char *folder, char kind) {
++    char ending[] = "_1?_1_hdr.bin";
++    ending[2] = kind;
++    DIR *dir = opendir(folder);
++    if(!dir) return fail(folder);
++    int sent = 0;
++    for(struct dirent *e; (e = readdir(dir));) {
++        const size_t len = strlen(e->d_name), tail = strlen(ending);
++        if(len <= tail || strncmp(e->d_name, "soc", 3) != 0 ||
++           strcmp(e->d_name + len - tail, ending) != 0) continue;
++        char path[512];
++        snprintf(path, sizeof(path), "%s/%s", folder, e->d_name);
++        uint8_t head[32];
++        const int fd = open(path, O_RDONLY | O_CLOEXEC);
++        const int ok = fd >= 0 && read(fd, head, sizeof(head)) == (ssize_t)sizeof(head);
++        if(fd >= 0) close(fd);
++        // A wrong address would overwrite other memory, so be strict about the header.
++        if(!ok || memcmp(head + 16, "ALPS", 4) != 0 || head[28] || head[29] || head[30]) {
++            fprintf(stderr, "prp-wmt: %s is not a firmware part\n", e->d_name);
++            continue;
++        }
++        struct rom_patch p = {.type = head[31]};
++        memcpy(p.address, head + 24, 4);
++        p.address[0] = 0;  // holds the part's number, not an address
++        snprintf(p.name, sizeof(p.name), "%s", e->d_name);
++        if(ioctl(wmt, WMT_SET_ROM_PATCH, &p) != 0) {
++            fail(e->d_name);
++            continue;
++        }
++        printf("prp-wmt: %s, type %u, address %02x%02x00\n", p.name, p.type,
++               p.address[2], p.address[1]);
++        sent++;
++    }
++    closedir(dir);
++    fflush(stdout);
++    return sent > 0 ? 0 : 1;
++}
++
++static int serve(const char *folder, const char *ready) {
++    const int detect = open_device("/dev/wmtdetect");
++    if(detect < 0) return fail("/dev/wmtdetect");
++    if(ioctl(detect, DETECT_HW_INIT, 0) != 0) return fail("starting the radio hardware");
++    const int chip = ioctl(detect, DETECT_GET_SOC_CHIP, 0);
++    say("chip", chip);
++    if(chip <= 0) return 1;
++    ioctl(detect, DETECT_SET_CHIP, chip);
++    if(ioctl(detect, DETECT_CLEANUP, chip) != 0) return fail("preparing the driver");
++    if(ioctl(detect, DETECT_MODULE_INIT, chip) != 0) return fail("starting the driver");
++    char kind = variant(detect);
++
++    const int wmt = open_device("/dev/stpwmt");
++    if(wmt < 0) return fail("/dev/stpwmt");
++    if(ioctl(wmt, WMT_SET_MODE, MODE_BTIF_FM_COMM) != 0) return fail("setting the mode");
++    ioctl(wmt, WMT_SET_KILLED, 0);
++
++    const int flag = open(ready, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
++    if(flag < 0) return fail(ready);
++    close(flag);
++    say("ready", chip);
++
++    for(;;) {
++        struct pollfd p = {.fd = wmt, .events = POLLIN};
++        if(poll(&p, 1, -1) < 0) {
++            if(errno == EINTR) continue;
++            return fail("waiting for the driver");
++        }
++        char request[256] = {0};
++        const ssize_t n = read(wmt, request, sizeof(request) - 1);
++        if(n <= 0) { usleep(20000); continue; }
++        printf("prp-wmt: driver asks: %s\n", request);
++        fflush(stdout);
++        int bad = 0;
++        if(strcmp(request, "srh_rom_patch") == 0) {
++            if(!kind) kind = variant(detect);
++            bad = !kind || send_patches(wmt, folder, kind);
++        }
++        // Everything else needs no work here, but the driver waits for an answer.
++        const char *answer = bad ? "fail" : "ok";
++        if(write(wmt, answer, strlen(answer)) < 0) fail("answering");
++    }
++}
++
++static int send_switch(const void *data, size_t len, const char *what) {
++    const int fd = open_device(WIFI_SWITCH);
++    if(fd < 0) return fail(WIFI_SWITCH);
++    const ssize_t n = write(fd, data, len);
++    const int r = n == (ssize_t)len ? 0 : (n >= 0 ? (errno = EIO) : 0, fail(what));
++    close(fd);
++    return r;
++}
++
++static int calibration(const char *path) {
++    static char buf[12 + MAX_CALIBRATION + 1] = "WR-BUF:NVRAM";
++    const int fd = open(path, O_RDONLY | O_CLOEXEC);
++    if(fd < 0) return fail(path);
++    const ssize_t n = read(fd, buf + 12, MAX_CALIBRATION + 1);
++    close(fd);
++    if(n < 512 || n > MAX_CALIBRATION) {
++        fprintf(stderr, "prp-wmt: %s has an unexpected size\n", path);
++        return 1;
++    }
++    return send_switch(buf, 12 + (size_t)n, "sending the calibration");
++}
++
++int main(int argc, char **argv) {
++    if(argc == 4 && strcmp(argv[1], "serve") == 0) return serve(argv[2], argv[3]);
++    if(argc == 3 && strcmp(argv[1], "calibration") == 0) return calibration(argv[2]);
++    if(argc == 2 && strcmp(argv[1], "on") == 0) return send_switch("1", 1, "switching Wi-Fi on");
++    if(argc == 2 && strcmp(argv[1], "off") == 0) return send_switch("0", 1, "switching Wi-Fi off");
++    fprintf(stderr, "usage: prp-wmt serve <firmware> <ready file> | calibration <file> | on | off\n");
++    return 2;
++}
+diff --git a/initramfs/rootfs/init b/initramfs/rootfs/init
+index a82109c..4aa6501 100755
+--- a/initramfs/rootfs/init
++++ b/initramfs/rootfs/init
+@@ -88,7 +88,16 @@ BUILD_TAG="@PRP_BUILD_TAG@"
+ USB_SERIAL_TAG="@PRP_USB_SERIAL@"
+ USB_GADGET_PATH="@PRP_USB_GADGET_PATH@"
+ USB_UDC_NAME="@PRP_USB_UDC_NAME@"
+-USB_TEST_MODE="rndis"
++# rndis (default) or ncm. macOS has no RNDIS driver but supports NCM natively.
++USB_TEST_MODE="@PRP_USB_NET_MODE@"
++# "<sysfs path>=<value>" that forces USB device mode. Used when no computer has
++# connected 10 s after the gadget came up. Empty = never force.
++USB_DEVICE_MODE_FALLBACK="@PRP_USB_DEVICE_MODE_FALLBACK@"
++# 1 = start the GUI on a DRM-only display. Off by default: a new display driver can
++# hang the kernel, and prp-display starts the same GUI by hand.
++ENABLE_DRM_GUI="@PRP_ENABLE_DRM_GUI@"
++# Where SMOKE_ONLY restarts to, for example "download". Empty = plain restart.
++SMOKE_REBOOT="@PRP_SMOKE_REBOOT@"
+ START_ADBD=0
+ START_TELNET=1
+ START_TCPSVD_FALLBACK=1
+@@ -491,6 +500,40 @@ silence_text_consoles() {
+   done
+ }
+ 
++# GKI vendor kernels build nearly every driver as a module, including clocks,
++# pinctrl, USB and storage. Load the list the device profile installed, in order.
++# Fail-soft: one missing module must not cost the recovery session. Each name is
++# logged before it loads, so a hang leaves its culprit in pstore.
++load_early_modules() {
++  local list=/etc/prp/modules.early
++  local krel="" dir="" m="" ok=0 failed=""
++  [ "$PRP_RECOVERY_SESSION" = "1" ] && return 0
++  [ -r "$list" ] || return 0
++  krel="$($BB uname -r)"
++  if [ ! -r "/lib/modules/$krel/modules.dep" ]; then
++    for dir in /usr/lib/modules /mnt/prp_rootfs/usr/lib/modules; do
++      [ -r "$dir/$krel/modules.dep" ] || continue
++      mkdir -p /lib
++      [ -e /lib/modules ] || ln -s "$dir" /lib/modules
++      break
++    done
++  fi
++  if [ ! -r "/lib/modules/$krel/modules.dep" ]; then
++    log "ERROR: no modules for kernel $krel; USB and display will not work"
++    return 0
++  fi
++  while IFS= read -r m; do
++    [ -n "$m" ] || continue
++    pmsg_mark "module=$m"
++    if $BB modprobe "$m" >/dev/null 2>&1; then
++      ok=$((ok + 1))
++    else
++      failed="$failed $m"
++    fi
++  done <"$list"
++  log "early modules: $ok loaded, failed:${failed:- none}"
++}
++
+ mkdir -p /proc /sys /dev /run /tmp /etc "$PEACOCK_BOOT_MNT" "$PEACOCK_ROOT_MNT" /mnt/prp_debug
+ # In recovery re-entry peacock-init already provides /proc /sys /dev; mounting
+ # devtmpfs again would shadow the populated /dev it bound in. devpts is still
+@@ -522,6 +565,8 @@ if [ "$DEBUG_BOOT" = "1" ]; then
+   ROOTFS_VERBOSE=1
+   pmsg_mark "stage=debug-boot-enabled"
+ fi
++load_early_modules
++pmsg_mark "stage=early-modules"
+ if [ "$PRP_RECOVERY_SESSION" != "1" ] && [ -x /sbin/mdev ]; then
+   echo /sbin/mdev > /proc/sys/kernel/hotplug 2>/dev/null || true
+   /sbin/mdev -s >/dev/null 2>&1 || true
+@@ -538,6 +583,9 @@ if [ "$SMOKE_ONLY" = "1" ]; then
+   echo "PRP-SMOKE: forcing reboot in 2s" > /dev/console 2>/dev/null || true
+   vibrate_once || true
+   $BB sleep 2
++  if [ -n "$SMOKE_REBOOT" ] && [ -x /sbin/prp-reboot ]; then
++    /sbin/prp-reboot "$SMOKE_REBOOT" || true
++  fi
+   echo b > /proc/sysrq-trigger 2>/dev/null || $BB reboot -f || true
+   while true; do $BB sleep 1; done
+ fi
+@@ -969,6 +1017,15 @@ setup_usb_configfs_gadget() {
+   case "$mode" in
+     rndis) printf '%s' "0x6863" > "$gad/idProduct" 2>/dev/null || true ;;
+     acm) printf '%s' "0x6860" > "$gad/idProduct" 2>/dev/null || true ;;
++    ncm)
++      # The Linux gadget ID for NCM. The function carries an interface
++      # association, which the device class has to announce.
++      printf '%s' "0x1d6b" > "$gad/idVendor" 2>/dev/null || true
++      printf '%s' "0x0103" > "$gad/idProduct" 2>/dev/null || true
++      printf '%s' "0xef" > "$gad/bDeviceClass" 2>/dev/null || true
++      printf '%s' "0x02" > "$gad/bDeviceSubClass" 2>/dev/null || true
++      printf '%s' "0x01" > "$gad/bDeviceProtocol" 2>/dev/null || true
++      ;;
+     *) printf '%s' "0x6863" > "$gad/idProduct" 2>/dev/null || true ;;
+   esac
+ 
+@@ -989,6 +1046,12 @@ setup_usb_configfs_gadget() {
+       mkdir -p "$gad/functions/acm.usb0" || return 1
+       ln -snf "$gad/functions/acm.usb0" "$gad/configs/c.1/acm.usb0" 2>/dev/null || true
+       ;;
++    ncm)
++      mkdir -p "$gad/functions/ncm.usb0" || return 1
++      printf '%s' "02:1A:11:00:00:01" > "$gad/functions/ncm.usb0/dev_addr" 2>/dev/null || true
++      printf '%s' "02:1A:11:00:00:02" > "$gad/functions/ncm.usb0/host_addr" 2>/dev/null || true
++      ln -snf "$gad/functions/ncm.usb0" "$gad/configs/c.1/ncm.usb0" 2>/dev/null || true
++      ;;
+     rndis|*)
+       mkdir -p "$gad/functions/rndis.usb0" || return 1
+       printf '%s' "02:1A:11:00:00:01" > "$gad/functions/rndis.usb0/dev_addr" 2>/dev/null || true
+@@ -1003,6 +1066,20 @@ setup_usb_configfs_gadget() {
+   return 0
+ }
+ 
++# Some boards leave the port role to a Type-C driver that may never pick device
++# mode in recovery. Force it only if no computer has connected by itself.
++usb_device_mode_fallback() {
++  local udc="$1" node="${USB_DEVICE_MODE_FALLBACK%=*}" value="${USB_DEVICE_MODE_FALLBACK##*=}"
++  [ -n "$USB_DEVICE_MODE_FALLBACK" ] || return 0
++  $BB sleep 10
++  [ "$(cat "/sys/class/udc/$udc/state" 2>/dev/null)" != "configured" ] || return 0
++  if sys_write "$node" "$value"; then
++    log "usb: no host yet, forced device mode ($node=$value)"
++  else
++    log "usb: no host yet, could not write $node"
++  fi
++}
++
+ start_adbd_usb() {
+   local usb_base=""
+   local candidate=""
+@@ -1018,6 +1095,7 @@ start_adbd_usb() {
+   local tries=""
+   local rndis_ip=""
+   local rndis_mask=""
++  local dhcp_route=""
+   local net_list=""
+   local shell_listen="0"
+   local shell_hex=""
+@@ -1046,11 +1124,12 @@ start_adbd_usb() {
+     configfs_udc="$(setup_usb_configfs_gadget "$mode" 2>/dev/null || true)"
+     if [ -n "$configfs_udc" ]; then
+       use_configfs="1"
+-      mode="rndis"
++      [ "$mode" = "ncm" ] || mode="rndis"
+       state="configured"
+-      final_funcs="configfs:rndis"
++      final_funcs="configfs:$mode"
+       final_enable="1"
+       log "usb gadget via configfs udc=$configfs_udc"
++      usb_device_mode_fallback "$configfs_udc" &
+     else
+       log "android_usb gadget path missing"
+       return 0
+@@ -1092,7 +1171,9 @@ start_adbd_usb() {
+         sys_write "$usb_base/idProduct" "6860" || true
+         sys_write "$usb_base/functions" "mtp" || true
+         ;;
+-      rndis)
++      rndis|ncm)
++        # The legacy android_usb gadget has no NCM.
++        mode="rndis"
+         sys_write "$usb_base/idVendor" "04E8" || true
+         sys_write "$usb_base/idProduct" "6863" || true
+         sys_write "$usb_base/f_rndis/wceis" "1" || true
+@@ -1125,7 +1206,7 @@ start_adbd_usb() {
+     [ -r "$usb_base/enable" ] && final_enable="$(cat "$usb_base/enable" 2>/dev/null || echo '?')"
+   fi
+ 
+-  if [ "$mode" = "rndis" ]; then
++  if [ "$mode" = "rndis" ] || [ "$mode" = "ncm" ]; then
+     net_list="$($BB ls /sys/class/net 2>/dev/null | $BB tr '\n' ',' | $BB sed 's/,$//')"
+     [ -n "$net_list" ] || net_list="none"
+     log "net class=$net_list"
+@@ -1164,13 +1245,17 @@ start_adbd_usb() {
+       log "net if=$net_if ip=$RNDIS_ADDR"
+       if [ "$START_DHCPD" = "1" ]; then
+         $BB killall udhcpd >/dev/null 2>&1 || true
++        # The phone has no internet to share. macOS may prefer a new interface that
++        # offers a router and DNS, and lose its own connection.
++        dhcp_route="option router $rndis_ip
++option dns 1.1.1.1 8.8.8.8"
++        [ "$mode" != "ncm" ] || dhcp_route=""
+         cat > /tmp/udhcpd.conf <<EOF
+ start $RNDIS_DHCP_START
+ end $RNDIS_DHCP_END
+ interface $net_if
+ option subnet $rndis_mask
+-option router $rndis_ip
+-option dns 1.1.1.1 8.8.8.8
++$dhcp_route
+ option lease 3600
+ pidfile /tmp/udhcpd.pid
+ lease_file /tmp/udhcpd.leases
+@@ -1189,6 +1274,9 @@ EOF
+     else
+       log "net if=none"
+     fi
++    # These shells have no password. A profile can keep them on the USB address.
++    shell_addr="0.0.0.0"
++    [ ! -s /etc/prp/shell-addr ] || shell_addr="$($BB cat /etc/prp/shell-addr)"
+     # Remote shell (telnet + raw tcpsvd) is an UNAUTHENTICATED root shell over
+     # TCP — a DEBUG-ONLY facility. Gate it on DEBUG_BOOT so a release recovery
+     # image never ships it (DEBUG_BOOT can still be flipped on at runtime via the
+@@ -1221,7 +1309,7 @@ EOF
+       # Run a permanent supervised listener to survive one-shot/session-exit behavior.
+       (
+         while true; do
+-          $BB telnetd -F -l "$telsh" -p "$SHELL_PORT" >/tmp/telnetd.log 2>&1 || true
++          $BB telnetd -F -l "$telsh" -b "$shell_addr:$SHELL_PORT" >/tmp/telnetd.log 2>&1 || true
+           $BB sleep 1
+         done
+       ) >/tmp/telnetd-supervisor.log 2>&1 &
+@@ -1236,7 +1324,7 @@ EOF
+         [ -n "$terr" ] || terr="unknown"
+         log "shell telnet failed: $terr"
+         if [ "$START_TCPSVD_FALLBACK" = "1" ]; then
+-          $BB tcpsvd -vE 0.0.0.0 "$SHELL_PORT" /bin/sh >/tmp/tcpsvd.log 2>&1 &
++          $BB tcpsvd -vE "$shell_addr" "$SHELL_PORT" /bin/sh >/tmp/tcpsvd.log 2>&1 &
+           $BB sleep 1
+           if $BB pidof tcpsvd >/dev/null 2>&1 || $BB grep -qi ":$shell_hex .* 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+             shell_listen="1"
+@@ -1271,7 +1359,7 @@ EOF
+       $BB chmod 0755 "$rawsh" >/dev/null 2>&1 || true
+     fi
+     $BB killall tcpsvd >/dev/null 2>&1 || true
+-    $BB tcpsvd -vE 0.0.0.0 "$RAW_SHELL_PORT" "$rawsh" >/tmp/tcpsvd-raw.log 2>&1 &
++    $BB tcpsvd -vE "$shell_addr" "$RAW_SHELL_PORT" "$rawsh" >/tmp/tcpsvd-raw.log 2>&1 &
+     $BB sleep 1
+     raw_hex="$($BB printf '%04X' "$RAW_SHELL_PORT")"
+     if $BB pidof tcpsvd >/dev/null 2>&1 || $BB grep -qi ":$raw_hex .* 0A " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+@@ -1293,6 +1381,16 @@ start_adbd_usb
+ debug_snapshot "after-usb"
+ pmsg_mark "stage=after-usb"
+ 
++# After USB on purpose, so a display problem cannot cost the way in.
++start_drm_gui() {
++  [ "$ENABLE_DRM_GUI" = "1" ] && [ "$DEBUG_BOOT" != "1" ] || return 0
++  [ "$PRP_RUNTIME_READY" = "1" ] && [ "$GUI_ACTIVE" = "0" ] || return 0
++  /bin/sh /usr/bin/prp-display >/tmp/prp-gui.log 2>&1 &
++  log "drm gui start queued (see /tmp/prp-gui.log)"
++}
++start_drm_gui
++pmsg_mark "stage=after-drm-gui"
++
+ # Subpartition mount + container/loop helpers (is_peacock_container_dev,
+ # resolve_userdata_dev, loop_attach_labeled, mount_subparts, …) live ONLY in the
+ # shared library, also used by the button helper. It's a committed initramfs
+diff --git a/initramfs/rootfs/usr/bin/prp-display b/initramfs/rootfs/usr/bin/prp-display
+new file mode 100755
+index 0000000..69e744b
+--- /dev/null
++++ b/initramfs/rootfs/usr/bin/prp-display
+@@ -0,0 +1,38 @@
++#!/bin/sh
++# Start the PRP GUI on a display that only has a DRM device (no /dev/fb0).
++#
++#   prp-display info   list the display and its modes, change nothing
++#   prp-display        load the touch drivers and start the GUI
++#
++# Runs at boot when the profile sets ENABLE_DRM_GUI=1, or by hand over SSH.
++
++card=""
++for c in /dev/dri/card*; do
++	[ -c "$c" ] && { card="$c"; break; }
++done
++if [ -z "$card" ]; then
++	echo "prp-display: no /dev/dri/card* device" >&2
++	exit 1
++fi
++
++[ "${1:-}" = info ] && exec /usr/bin/prp-gui --display-info "$card"
++
++if /sbin/busybox pidof prp-gui >/dev/null 2>&1; then
++	echo "prp-display: the GUI is already running" >&2
++	exit 1
++fi
++
++# These need the display driver and are not worth losing the session over. Phones of
++# one model can carry different touch chips: stop at the first one that answers.
++if [ -r /etc/prp/modules.gui ]; then
++	while IFS= read -r m; do
++		[ -n "$m" ] || continue
++		grep -qi 'touchscreen' /proc/bus/input/devices 2>/dev/null && break
++		modprobe "$m" 2>/dev/null || echo "prp-display: could not load $m" >&2
++	done </etc/prp/modules.gui
++fi
++
++if [ -r /etc/prp-gui.conf ]; then
++	exec /usr/bin/prp-gui --config /etc/prp-gui.conf --fbdev "$card"
++fi
++exec /usr/bin/prp-gui --fbdev "$card"
+diff --git a/initramfs/rootfs/usr/bin/prp-net b/initramfs/rootfs/usr/bin/prp-net
+index 1743b88..e3b3a4c 100644
+--- a/initramfs/rootfs/usr/bin/prp-net
++++ b/initramfs/rootfs/usr/bin/prp-net
+@@ -20,6 +20,7 @@ WPA_CONF=/tmp/prp-wpa.conf
+ WPA_CTRL=/var/run/wpa_supplicant
+ SCAN_OUT="${PRP_NET_SCAN_OUT:-/tmp/prp-net-scan}"
+ STATUS_OUT="${PRP_NET_STATUS_OUT:-/tmp/prp-net-status}"
++SHELL_ADDR_FILE="${PRP_SHELL_ADDR_FILE:-/etc/prp/shell-addr}"
+ TAB=$(printf '\t')
+ # Regulatory country (ISO-3166 alpha-2). Needed so 5GHz DFS channels are usable
+ # — without it the radio associates but can't TX, so DHCP never completes. NOT
+@@ -31,6 +32,7 @@ WIFI_COUNTRY="${PRP_WIFI_COUNTRY:-$(cat /etc/prp/wifi-country 2>/dev/null || tru
+ # from the device profile at image build time. The defaults keep the helper
+ # useful when the file is absent; no board or driver is named here.
+ WIFI_MODULES="${WIFI_MODULES:-}"
++WIFI_START_CMD="${WIFI_START_CMD:-}"
+ WIFI_MAC_FILES="${WIFI_MAC_FILES:-}"
+ WIFI_MAC_OFFSET="${WIFI_MAC_OFFSET:-0}"
+ WIFI_MAC_CMD="${WIFI_MAC_CMD:-}"
+@@ -215,6 +217,12 @@ load_wifi_modules() {
+ 			echo "$ovl/lib/firmware" > /sys/module/firmware_class/parameters/path 2>/dev/null || true
+ 	fi
+ 
++	# Some radios need more than modules: a helper that powers the chip and feeds it
++	# firmware. Such a profile names one command that does all of it.
++	if [ -n "$WIFI_START_CMD" ]; then
++		log "starting wifi: $WIFI_START_CMD"
++		$WIFI_START_CMD || { log "wifi start failed"; return 0; }
++	else
+ 	# The device profile declares the ordered chain (WIFI_MODULES); the module
+ 	# that boots a remoteproc must come last, after the control/driver modules
+ 	# are registered. Default to the generic 802.11 stack when the profile has
+@@ -223,6 +231,7 @@ load_wifi_modules() {
+ 	for m in ${WIFI_MODULES:-cfg80211 mac80211}; do
+ 		modprobe "$m" 2>/dev/null || true
+ 	done
++	fi
+ 
+ 	# If the remoteproc driver was already resident (retry after a failed
+ 	# probe), modprobe is a no-op and the core stays down; start it explicitly.
+@@ -243,7 +252,8 @@ load_wifi_modules() {
+ detect_iface() {
+ 	[ -n "$IFACE" ] && { echo "$IFACE"; return 0; }
+ 	load_wifi_modules
+-	for d in /sys/class/net/*; do
++	# Drivers can also create Wi-Fi Direct or hotspot interfaces; prefer the normal one.
++	for d in /sys/class/net/wlan* /sys/class/net/*; do
+ 		[ -e "$d" ] || continue
+ 		n=$(basename "$d")
+ 		if [ -d "$d/wireless" ] || [ -e "$d/phy80211" ]; then
+@@ -254,8 +264,27 @@ detect_iface() {
+ 	return 1
+ }
+ 
++# The profile can keep the shells without a password on the USB cable. They listen on
++# the cable's address only, but Linux accepts packets for any of its addresses on every
++# interface, so also refuse that address on Wi-Fi.
++guard_shells() {
++	[ -s "$SHELL_ADDR_FILE" ] || return 0
++	addr=$(cat "$SHELL_ADDR_FILE")
++	ip rule show 2>/dev/null | grep -q "iif $1 .*prohibit" && return 0
++	# The rule has to come before the one for local addresses, which is always first.
++	# BusyBox ip needs the word "type", and shows the rule as "... lookup main prohibit".
++	ip rule add pref 10 lookup local 2>/dev/null || true
++	if ip rule add pref 5 iif "$1" to "$addr" type prohibit 2>/dev/null; then
++		ip rule del pref 0 lookup local 2>/dev/null || true
++	fi
++	ip rule show 2>/dev/null | grep -q "iif $1 .*prohibit" && return 0
++	log "could not keep the shells off $1"
++	return 1
++}
++
+ iface_up() {
+ 	iface="$1"
++	guard_shells "$iface" || return 1
+ 	ensure_iface_mac "$iface"
+ 	# The interface can appear before the driver has finished downloading
+ 	# firmware, and IFF_UP bounces until then. Retry briefly instead of giving
+@@ -271,7 +300,7 @@ iface_up() {
+ 
+ ensure_wpa() {
+ 	iface="$1"
+-	iface_up "$iface"
++	iface_up "$iface" || return 1
+ 	if ! wpa_cli -i "$iface" status >/dev/null 2>&1; then
+ 		mkdir -p "$WPA_CTRL"
+ 		if [ ! -f "$WPA_CONF" ]; then
+diff --git a/initramfs/rootfs/usr/bin/prp-wifi-mtk b/initramfs/rootfs/usr/bin/prp-wifi-mtk
+new file mode 100755
+index 0000000..2000642
+--- /dev/null
++++ b/initramfs/rootfs/usr/bin/prp-wifi-mtk
+@@ -0,0 +1,93 @@
++#!/bin/sh
++# Bring up Wi-Fi on MediaTek phones whose radio needs the WMT driver.
++#
++# prp-net runs this when the profile sets WIFI_START_CMD. The firmware and this phone's
++# calibration are copied from Android's own partitions, which are attached read-only and
++# released again, so nothing of the vendor's is shipped with PRP.
++#
++#   WIFI_MTK_MODULE   the network driver, for example wlan_drv_gen4m_6789
++#
++# Everything is logged to /tmp/prp-wifi.log.
++
++set -u
++[ -r /etc/prp/wifi.conf ] && . /etc/prp/wifi.conf
++
++BB=/sbin/busybox
++FW=/lib/firmware
++WORK=/tmp/prp-wifi
++LOG=/tmp/prp-wifi.log
++NVRAM="$WORK/calibration"
++READY="$WORK/ready"
++MODULE="${WIFI_MTK_MODULE:-}"
++
++exec >>"$LOG" 2>&1
++log() { echo "prp-wifi: $*"; echo "prp-wifi: $*" >/dev/kmsg 2>/dev/null || true; }
++die() { log "failed: $*"; exit 1; }
++
++part() {  # GPT name -> device
++	for u in /sys/class/block/*/uevent; do
++		if $BB grep -qx "PARTNAME=$1" "$u" 2>/dev/null; then
++			u="${u%/uevent}"; echo "/dev/${u##*/}"; return 0
++		fi
++	done
++	return 1
++}
++
++copy_firmware() {
++	[ -s "$FW/WMT_SOC.cfg" ] && return 0
++	super="$(part super)" || { log "no super partition"; return 1; }
++	place="$(prp-super "$super" vendor)" || place="$(prp-super "$super" vendor_a)" || return 1
++	loop="$($BB losetup -f)" || { log "no free loop device"; return 1; }
++	$BB losetup -r -o "${place% *}" "$loop" "$super" || { log "cannot open vendor"; return 1; }
++	copied=1
++	if $BB mount -t erofs -o ro "$loop" "$WORK/mnt" || $BB mount -t ext4 -o ro,noload "$loop" "$WORK/mnt"; then
++		$BB mkdir -p "$FW"
++		for f in "$WORK"/mnt/firmware/soc*_hdr.bin "$WORK"/mnt/firmware/WIFI_RAM_CODE_* \
++			"$WORK"/mnt/firmware/wifi.cfg "$WORK"/mnt/firmware/WMT_SOC.cfg; do
++			[ -f "$f" ] && $BB cp "$f" "$FW/"
++		done
++		[ -f "$NVRAM" ] || $BB cp "$WORK/mnt/firmware/WIFI" "$NVRAM.generic"
++		$BB umount "$WORK/mnt"
++		[ -s "$FW/WMT_SOC.cfg" ] && copied=0
++	fi
++	$BB losetup -d "$loop"
++	return $copied
++}
++
++copy_calibration() {
++	[ -s "$NVRAM" ] && return 0
++	if dev="$(part nvdata)" && $BB mount -t ext4 -o ro,noload "$dev" "$WORK/mnt"; then
++		# noload: replaying the journal would write to the partition.
++		$BB cp "$WORK/mnt/APCFG/APRDEB/WIFI" "$NVRAM"
++		$BB umount "$WORK/mnt"
++	fi
++	[ -s "$NVRAM" ] && return 0
++	log "no calibration of this phone found, using the generic one"
++	$BB mv "$NVRAM.generic" "$NVRAM"
++}
++
++[ -n "$MODULE" ] || die "WIFI_MTK_MODULE is not set"
++$BB mkdir -p "$WORK/mnt"
++$BB chmod 0700 "$WORK"
++# The menu can ask for a scan and the status at the same moment: one at a time.
++exec 9>"$WORK/lock"
++$BB flock 9
++copy_firmware || die "no firmware"
++copy_calibration || die "no calibration"
++
++modprobe wmt_drv || die "wmt_drv did not load"
++if ! $BB pidof prp-wmt >/dev/null 2>&1; then
++	$BB rm -f "$READY"
++	$BB setsid prp-wmt serve "$FW" "$READY" </dev/null 9>&- &
++	i=0
++	while [ ! -e "$READY" ]; do
++		i=$((i + 1))
++		[ "$i" -le 20 ] || die "the radio did not start"
++		$BB sleep 1
++	done
++fi
++modprobe wmt_chrdev_wifi || die "wmt_chrdev_wifi did not load"
++modprobe "$MODULE" || die "$MODULE did not load"
++prp-wmt calibration "$NVRAM" || die "calibration refused"
++prp-wmt on || die "Wi-Fi did not switch on"
++log "on"
+diff --git a/overlay/rootfs/usr/bin/prp-remote-access b/overlay/rootfs/usr/bin/prp-remote-access
+new file mode 100755
+index 0000000..e0bdc51
+--- /dev/null
++++ b/overlay/rootfs/usr/bin/prp-remote-access
+@@ -0,0 +1,35 @@
++#!/bin/sh
++# "Remote access" in the recovery menu: make sure SSH runs and say how to connect.
++
++BB=/sbin/busybox
++PORT="${PRP_SSH_PORT:-22}"
++LOG=/tmp/prp-ssh.log
++
++# Restarting it would cut off anyone who is logged in.
++if ! $BB pidof dropbear >/dev/null 2>&1; then
++  PRP_SSH_ALLOW_BLANK_PASSWORD=1 PRP_SSH_PORT="$PORT" /usr/bin/prp-svc-ssh >"$LOG" 2>&1
++  $BB sleep 1
++fi
++if ! $BB pidof dropbear >/dev/null 2>&1; then
++  echo "Remote access could not start:"
++  $BB head -n 20 "$LOG"
++  exit 1
++fi
++
++opt=""
++[ "$PORT" = 22 ] || opt="-p $PORT "
++echo "Remote access is on. No password is needed."
++echo
++if [ -s /etc/prp/shell-addr ]; then
++  echo "Connect the USB cable, then run this on the computer:"
++  echo
++  echo "  ssh ${opt}root@$($BB cat /etc/prp/shell-addr)"
++  echo
++  echo "It only works over the cable, not over Wi-Fi."
++else
++  echo "Run this on the computer:"
++  echo
++  for a in $($BB ip -4 addr show 2>/dev/null | $BB sed -n 's/.*inet \([0-9.]*\).*/\1/p'); do
++    [ "$a" = 127.0.0.1 ] || echo "  ssh ${opt}root@$a"
++  done
++fi
+diff --git a/overlay/rootfs/usr/bin/prp-svc-ssh b/overlay/rootfs/usr/bin/prp-svc-ssh
+index 1a623a1..ee5cbd9 100755
+--- a/overlay/rootfs/usr/bin/prp-svc-ssh
++++ b/overlay/rootfs/usr/bin/prp-svc-ssh
+@@ -122,7 +122,14 @@ else
+ fi
+ 
+ killall dropbear >/dev/null 2>&1 || true
+-args="-p $PORT -r $HOSTKEY"
++# Without a password, some profiles only allow logins over the USB cable. The address
++# may not exist yet when this starts, hence ip_nonlocal_bind.
++LISTEN="$PORT"
++if [ "$ALLOW_BLANK" = "1" ] && [ -s /etc/prp/shell-addr ]; then
++  LISTEN="$(cat /etc/prp/shell-addr):$PORT"
++  prp_set_sysctl net.ipv4.ip_nonlocal_bind 1 || prp_ssh_log "sysctl ip_nonlocal_bind failed"
++fi
++args="-p $LISTEN -r $HOSTKEY"
+ if [ "$ALLOW_BLANK" = "1" ]; then
+   # Allow password auth, and allow empty passwords (Dropbear -B).
+   args="$args -B"
+diff --git a/scripts/assemble-rootfs-feather.sh b/scripts/assemble-rootfs-feather.sh
+index 2b8c8a9..961badf 100755
+--- a/scripts/assemble-rootfs-feather.sh
++++ b/scripts/assemble-rootfs-feather.sh
+@@ -356,11 +356,13 @@ fi
+ # firmware.conf so a port with no runtime firmware partition can still declare
+ # a module chain or a MAC source. Only written when the profile says something
+ # non-default; prp-net has the same defaults built in.
+-if [[ -n "${WIFI_MODULES:-}${WIFI_MAC_FILES:-}${WIFI_MAC_CMD:-}${WIFI_MAC_FALLBACK:-}${WIFI_MAC_SEED:-}" || "${WIFI_SCAN_RETRY:-1}" != "1" || "${WIFI_MAC_OFFSET:-0}" != "0" ]]; then
++if [[ -n "${WIFI_MODULES:-}${WIFI_START_CMD:-}${WIFI_MAC_FILES:-}${WIFI_MAC_CMD:-}${WIFI_MAC_FALLBACK:-}${WIFI_MAC_SEED:-}" || "${WIFI_SCAN_RETRY:-1}" != "1" || "${WIFI_MAC_OFFSET:-0}" != "0" ]]; then
+   {
+     printf '# Generated by assemble-rootfs-feather.sh from the %s device profile.\n' "$TARGET_NAME"
+     printf '# Consumed by prp-net.\n'
+     printf 'WIFI_MODULES="%s"\n' "${WIFI_MODULES:-}"
++    printf 'WIFI_START_CMD="%s"\n' "${WIFI_START_CMD:-}"
++    printf 'WIFI_MTK_MODULE="%s"\n' "${WIFI_MTK_MODULE:-}"
+     printf 'WIFI_MAC_FILES="%s"\n' "${WIFI_MAC_FILES:-}"
+     printf 'WIFI_MAC_OFFSET=%s\n' "${WIFI_MAC_OFFSET:-0}"
+     # A parser snippet is opaque text, so single-quote it; escape any quote it
+diff --git a/scripts/build-bootimg.sh b/scripts/build-bootimg.sh
+index 126f794..25b5fd7 100755
+--- a/scripts/build-bootimg.sh
++++ b/scripts/build-bootimg.sh
+@@ -84,6 +84,13 @@ if [[ -n "${DTB_PATH:-}" && -f "$DTB_PATH" ]]; then
+   fi
+ fi
+ 
++if [[ -n "${RECOVERY_DTBO_IMAGE:-}" ]]; then
++  [[ "$HEADER_VERSION" == 1 || "$HEADER_VERSION" == 2 ]] || \
++    die "RECOVERY_DTBO_IMAGE needs boot image header v1 or v2, not v$HEADER_VERSION"
++  [[ -s "$RECOVERY_DTBO_IMAGE" ]] || die "recovery dtbo not found: $RECOVERY_DTBO_IMAGE"
++  args+=(--recovery_dtbo "$RECOVERY_DTBO_IMAGE")
++fi
++
+ # Stock ginkgo images ship these; harmless on other targets when unset.
+ if [[ -n "${OS_VERSION:-}" ]]; then
+   args+=(--os_version "$OS_VERSION")
+@@ -138,6 +145,13 @@ if [[ "${APPEND_SEANDROIDENFORCE:-1}" == "1" ]]; then
+   printf '%s' 'SEANDROIDENFORCE' >> "$OUT_IMG"
+ fi
+ 
++if [[ -n "${RECOVERY_PARTITION_SIZE:-}" ]]; then
++  _img_size="$(wc -c <"$OUT_IMG" | tr -d '[:space:]')"
++  if (( _img_size > RECOVERY_PARTITION_SIZE )); then
++    die "recovery image is $_img_size bytes, larger than the $RECOVERY_PARTITION_SIZE byte partition"
++  fi
++fi
++
+ echo "bootimg: $OUT_IMG"
+ ls -lh "$OUT_IMG"
+ sha256sum "$OUT_IMG"
+diff --git a/scripts/build-gui.sh b/scripts/build-gui.sh
+index bc57319..fe996e9 100755
+--- a/scripts/build-gui.sh
++++ b/scripts/build-gui.sh
+@@ -62,6 +62,12 @@ if [[ -f "$OUT_BIN" \
+   && "$OUT_BIN" -nt "$PRP_ROOT/gui/prp_theme.h" \
+   && "$OUT_BIN" -nt "$PRP_ROOT/gui/prp_fbdev.c" \
+   && "$OUT_BIN" -nt "$PRP_ROOT/gui/prp_fbdev.h" \
++  && "$OUT_BIN" -nt "$PRP_ROOT/gui/prp_drm.c" \
++  && "$OUT_BIN" -nt "$PRP_ROOT/gui/prp_drm.h" \
++  && "$OUT_BIN" -nt "$PRP_ROOT/gui/prp_term.c" \
++  && "$OUT_BIN" -nt "$PRP_ROOT/gui/prp_term.h" \
++  && "$OUT_BIN" -nt "$PRP_ROOT/gui/prp_term_ui.c" \
++  && "$OUT_BIN" -nt "$PRP_ROOT/gui/prp_term_ui.h" \
+   && "$OUT_BIN" -nt "$PRP_ROOT/gui/prp_logo.c" \
+   && "$OUT_BIN" -nt "$PRP_ROOT/gui/prp_logo.h" \
+   && "$OUT_BIN" -nt "$PRP_ROOT/gui/lv_conf.h" \
+@@ -95,6 +101,7 @@ rm -f "$_lvgl_src_list"
+ SRCS=(
+   "${LVGL_SRCS[@]}"
+   "$PRP_ROOT/gui/prp_fbdev.c"
++  "$PRP_ROOT/gui/prp_drm.c"
+   "$PRP_ROOT/gui/prp_logo.c"
+   "$PRP_ROOT/gui/fonts/pk_serif_30.c"
+   "$PRP_ROOT/gui/fonts/pk_serif_44.c"
+@@ -109,6 +116,8 @@ SRCS=(
+   "$PRP_ROOT/gui/tweetnacl.c"
+   "$PRP_ROOT/gui/prp_wizard.c"
+   "$PRP_ROOT/gui/prp_net_ui.c"
++  "$PRP_ROOT/gui/prp_term.c"
++  "$PRP_ROOT/gui/prp_term_ui.c"
+   "$PRP_ROOT/gui/prp_desktop_state.c"
+   "$PRP_ROOT/gui/prp_desktop_overlay.c"
+   "$PRP_ROOT/gui/prp_gui.c"
+diff --git a/scripts/build-initramfs.sh b/scripts/build-initramfs.sh
+index c02a787..72bb269 100755
+--- a/scripts/build-initramfs.sh
++++ b/scripts/build-initramfs.sh
+@@ -45,6 +45,24 @@ if [[ "$TARGET_ARCH" == "aarch64" ]]; then
+   chmod +x "$STAGE_DIR/init"
+ fi
+ 
++if [[ -n "${SMOKE_REBOOT:-}" ]]; then
++  require_cmd zig
++  mkdir -p "$STAGE_DIR/sbin"
++  zig cc -target "$ZIG_TARGET" -static -Os -s \
++    -o "$STAGE_DIR/sbin/prp-reboot" "$PRP_ROOT/initramfs/prp_reboot.c"
++  chmod +x "$STAGE_DIR/sbin/prp-reboot"
++fi
++
++if [[ -n "${WIFI_MTK_MODULE:-}" ]]; then
++  require_cmd zig
++  mkdir -p "$STAGE_DIR/usr/bin"
++  for tool in super wmt; do
++    zig cc -target "$ZIG_TARGET" -static -Os -s \
++      -o "$STAGE_DIR/usr/bin/prp-$tool" "$PRP_ROOT/initramfs/prp_$tool.c"
++    chmod +x "$STAGE_DIR/usr/bin/prp-$tool"
++  done
++fi
++
+ # Bake a build tag into /init so on-device logs can confirm the exact image, and
+ # substitute the rest of the @PRP_*@ tokens. The token list is single-sourced in
+ # common.sh (substitute_prp_init) so the overlay's recovery re-entry copy matches.
+@@ -346,6 +364,16 @@ if [[ "${USE_ADB:-0}" == "1" ]]; then
+   done
+ fi
+ 
++# The runtime brings the feather busybox, which pick_working_busybox prefers but cannot
++# find inside a package sandbox. A busybox built with zig can have crashing applets (awk
++# and netstat on the Galaxy A15), and without an emulator nothing notices here.
++RUNTIME_BB="$STAGE_DIR/usr/bin/busybox"
++if [[ -f "$RUNTIME_BB" && ! -L "$RUNTIME_BB" ]] &&
++  file "$RUNTIME_BB" | grep "statically linked" | grep -q "$(file -b "$BB_PATH" | cut -d, -f2)"; then
++  echo "initramfs: using the runtime's busybox"
++  BB_PATH="$RUNTIME_BB"
++fi
++
+ # Ensure shebang interpreter for /init is executable and not overwritten.
+ cp -a "$BB_PATH" "$STAGE_DIR/sbin/busybox"
+ chmod +x "$STAGE_DIR/sbin/busybox"
+@@ -359,6 +387,19 @@ fi
+ # where no feather-assembled rootfs is folded in.
+ write_prp_version "$STAGE_DIR"
+ 
++stage_early_modules "$STAGE_DIR"
++if [[ -n "${GUI_MODULES:-}" ]]; then
++  mkdir -p "$STAGE_DIR/etc/prp"
++  tr -s ' ' '\n' <<<"$GUI_MODULES" >"$STAGE_DIR/etc/prp/modules.gui"
++fi
++
++if [[ "${SHELLS_USB_ONLY:-0}" == "1" ]]; then
++  mkdir -p "$STAGE_DIR/etc/prp"
++  # The address init gives the USB interface.
++  sed -n 's#^RNDIS_ADDR="\(.*\)/.*"$#\1#p' "$INIT_SCRIPT" >"$STAGE_DIR/etc/prp/shell-addr"
++  [[ -s "$STAGE_DIR/etc/prp/shell-addr" ]] || die "no USB address found in init"
++fi
++
+ OUT_RAMDISK="$OUT_DIR/initramfs.cpio.gz"
+ OUT_RAMDISK_LZMA="$OUT_DIR/initramfs.cpio.lzma"
+ (
+diff --git a/scripts/common.sh b/scripts/common.sh
+index 8f8612a..5d57afe 100755
+--- a/scripts/common.sh
++++ b/scripts/common.sh
+@@ -69,6 +69,18 @@ load_config() {
+   APPEND_SEANDROIDENFORCE="${APPEND_SEANDROIDENFORCE:-1}"
+   KERNEL_IMAGE="${KERNEL_IMAGE:-}"
+   DTB_IMAGE="${DTB_IMAGE:-}"
++  # Header v1/v2 recovery images on non-A/B devices carry their own copy of the
++  # device tree overlays. Empty = leave the field out.
++  RECOVERY_DTBO_IMAGE="${RECOVERY_DTBO_IMAGE:-}"
++  # Size of the recovery partition in bytes. build-bootimg.sh refuses to produce
++  # a larger image. Empty = no check.
++  RECOVERY_PARTITION_SIZE="${RECOVERY_PARTITION_SIZE:-}"
++  # Ordered list of kernel modules /init must load before anything else, for GKI
++  # devices whose clocks, USB, storage and display drivers are all modules.
++  # Relative paths are resolved from the PRP root. Empty = load nothing early.
++  EARLY_MODULES_FILE="${EARLY_MODULES_FILE:-}"
++  # Modules prp-display loads before the GUI, such as touch drivers.
++  GUI_MODULES="${GUI_MODULES:-}"
+   RAMDISK_PREBUILT="${RAMDISK_PREBUILT:-}"
+   RAMDISK_FORMAT="${RAMDISK_FORMAT:-auto}"
+   INITRAMFS_ROOTFS="${INITRAMFS_ROOTFS:-initramfs/rootfs}"
+@@ -170,6 +182,18 @@ load_config() {
+   # Ordered module chain for this device's Wi-Fi stack. The module that boots a
+   # remoteproc must come last. Empty = the generic cfg80211/mac80211 pair only.
+   WIFI_MODULES="${WIFI_MODULES:-}"
++  # One command that brings Wi-Fi up by itself, instead of the module chain, for radios
++  # that need a helper. Empty = use WIFI_MODULES.
++  WIFI_START_CMD="${WIFI_START_CMD:-}"
++  # Network driver for prp-wifi-mtk (MediaTek WMT radios). Setting it adds the helpers
++  # to the image and makes prp-wifi-mtk the start command.
++  WIFI_MTK_MODULE="${WIFI_MTK_MODULE:-}"
++  if [[ -n "$WIFI_MTK_MODULE" && -z "$WIFI_START_CMD" ]]; then
++    WIFI_START_CMD="/usr/bin/prp-wifi-mtk"
++  fi
++  # 1 = shells without a password are only reachable over the USB cable. Off by
++  # default, so remote access over Wi-Fi keeps working on existing devices.
++  SHELLS_USB_ONLY="${SHELLS_USB_ONLY:-0}"
+   # Where the per-device WLAN MAC lives, tried in order. Relative paths are
+   # resolved under FW_AUX_MNT; absolute paths are used as-is. Empty = leave the
+   # driver/DT address alone.
+@@ -212,6 +236,34 @@ write_prp_version() {
+   printf '%s\n' "$PRP_VERSION" >"$root/etc/prp/version"
+ }
+ 
++# Install the profile's early module list as /etc/prp/modules.early, where /init
++# reads it. Without these modules the device has no USB, storage or display, so a
++# ramdisk that cannot load any of them is a build error.
++stage_early_modules() {
++  local root="$1" list="${EARLY_MODULES_FILE:-}" dep="" name="" total=0 missing=""
++  [[ -n "$list" ]] || return 0
++  [[ "$list" == /* ]] || list="$PRP_ROOT/$list"
++  [[ -f "$list" ]] || die "early module list not found: $list"
++  for dep in "$root"/lib/modules/*/modules.dep "$root"/usr/lib/modules/*/modules.dep; do
++    [[ -s "$dep" ]] && break
++  done
++  [[ -s "$dep" ]] || die "early modules requested but the ramdisk has no modules.dep"
++
++  mkdir -p "$root/etc/prp"
++  sed -e 's/#.*//' -e 's/[[:space:]]//g' -e 's/\.ko$//' -e '/^$/d' "$list" \
++    >"$root/etc/prp/modules.early"
++  while IFS= read -r name; do
++    total=$((total + 1))
++    # Module file names may use - or _ for the same module.
++    grep -Eq "(^|/)${name//[-_]/[-_]}\\.ko(\\.[a-z0-9]+)?:" "$dep" || missing="$missing $name"
++  done <"$root/etc/prp/modules.early"
++  [[ "$total" -gt 0 ]] || die "early module list is empty: $list"
++  [[ -z "$missing" ]] || echo "initramfs: WARN early modules not in this kernel:$missing" >&2
++  [[ "$(wc -w <<<"$missing" | tr -d '[:space:]')" -lt "$total" ]] || \
++    die "none of the early modules exist in this kernel"
++  echo "initramfs: $total early modules listed"
++}
++
+ # Append the MinKernel-readable marker footer to a finished recovery image.
+ # MinKernel computes the end of the Android boot image from its header and
+ # reads the marker there, so the footer must start exactly at that offset.
+@@ -240,6 +292,10 @@ substitute_prp_init() {
+     -e "s/@PRP_USB_SERIAL@/${USB_SERIAL}/g" \
+     -e "s#@PRP_USB_GADGET_PATH@#${USB_GADGET_PATH}#g" \
+     -e "s#@PRP_USB_UDC_NAME@#${USB_UDC_NAME}#g" \
++    -e "s#@PRP_USB_NET_MODE@#${USB_NET_MODE:-rndis}#g" \
++    -e "s#@PRP_USB_DEVICE_MODE_FALLBACK@#${USB_DEVICE_MODE_FALLBACK:-}#g" \
++    -e "s#@PRP_SMOKE_REBOOT@#${SMOKE_REBOOT:-}#g" \
++    -e "s/@PRP_ENABLE_DRM_GUI@/${ENABLE_DRM_GUI:-0}/g" \
+     -e "s/@PRP_DO_MOUNT_SUBPARTS@/${DO_MOUNT_SUBPARTS}/g" \
+     -e "s/@PRP_SUBPARTS_ASYNC@/${SUBPARTS_ASYNC:-0}/g" \
+     -e "s/@PRP_SUBPARTS_DELAY_SECS@/${SUBPARTS_DELAY_SECS:-0}/g" \
+diff --git a/tests/test-prp-net.sh b/tests/test-prp-net.sh
+index 1333f65..6dfe884 100755
+--- a/tests/test-prp-net.sh
++++ b/tests/test-prp-net.sh
+@@ -68,5 +68,33 @@ expect_eq "hidden duplicate SSIDs are collapsed" "1" \
+ expect_eq "open and secured security tokens are distinct" "1" \
+ 	"$(printf '%s\n' "$out" | grep -c "${TAB}open${TAB}guest$")"
+ 
++# Shells kept on the USB cable: the guard has to be in place before Wi-Fi comes up.
++cat > "$STUB/ip" <<'EOF'
++#!/bin/sh
++echo "$*" >>"$IP_LOG"
++case "$*" in
++	"rule show") [ -e "$IP_LOG.rule" ] && echo "5:	from all to 172.16.42.1 iif testwlan0 lookup main prohibit"; exit 0 ;;
++	"rule add pref 5 "*)
++		case "$*" in *" type prohibit") ;; *) echo "ip: invalid argument 'prohibit' to 'ip'" >&2; exit 1 ;; esac
++		[ -z "${IP_RULES_BROKEN:-}" ] || exit 1; : >"$IP_LOG.rule" ;;
++esac
++exit 0
++EOF
++echo 172.16.42.1 >"$TMP/shell-addr"
++run_guarded() {
++	PATH="$STUB:$PATH" WPA_SCAN_FIXTURE="$FIXTURE" IP_LOG="$TMP/ip.log" \
++		PRP_SHELL_ADDR_FILE="$TMP/shell-addr" PRP_NET_IFACE=testwlan0 \
++		PRP_NET_SCAN_OUT="$SCAN_OUT" sh "$BIN" scan 2>/dev/null
++}
++run_guarded >/dev/null
++expect_eq "shell guard comes before the interface goes up" \
++	"rule add pref 5 iif testwlan0 to 172.16.42.1 type prohibit" \
++	"$(grep -e '^rule add pref 5' -e '^link set testwlan0 up' "$TMP/ip.log" | head -n 1)"
++expect_eq "interface still goes up" "1" "$(grep -c '^link set testwlan0 up' "$TMP/ip.log")"
++rm -f "$TMP/ip.log" "$TMP/ip.log.rule"
++out=$(IP_RULES_BROKEN=1; export IP_RULES_BROKEN; run_guarded || true)
++expect_eq "no Wi-Fi when the shells cannot be kept off it" "0" \
++	"$(grep -c '^link set testwlan0 up' "$TMP/ip.log")"
++
+ printf '\nprp-net tests: %d passed, %d failed\n' "$pass" "$fail"
+ [ "$fail" -eq 0 ]
+diff --git a/tests/test-term.c b/tests/test-term.c
+new file mode 100644
+index 0000000..1aa08ca
+--- /dev/null
++++ b/tests/test-term.c
+@@ -0,0 +1,53 @@
++// Host-side tests for the recovery terminal. See test-term.sh.
++#include "../gui/prp_term.h"
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static int pass, fail;
++static prp_term_t t;
++static char answer[64];
++static void reply(const char *s, size_t n) { memcpy(answer, s, n); answer[n] = 0; }
++static void feed(const char *s) { prp_term_feed(&t, s, strlen(s)); }
++static void start(void) { t.reply = reply; prp_term_init(&t, 10, 4); }
++static void row(const char *what, int y, int back, const char *want) {
++    char got[PRP_TERM_MAX_COLS + 1];
++    strcpy(got, prp_term_row(&t, y, back));
++    for(int i = (int)strlen(got); i > 0 && got[i - 1] == ' '; i--) got[i - 1] = 0;
++    if(strcmp(got, want) == 0) pass++;
++    else { fail++; printf("FAIL: %s: want [%s], got [%s]\n", what, want, got); }
++}
++static void check(const char *what, int ok) { if(ok) pass++; else { fail++; printf("FAIL: %s\n", what); } }
++
++int main(void) {
++    start(); feed("ab\r\ncd"); row("lines", 0, 0, "ab"); row("lines", 1, 0, "cd");
++    start(); feed("0123456789"); check("wrap waits", t.cy == 0); feed("x"); row("wrap", 1, 0, "x");
++    start(); feed("0123456789\r\nz"); row("no empty line after a full one", 1, 0, "z");
++    start(); feed("abc\b\b\x1b[J"); row("backspace and erase, as the shell edits", 0, 0, "a");
++    start(); feed("1\r\n2\r\n3\r\n4\r\n5\r\n6"); row("scroll", 0, 0, "3"); row("history", 0, 2, "1");
++    row("history joins the screen", 2, 2, "3"); row("back too far", 0, 99, "1");
++    start(); feed("\x1b[31;1mred\x1b[0m!"); row("colours are dropped", 0, 0, "red!");
++    start(); feed("\x1b]0;title\x07ok\x1b]2;x\x1b\\!"); row("titles are dropped", 0, 0, "ok!");
++    start(); feed("\x1b[3;4HX\x1b[6n"); row("move", 2, 0, "   X"); check("cursor report", !strcmp(answer, "\x1b[3;5R"));
++    start(); feed("abcdef\x1b[3G\x1b[2P"); row("delete characters", 0, 0, "abef");
++    start(); feed("abc\x1b[1G\x1b[2@"); row("insert characters", 0, 0, "  abc");
++    start(); feed("a\r\nb\r\nc\r\nd\x1b[2;3r\x1b[3;1H\nX"); row("region keeps the top", 0, 0, "a");
++    row("region scrolls", 1, 0, "c"); row("region", 2, 0, "X"); row("region keeps the bottom", 3, 0, "d");
++    start(); feed("a\r\nb\r\nc\x1b[2;1H\x1b[M"); row("delete line", 1, 0, "c"); check("not in history", t.hist_len == 0);
++    start(); feed("a\r\nb\x1b[1;1H\x1b[L"); row("insert line", 1, 0, "a");
++    start(); feed("\xc3\xa7""a"); row("other alphabets", 0, 0, "?a");
++    srand(1);   // no input may write outside the screen
++    static const char pool[] = "\x1b\x1b\x1b[[[;;0123456789999ABCDEFGHJKLMPSTXrdhlnsu@`?()78Mc\r\n\b\t ab";
++    for(int r = 0; r < 3000; r++) {
++        prp_term_init(&t, 10 + rand() % 111, 4 + rand() % 77);
++        char s[600];
++        for(size_t i = 0; i < sizeof(s); i++) s[i] = r % 4 ? pool[(size_t)rand() % (sizeof(pool) - 1)] : (char)rand();
++        prp_term_feed(&t, s, sizeof(s));
++        int ok = t.cx >= 0 && t.cx < t.cols && t.cy >= 0 && t.cy < t.rows;
++        for(int y = 0; y < t.rows; y++) ok &= (int)strlen(prp_term_row(&t, y, 0)) == t.cols;
++        if(!ok) { check("random input", 0); break; }
++    }
++    check("random input", 1);
++    printf("\nterminal tests: %d passed, %d failed\n", pass, fail);
++    return fail != 0;
++}
+diff --git a/tests/test-term.sh b/tests/test-term.sh
+new file mode 100755
+index 0000000..c8aab57
+--- /dev/null
++++ b/tests/test-term.sh
+@@ -0,0 +1,9 @@
++#!/bin/sh
++# Build and run the terminal tests on this machine, with memory checks.
++set -eu
++HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
++TMP=$(mktemp -d "${TMPDIR:-/tmp}/prp-term-test.XXXXXX")
++trap 'rm -rf "$TMP"' EXIT HUP INT TERM
++"${CC:-cc}" -std=c99 -D_GNU_SOURCE -g -O1 -Wall -Wextra -fsanitize=address,undefined \
++	-fno-sanitize-recover=all -o "$TMP/t" "$HERE/test-term.c" "$HERE/../gui/prp_term.c"
++"$TMP/t"
