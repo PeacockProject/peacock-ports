@@ -182,7 +182,7 @@ preview = "previews/plasma-mobile.png"
   debian   = [
     "plasma-mobile", "hfd-service", "breeze-icon-theme", "hicolor-icon-theme", "qt6-svg-plugins",
     "libkf6iconthemes-bin", "upower", "bluez", "curl", "wget",
-    "unzip", "maliit-keyboard", "plasma-nm", "bluedevil", "modemmanager",
+    "unzip", "maliit-keyboard", "qtwayland5", "plasma-nm", "bluedevil", "modemmanager",
     "fonts-noto-core", "fonts-noto-color-emoji", "network-manager", "plasma-settings",
   ]
   kali     = [

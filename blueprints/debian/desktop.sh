@@ -118,6 +118,11 @@ unit_path() {
 }
 
 if [ -n "$dm_svc" ]; then
+	# In a Peacock container systemd starts console-getty on /dev/console.
+	# With console=tty0 it follows the active VT and can take the display
+	# manager's terminal even when getty@tty1 is stopped.
+	run_in_target systemctl mask console-getty.service \
+		|| bp_fail "could not reserve the graphical terminal"
 	run_in_target sh -c "printf '%s\n' '$dm_bin' > /etc/X11/default-display-manager"
 	# Every Debian DM unit carries Alias=display-manager.service, so "which DM runs" is that single
 	# symlink — repoint it and any other DM a metapackage dragged in simply stays idle.
