@@ -1,0 +1,46 @@
+# Curated public status for PeacockOS. Schema: ../STATUS.md.
+# Draft port. PRP boots on an SM-A155F (2026-12-30); PeacockOS itself is not installed yet.
+
+[device]
+codename     = "samsung-a15"
+name         = "Samsung Galaxy A15 4G"
+manufacturer = "Samsung"
+released     = 2023
+type         = "handset"
+
+[hardware]
+chipset      = "MediaTek Helio G99 (MT6789)"
+architecture = "aarch64"
+display      = "1080x2340 AMOLED"
+storage      = "128/256 GB"                           # TODO confirm
+memory       = "4/6/8 GB"                             # TODO confirm
+
+[software]
+original_android = "Android 14 (One UI 6)"
+kernel           = "downstream 5.10"
+maturity         = "experimental"
+
+[support.basics]
+flashing = "works"
+recovery = "works"
+recovery_note = "PRP boots with picture, touch, USB network (NCM), SSH and Wi-Fi."
+screen   = "works"
+touch    = "works"
+battery  = "untested"
+usb_net  = "works"
+
+[support.multimedia]
+accel_3d     = "untested"
+audio        = "untested"
+camera_rear  = "untested"
+camera_front = "untested"
+
+[support.connectivity]
+wifi      = "works"
+bluetooth = "untested"
+gps       = "untested"
+
+[support.modem]
+calls = "untested"
+sms   = "untested"
+data  = "untested"

@@ -1,0 +1,51 @@
+[device]
+name = "Samsung Galaxy A15 4G"
+architecture = "aarch64"
+soc = "mt6789"
+status = "experimental"
+flash_method = "heimdall-bootimg"
+codenames = ["a15", "a15xx"]
+aliases = ["samsung-a15"]
+usb_vids = ["04e8"]
+
+# Support matrix surfaced by Peacock GUI. Values: ok | partial | none.
+# Only what has been seen working in PRP is "ok".
+[support]
+touch = "ok"
+gpu = "none"
+wifi = "ok"
+bluetooth = "none"
+calls = "none"
+sms = "none"
+modem = "none"
+camrear = "none"
+camfront = "none"
+gps = "none"
+sensors = "none"
+battery = "none"
+audio = "none"
+
+[boot]
+cmdline = "bootopt=64S3,32N2,64N2 loop.max_part=7"
+generate_bootimg = true
+
+# Verified against the stock A155FXXS7CYG4 recovery image.
+[boot.android]
+base = "0x3fff8000"
+page_size = 4096
+kernel_offset = "0x00008000"
+ramdisk_offset = "0x26f08000"
+second_offset = "0xc0008000"
+tags_offset = "0x07c88000"
+
+[quirks]
+keep_fb_refresher_with_dm = false
+xorg_force_vt1 = false
+use_fb_refresher = false
+legacy_rootfs_ext4 = false
+
+[flash]
+partitions = ["recovery"]
+recovery_block = "/dev/block/by-name/recovery"
+boot_partition = "boot"
+set_active = ""

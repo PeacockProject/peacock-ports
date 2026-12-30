@@ -1,0 +1,30 @@
+[package]
+name = "linux-samsung-a15"
+version = "5.10.226.r0"
+description = "Samsung Galaxy A15 4G (SM-A155F, MT6789) vendor kernel, built with its modules from the public source"
+
+[install]
+layout = "system"
+
+[build]
+# Samsung's 5.10 GKI vendor source for A155FXXS7CYG4, maintained at
+# poqdavid/android_kernel_samsung_sma155f. Only the kernel tree and the bundled
+# clang are used, not that project's build.sh, root or tuning patches.
+#
+# Boots on an SM-A155F inside PRP. PeacockOS itself has not been installed with it yet.
+source = "https://github.com/poqdavid/android_kernel_samsung_sma155f/archive/4c10f390aa7862bc9e05e84e05d55943c3bda92e.tar.gz"
+checksum = "8290204c0134321f345feac8f5c4f03cf71bef32e79780a2d9ac93f18e8fcac2"
+type = "raw"
+# Target code is compiled by the clang in the source archive. gcc only builds
+# host tools.
+build_deps = ["gcc", "make", "bc", "bison", "flex", "dtc", "kmod", "cpio", "python", "perl", "openssl", "gawk", "diffutils", "gzip", "findutils", "mkdtboimg"]
+use_qemu = false
+target_arch = "aarch64"
+capabilities = ["c-toolchain"]
+
+# Downstream vendor kernel. PRP uses this package directly: there is no trimmed
+# -prp kernel, because recovery needs the same driver modules as the system.
+[provides]
+linux = "5.10.226"
+linux-prp = "5.10.226"
+linux-headers = "5.10.226"

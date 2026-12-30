@@ -1,0 +1,52 @@
+# PRP recovery image for the Samsung Galaxy A15 4G (SM-A155F, MT6789).
+# Installed in /usr/share/peacock:
+#   recovery/prp-samsung-a15-recovery.img     the recovery image
+#   smoketest/prp-samsung-a15-smoketest.img   the same image, but it only loads the
+#                                             drivers and restarts into Download mode,
+#                                             to prove they work. Not published.
+#
+# Boots on an SM-A155F with picture, touch, USB network, SSH and Wi-Fi.
+#
+# The kernel is linux-samsung-a15 itself. Recovery needs its modules for USB,
+# storage and display, so there is no trimmed -prp kernel.
+
+[package]
+name = "prp-samsung-a15"
+version = "0.0.47"
+description = "PRP (Peacock Recovery Project) recovery image for Samsung Galaxy A15 4G (SM-A155F / MT6789)"
+
+[install]
+layout = "system"
+
+[build]
+# e23cfce plus prp-samsung-a15.patch, which adds the device profile, early module
+# loading, recovery_dtbo support, NCM and DRM display output. Drop the patch once PRP carries it.
+source = "https://github.com/PeacockProject/PRP/archive/e23cfce5c20cb842e713ca1c1bebcee6b4ad7989.tar.gz"
+checksum = "8ee28ba080f7de0c2762b498b50f90e6d40f1afc71ea441e4b1f6eed8541400d"
+type = "raw"
+build_deps = [
+  "gcc",
+  "make",
+  "mkbootimg",
+  "python",
+  "patch",
+  "cpio",
+  "gzip",
+  "bzip2",
+  "kmod",
+  "coreutils",
+  "sed",
+  "file",
+  "zig",
+  "e2fsprogs",
+  "tar",
+  "findutils",
+  "gawk",
+  "openssl",
+]
+# No "busybox" here: that package ships /bin/sh, and the aarch64 one would replace
+# the x86_64 sandbox's own shell. PRP builds its static busybox with zig instead.
+build_dep_packages = ["linux-samsung-a15", "peacock-splash", "dropbear"]
+use_qemu = false
+target_arch = "aarch64"
+capabilities = ["c-toolchain"]
